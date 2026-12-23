@@ -1,0 +1,322 @@
+# v2d design
+
+> Status: agreed · 2026-12-23
+> Scope: v1.0 (2D only, native SceGxm, PS Vita homebrew)
+
+## 1. Purpose
+
+v2d is a native 2D game library for PS Vita homebrew that is:
+
+- **easy like raylib** — the public surface is raylib's 2D API (same names, types and
+  call order), so 2D raylib code and examples compile with little or no change;
+- **native** — SceGxm only, no OpenGL/GLES/vitaGL/SDL graphics, no GL translation layer;
+- **complete for 2D** — shapes, sprites, textures, TrueType text, render targets, input
+  and audio in one library;
+- **fast by default** — recording into a frame buffer, packed vertices, state/program
+  caching, mipmapped textures, glyph atlases, lock-free audio mixing;
+- **honest** — every performance claim is measured on a physical Vita.
+
+Non-goals for v1.0: 3D models, shaders/GLSL, post-processing frameworks, networking,
+video playback, PSP compatibility, Vita3K-only features, GL compatibility layers.
+
+## 2. Target and constraints
+
+Facts and measured costs are in [hardware.md](hardware.md). The design choices that
+follow from them:
+
+- Draw count matters (~1.7 µs GPU per tiny draw) and switches cost ~2.5 µs CPU each →
+  batch consecutive same-state draws; keep text and sprites in atlases.
+- Alpha blending is ~16x an opaque layer → premultiplied alpha and no unnecessary
+  full-screen blended passes; no full-screen blend in the library itself.
+- Minifying textures without mips is ~8x slower → generate a mip chain at upload.
+- 3 user cores → main thread renders, mixer runs on one more core, optional IO on the
+  third; no more threads are created by the library.
+- Memory is plentiful compared with PSP but still pooled: CDRAM for display, textures
+  and atlases; uncached MAIN for rings and depth; no malloc in the frame loop.
+
+## 3. Layers and repository layout
+
+```
+include/raylib.h        public: raylib-compatible 2D API
+include/v2d.h           public: native extensions (stats, batch, atlas, misc)
+src/core/               portable C11 engine: frame ring, batcher, math, image,
+                        font/text, audio mixer (no platform headers; host-testable)
+src/api/                raylib wrappers + v2d extension wrappers (thin, no logic)
+src/gfx/vita/           the only SceGxm code: device, display, programs,
+                        textures, state cache, submit, render targets
+src/platform/vita/      init/heap, display callback, input, files, time,
+                        threads, audio output device
+src/audio/              decoder glue, stream ring (portable)
+shaders/                fixed Cg program sources + build/embed step
+examples/               raylib-style 2D examples and native examples
+tests/                  host unit tests; tests/gxm_mock (clean-room GXM stand-in)
+cmake/                  presets, Vita toolchain, VPK helper
+scripts/                check_no_gl.sh, build/measure helpers
+tools/                  optional offline tools (atlas, shader cache inspection)
+```
+
+Dependency direction is one-way: `api` → `core` → platform interface; `gfx/vita` and
+`platform/vita` implement the interface. Portable code never includes a `psp2/*` or
+`vita2d`-style header; platform code never reaches into core internals.
+
+## 4. Public API
+
+### 4.1 raylib-compatible 2D subset (`raylib.h`)
+
+Same names, types and semantics as raylib for the following groups. Types are raylib's:
+`Vector2`, `Rectangle`, `Color`, `Image`, `Texture2D`, `RenderTexture2D`, `Font`,
+`Sound`, `Music`, `Camera2D`, `Wave`, `AudioStream`, plus the `KEY_*`, `GAMEPAD_BUTTON_*`,
+`GAMEPAD_AXIS_*`, `BLEND_*`, `TEXTURE_FILTER_*`, `TEXTURE_WRAP_*` enums.
+
+| Group | Functions (v1) |
+|---|---|
+| Window / frame | `InitWindow`, `CloseWindow`, `WindowShouldClose`, `SetTargetFPS`, `GetFPS`, `GetFrameTime`, `GetTime`, `SetConfigFlags`, `IsWindowReady`, `GetScreenWidth`, `GetScreenHeight`, `ToggleFullscreen` (no-op/log) |
+| Drawing | `BeginDrawing`, `EndDrawing`, `ClearBackground`, `BeginBlendMode`, `EndBlendMode`, `BeginScissorMode`, `EndScissorMode`, `BeginMode2D`, `EndMode2D` |
+| Shapes | `DrawPixel`, `DrawLine*`, `DrawRectangle*` (incl. `V`, `Rec`, `Lines*`, `Gradient*`), `DrawCircle*`, `DrawTriangle*`, `DrawPoly*`, `DrawRing*`, `DrawEllipse*` |
+| Textures | `LoadImage*`, `UnloadImage`, `LoadTexture`, `LoadTextureFromImage`, `UnloadTexture`, `DrawTexture*` (`V`, `Ex`, `Rec`, `Pro`), `SetTextureFilter`, `SetTextureWrap`, `GetTextureWidth/Height` |
+| Render textures | `LoadRenderTexture`, `UnloadRenderTexture`, `BeginTextureMode`, `EndTextureMode` |
+| Text | `LoadFont`, `LoadFontEx`, `UnloadFont`, `DrawText`, `DrawTextEx`, `MeasureText`, `MeasureTextEx`, `GetFontDefault`, `DrawFPS`, `SetTextLineSpacing` |
+| Input | `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `IsGamepadButtonPressed/Down/Released/Up`, `IsGamepadAvailable`, `GetGamepadAxisMovement`, `IsTouchDown`, `GetTouchPosition`, `GetTouchPointCount`, `SetExitKey` |
+| Audio | `InitAudioDevice`, `CloseAudioDevice`, `IsAudioDeviceReady`, `SetMasterVolume`, `LoadSound*`, `UnloadSound`, `PlaySound`, `StopSound`, `PauseSound`, `ResumeSound`, `IsSoundPlaying`, `SetSoundVolume/Pitch/Pan`, `LoadMusicStream`, `UnloadMusicStream`, `PlayMusicStream`, `UpdateMusicStream`, `StopMusicStream`, `PauseMusicStream`, `ResumeMusicStream`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Looping`, `GetMusicTimeLength`, `GetMusicTimePlayed`, `SeekMusicStream` |
+| Files / log | `LoadFileData`, `SaveFileData`, `FileExists`, `DirectoryExists`, `GetFileLength`, `TraceLog`, `SetTraceLogLevel` |
+| Math / colour | raymath subset for 2D (`Vector2*`, `Clamp`, `Lerp`), `Color*` helpers (`ColorFromHSV`, `Fade`, `ColorAlpha`, `ColorBrightness`, …) |
+
+### 4.2 Compatibility rules
+
+- `Texture2D`, `Font`, `Sound`, `Music`, `RenderTexture2D` keep raylib's struct fields so
+  code compiles, but `id`/internal fields are **opaque generation handles**: callers must
+  only pass them back to the library. Writing them is unsupported.
+- 2D draw calls are recorded in painter's order. There is no z-buffer or layer sorting:
+  overlapping translucent draws appear in call order, exactly as raylib defines.
+- `LoadShader`/`SetShaderValue` are not part of the 2D subset; shaders cannot be compiled
+  from GLSL on GXM. Shader-like effects are library features selected by name in `v2d.h`
+  (e.g. additive blend is `BeginBlendMode(BLEND_ADDITIVE)`).
+- 3D, models, lighting and GL-specific calls are absent from `raylib.h`; a program that
+  uses them fails to compile rather than linking an emulation.
+
+### 4.3 Native extensions (`v2d.h`)
+
+Additions that raylib cannot express, all optional for raylib-style code:
+
+- `v2d_stats()` — frame/draw/vertex/texture/program-switch counters, memory pool usage,
+  mixer stats.
+- `v2d_flush()` — force the pending batch to submit (e.g. before direct GXM work).
+- `v2d_draw_sprites(texture, const V2dSprite*, count)` — one call for many quads with
+  per-sprite source rect, position, rotation, scale, tint; recorded in order as one run.
+- `v2d_atlas_create/add/finalize/free` — runtime shelf/MaxRects atlas builder; packing
+  does not touch GPU resources.
+- `v2d_texture_get_stats()` / `v2d_memory_stats()` — pool accounting.
+- `v2d_log_set_callback()` — redirect trace output.
+- `v2d_set_vblank_interval(n)` — 1 (60 Hz), 2 (30 Hz), 0 (uncapped, measurement only).
+- `v2d_audio_stats()` — voices, streams, underruns, mix time.
+- `v2d_screenshot(const char *path)` — read the front display buffer to PNG (S10+, if
+  the readback cost is acceptable).
+
+## 5. Renderer (SceGxm)
+
+### 5.1 Frame lifecycle
+
+- 3 display buffers (960x544 RGBA8) in CDRAM; `sceGxmDisplayQueueAddEntry` with sync
+  objects; display queue max pending 2; the display callback waits `vblank_interval`
+  vblanks (`sceDisplayWaitVblankStartMulti`).
+- `BeginDrawing` begins the display scene (`sceGxmBeginScene`), sets the viewport and
+  clears via a clear program (GXM has no clear command). `EndDrawing` ends the scene
+  with a fragment notification that writes the frame id into slot `frame % 8`
+  (`sceGxmEndScene` + notification), queues the flip, and returns.
+- No `sceGxmFinish` in the loop. `begin_frame` waits only for the frame `f-3` fence
+  (the frame that last used this frame's ring segment) and retires deferred frees whose
+  tag is complete.
+- Frame ring: per-frame vertex/command segments (`frames-in-flight` segments); CPU
+  records frame N while the GPU renders frame N-1. `v2d_flush`/state changes finish the
+  current segment's commands.
+- Shutdown calls `sceGxmFinish`, drains the display queue, destroys in dependency order.
+
+### 5.2 Memory placement
+
+| Data | Pool | Reason |
+|---|---|---|
+| Display buffers (3x RGBA8) | CDRAM | scanned out every frame |
+| Textures, glyph/atlas pages | CDRAM (overflow → MAIN GPU pool) | GPU read bandwidth |
+| Vertex ring, command ring | uncached MAIN, per frame segment | CPU-written every frame |
+| Depth/stencil (optional) | uncached MAIN, tiled, no force load/store | on-chip depth, cleared by background |
+| Shader patcher buffer, USSE code | uncached MAIN | required mappings |
+| Resource tables / handles | cached CPU heap | CPU must not read GPU memory in the loop |
+
+Pools are `sceKernelAllocMemBlock` blocks mapped once with `sceGxmMapMemory`, sub-
+allocated by a best-fit range allocator. Defaults: CDRAM 32 MiB, MAIN GPU 8 MiB,
+vertex ring 3 x 512 KiB, command ring 3 x 64 KiB. All are configurable at init and
+reported by `v2d_stats()`.
+
+### 5.3 Vertex format and batching
+
+- Vertex (12 bytes): `s16 x,y` (1/16 pixel), `f16 u,v` (normalised), `u8x4 rgba`
+  (premultiplied). One layout for shapes, sprites and glyphs.
+- Static shared U16 index buffer for quads (0,1,2, 2,3,0, ...); each draw covers at most
+  16,383 quads (65,532 vertices, under the 64,000 U16 limit with margin).
+- Draw recording: the batcher keeps one open run keyed by (fragment program/blend,
+  texture, scissor rect). A call with the same key appends 4 vertices + 6 indices;
+  a different key or a full run flushes (one `sceGxmDraw`) and starts a new run.
+- Draw order is never reordered. CPU transforms (rotation/scale/origin) produce the 4
+  corners; NEON is used where it matters (S11).
+
+### 5.4 Programs and shaders
+
+Fixed program family, all sharing the quad vertex program:
+
+| Program | Fragment | Blend |
+|---|---|---|
+| `solid` | vertex colour only | normal / additive / multiply / none |
+| `rgba` | texture × vertex colour | normal / additive / multiply / none |
+| `mask` | A8 texture (.a→premultiplied white) × vertex colour | normal / additive / multiply |
+| `clear` | full-screen colour | none (no blend, no depth) |
+| `blit` | render-target texture | normal (used for RT→screen) |
+
+- Blend state is baked into the GXM fragment program (`SceGxmBlendInfo`), so the program
+  cache key is `(fragment kind, blend mode)`. Scissor and viewport are GXM state, not
+  variants.
+- Uniforms: a per-frame `V2dShaderFrame` block (screen transform, viewport, clear colour
+  in the default buffer) written once per frame; per-draw data is already in vertices.
+- **Compilation (v1):** compile the fixed Cg sources at init with `SceShaccCg`
+  (`psp2/shacccg.h`; user supplies `libshacccg.suprx`). Cache GXP blobs in
+  `ux0:data/<app>/shaders/` keyed by source hash + compiler version. Compile once, then
+  load blobs. The program layer takes a blob (bytes, size) from a provider, so an
+  offline `psp2cgc`→GXP embed can replace or precede the runtime compiler later
+  without changing the renderer.
+- If `libshacccg.suprx` is absent or compilation fails, init reports the error and the
+  library falls back to a clear-only error path (no silent garbage).
+
+### 5.5 Textures, text, render targets
+
+- **Upload**: decode to RGBA8 (stb_image); convert to premultiplied alpha; generate a
+  full mip chain (box filter); swizzle to GXM Morton layout; create the texture
+  descriptor (linear filter, wrap/clamp per `SetTextureWrap`, mips). Uploads happen at
+  load time or on the main thread, never inside the frame's draw loop.
+- **Atlas pages** and the **A8 glyph atlas** use the same upload path (A8/RGBA8).
+- **Textures** are reference-counted handles; `UnloadTexture` retires the handle and
+  queues the GPU block for release after the fence of the last frame that could use it.
+- **Text**: stb_truetype rasterizes into `(font, size)` A8 atlas pages; glyphs cached by
+  codepoint; UTF-8 decoding (`u8` → codepoint); `DrawTextEx` scales quads from the base
+  size; `MeasureTextEx` uses the same metrics. Default font: a small embedded TTF with
+  a redistributable licence (chosen in S06), rasterized on demand.
+- **Render targets**: `LoadRenderTexture` creates a `SceGxmRenderTarget`, colour
+  surface, optional depth, and a backing texture descriptor. `BeginTextureMode` binds
+  it as the scene target; `EndTextureMode` ends the scene and fences it so the next
+  frame can sample it. Screen-space Y is flipped to match raylib's top-left convention.
+
+### 5.6 State cache
+
+A small cache stores the last-set viewport, scissor, program pair, texture unit, and
+blend; setters compare first and emit only on change. Every `sceGxm*` state call goes
+through this cache so the submit path stays cheap (measured switch cost ~2.5 µs).
+
+## 6. Audio
+
+- **Device**: `sceAudioOutOpenPort(MAIN, grain, 48000, STEREO)`; `grain = 512` frames
+  (multiple of 64). Output is paced by the blocking `sceAudioOutOutput`; on error the
+  port is closed and reopened after a delay. No catch-up logic after suspend.
+- **Threads**: a mixer thread on a second user core; main thread talks to it through a
+  lock-free SPSC command ring (no allocation, no locks, no logging in the mixer). One
+  optional decoder/IO thread (third core) feeds music stream rings.
+- **Mixer**: 32 voices, S16 stereo, linear or Hermite resampling for pitch, equal-power
+  pan, volume, fade in/out, loop (full and start/end points), voice stealing by priority
+  and age. Master volume applied at the end. Output clipping is saturating.
+- **Sources**: WAV (`dr_wav`), OGG (`stb_vorbis`), MP3 (`dr_mp3`), QOA (`qoa`). Sounds
+  decode fully into the audio budget at load; Music decodes chunks into a stream ring.
+  `UpdateMusicStream` only pumps the ring/commands — the actual decoding happens on
+  the decode thread.
+- **API**: raylib's `Sound`/`Music` functions map 1:1; handles are generation ids;
+  `UnloadSound`/`UnloadMusicStream` retires after the mixer acknowledges the command.
+- **Budget**: default 4 MiB audio block (`V2dAudioConfig.memory_bytes`), stats exposed
+  via `v2d_audio_stats()`.
+
+## 7. Input
+
+- One snapshot per frame, polled in `BeginDrawing` (or `PollInputEvents`):
+  `SceCtrlData` via `sceCtrlPeekBufferPositiveExt2` (fallback to
+  `sceCtrlPeekBufferPositive`); both sticks with deadzone; buttons; touch via
+  `sceTouchPeek` (front; rear opt-in, off by default); PSTV L2/R2/L3/R3 from Ext2.
+- Edge sets (`pressed`, `released`) are computed by comparing to the previous snapshot.
+- Mapping: physical buttons map to both raylib gamepad enums (`GAMEPAD_BUTTON_*`) and
+  key enums (`KEY_*`) so both raylib input styles work; the exact table is fixed in S07
+  and documented in the API docs.
+- `WindowShouldClose` returns true on the exit key (default START/ESCAPE mapping) or
+  when the app receives an exit callback.
+
+## 8. Platform and files
+
+- `platform/vita` owns: `sceKernelInit`-time setup (weak `_newlib_heap_size_user`,
+  optional `scePowerSet*ClockFrequency`), module loading, exit callback, timing
+  (`sceKernelGetProcessTimeWide`), files (`sceIo*` wrappers with `app0:`/`ux0:data:`
+  paths), threads and sync primitives.
+- Writable root: `ux0:data/<title>/` (created at init); shader cache and settings live
+  there. `app0:` is read-only.
+- Logging: `TraceLog`-compatible levels and formatting; default sink writes to stdout
+  and an optional file; callback replaceable via `v2d_log_set_callback`.
+- File helpers use `sceIo` directly (one stat + read loop), matching raylib's
+  `LoadFileData`/`SaveFileData` semantics.
+
+## 9. Memory and lifetime
+
+- Resource handles are 32-bit generation ids (`index | generation<<16`); a stale handle
+  fails validation and logs once instead of dereferencing freed GPU memory.
+- Destruction is deferred: GPU memory is released only after the frame fence that
+  could still reference it has completed.
+- Frame temporaries come from frame rings/arenas reset at `BeginDrawing`.
+- `v2d_stats()` reports per-pool used/total, live textures/fonts/sounds, draws/vertices
+  per frame, and GPU frame time when the timing flag is on.
+
+## 10. Testing and verification
+
+- **Host tests** (`cmake --preset host`, no Vita headers): batcher order/flush rules,
+  vertex/index counts, geometry (transform, clip rect math), image/mip/swizzle reference
+  vectors, UTF-8 and glyph metrics, mixer golden PCM (fixed input → expected output),
+  stream ring/seek math, input edge mapping.
+- **GXM mock** (`tests/gxm_mock`, clean-room): a host implementation of the `sceGxm*`
+  functions the renderer calls that validates call order, formats, attribute/layout
+  matching, uniform buffer sizes/alignment, texture state and bounds. The renderer
+  compiles against the mock (`V2D_GXM_MOCK=1`) for structural tests without a Vita.
+- **Vita build**: `scripts/check_no_gl.sh` scans the archive/ELF for GL/GLES/EGL/vitaGL
+  symbols; `check_vpk.py` validates title id, SELF and LiveArea files.
+- **Hardware**: every sprint with visible output ends with a VPK run on the console
+  (screen check + log) and a recorded note (device, firmware, clocks, build id). Speed
+  claims only from hardware; Vita3K is used for structure only.
+
+## 11. Build and packaging
+
+- CMake ≥ 3.20; presets `host` (tests) and `vita` (toolchain from `$VITASDK` or
+  `/home/psvita/vitasdk`). C11, `-O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
+  -mthumb`, `-ffunction-sections -fdata-sections -Wl,--gc-sections`.
+- Library `v2d` (static) plus example executables; VPK helper in `cmake/` using
+  `vita_create_self`/`vita_create_vpk` with placeholder LiveArea assets.
+- No link dependency on vitaGL/SDL/pib except the `SceShaccCg` stub (runtime shader
+  compile path). `libshacccg.suprx` is never bundled.
+
+## 12. Conventions
+
+- C11, no C++ runtime; `snake_case` functions, `V2d`/`v2d_` internal types, raylib names
+  in the public compat header.
+- Public header is self-contained and C++-guarded; internal headers are not installed.
+- Errors: functions return `0`/`NULL`/`false` and log; `v2d_last_error()` returns the
+  last code/message. Init failures log and leave the library disabled.
+- One unit per `.c`; no circular includes; platform backends implement headers in
+  `src/core/` (platform interface) rather than being called directly.
+- Keep the sprint file's status table current; mark items done with evidence.
+
+## 13. Decisions
+
+| Id | Decision |
+|---|---|
+| D-001 | Native SceGxm only; no OpenGL/GLES/vitaGL/SDL graphics. |
+| D-002 | Public API is raylib's 2D subset; extensions live in `v2d.h`. |
+| D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. |
+| D-004 | Shader compilation at runtime via `SceShaccCg` with a GXP cache; provider abstraction allows offline `psp2cgc` blobs later. |
+| D-005 | Painter's order is preserved; only consecutive same-state draws merge. |
+| D-006 | 12-byte vertex (s16.4 pos, f16 uv, premultiplied u8x4 colour); static U16 index buffer; 16,383 quads per run. |
+| D-007 | CDRAM holds display/textures/atlases; uncached MAIN holds rings/depth; pools configurable. |
+| D-008 | 3 display buffers, display queue, fragment-notification fences, no `sceGxmFinish` in the loop. |
+| D-009 | Audio is a software mixer on `sceAudioOut` (48 kHz stereo S16, grain 512), mixer thread + lock-free command ring. |
+| D-010 | One input snapshot per frame with library-computed edges; Ext2 pad for PSTV. |
+| D-011 | OpenSK-Vita is a design/measurement reference only; no code is copied (no licence). |
+| D-012 | Text uses stb_truetype into A8 glyph atlases; embedded default font with a redistributable licence. |
+| D-013 | raylib structs keep their fields for source compatibility; ids are validated opaque handles. |
+| D-014 | No allocation, locks or file I/O in the frame path; audio mixer never allocates or locks. |

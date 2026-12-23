@@ -1,0 +1,12 @@
+build/
+out/
+compile_commands.json
+*.vpk
+*.self
+*.velf
+*.o
+*.a
+*.gxp
+*.psp2*
+*.log
+.DS_Store

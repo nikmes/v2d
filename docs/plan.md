@@ -1,0 +1,113 @@
+# v2d plan
+
+> Status: planning · 2026-12-23
+> Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input).
+
+## 1. Goal and success criteria
+
+v1.0 is done when a developer can:
+
+1. `#include <raylib.h>` and build a 2D game/example against `libv2d.a` for PS Vita
+   using the template CMake project, producing a VPK.
+2. Draw shapes, textures/sprites, TrueType text and render targets at 60 fps on a
+   physical Vita with no OpenGL dependency.
+3. Play sounds and stream music through `InitAudioDevice`/`LoadSound`/`PlaySound`/
+   `LoadMusicStream` with no dropouts on the 5-minute soak.
+4. Read input from pad, sticks and touch with press/release edges.
+5. Depend only on Vita system libraries (Gxm, Ctrl, Touch, AudioOut, Display, Kernel,
+   Iofilemgr) plus user-supplied `libshacccg.suprx` for the runtime shader path.
+
+Acceptance measurements (on hardware, recorded in the sprint notes):
+
+- Empty frame and a typical 2D frame stay at 60 fps under `SetTargetFPS(60)`.
+- Bunnymark benchmark: record 1,000 / 5,000 / 10,000 animated sprites; target
+  5,000 sprites ≥ 60 fps (to be confirmed by measurement; numbers are reported as
+  measured, not assumed).
+- No `sceGxmFinish` in the frame loop; no malloc in the frame path (instrumented check).
+- Audio: 0 underruns in a 300 s music+SFX soak.
+- `scripts/check_no_gl.sh` passes on the Vita build.
+
+## 2. Milestones
+
+| Milestone | Sprints | Outcome |
+|---|---|---|
+| M0 Bring-up | S00–S01 | VPK builds; GXM display loop, clear, frame pacing, platform services |
+| M1 2D core | S02–S03 | Batcher + programs; shapes, camera, scissor |
+| M2 Assets | S04–S05 | Images/textures/sprites, render targets, blend modes |
+| M3 Text | S06 | TrueType fonts, glyph atlas, measure, default font |
+| M4 Input + audio | S07–S09 | Input snapshot; sounds; streaming music |
+| M5 Release | S10–S11 | Extensions, examples, docs, template, benchmark, v1.0 gate |
+
+## 3. Sprint map
+
+| Sprint | Title | Depends on | Deliverable |
+|---|---|---|---|
+| [S00](sprints/sprint-00-kickoff.md) | Kickoff and hello GXM | — | Repo, CMake presets, GXM init/clear/flip VPK |
+| [S01](sprints/sprint-01-platform-frame.md) | Platform services and frame loop | S00 | Display queue, fencing, timing, pacing, files, logging |
+| [S02](sprints/sprint-02-gxm-pipeline-batcher.md) | GXM pipeline and batcher | S01 | Programs, vertex/index layout, frame rings, batcher, clear |
+| [S03](sprints/sprint-03-shapes-camera.md) | Shapes and camera | S02 | Shapes, gradients, scissor, Camera2D |
+| [S04](sprints/sprint-04-textures-images-sprites.md) | Textures, images and sprites | S02 | Decode, upload/swizzle/mips, DrawTexture family |
+| [S05](sprints/sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | RenderTexture, blend modes, blit |
+| [S06](sprints/sprint-06-text-fonts.md) | Text and fonts | S04 | TTF load, glyph atlas, DrawText/Measure, default font |
+| [S07](sprints/sprint-07-input.md) | Input | S01 | Snapshot, keys/gamepad/touch mapping, edges |
+| [S08](sprints/sprint-08-audio-core.md) | Audio core | S01 | `sceAudioOut` device, mixer thread, WAV sounds |
+| [S09](sprints/sprint-09-music-streaming.md) | Music streaming and decoders | S08 | Stream ring, OGG/MP3/QOA, Music API, soak |
+| [S10](sprints/sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | `v2d.h` extras, examples, template, API docs |
+| [S11](sprints/sprint-11-performance-release.md) | Performance and release gate | S10 | Bunnymark, optimisations, v1.0 checks |
+
+Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
+developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
+depend only on S01 and can run in parallel with the graphics work.
+
+## 4. Verification per sprint
+
+Every sprint ends with:
+
+1. **Host tests** green (`ctest --preset host`) where portable code exists.
+2. **GXM mock** checks where renderer code changed.
+3. **Vita build** green (`cmake --preset vita`), `scripts/check_no_gl.sh` pass.
+4. **Hardware check** for visible/audible features: VPK installed and run, screen or
+   log evidence noted in the sprint file with device, firmware, clocks and build id.
+5. **Sprint file updated**: task rows have status + evidence; deviations recorded.
+
+Vita3K may be used for structure only; it never substitutes for a hardware check for
+speed or visual acceptance. If hardware is unavailable, the sprint's hardware item stays
+open and the reason is written down.
+
+## 5. Risks and open questions
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| `SceShaccCg` runtime compile behaviour or `libshacccg.suprx` availability | no shaders → no drawing | S02 spike first; fallback path is offline `psp2cgc`→embedded GXP (provider abstraction in place); document user requirement |
+| GXM render-target sampling / scene transitions | render textures break | S05 spike early; fallback is copy of RT colour surface to texture; verify on hardware |
+| Unknown GXM quirks (attribute formats, blend factors, depth) | visual faults | GXM mock + minimal repro apps; keep hardware logs per sprint |
+| Batcher CPU cost at 10k sprites | benchmark misses target | NEON corner transform, packed writes, tuning batch cap; measure per-sprite cost |
+| Fill-rate cost of alpha blending | large sprites slow | premultiplied alpha, avoid full-screen blends, measure; document guidance |
+| Text atlas quality/size | blurry or memory-heavy text | rasterize at requested pixel size, cache per (font,size), A8 pages charged to audio-like budget |
+| Audio underruns on slower card/IO | dropouts in music | ring sizing, decode thread, soak test; reopen port on error |
+| Scope creep (3D, shaders, effects) | v1 slips | non-goals in design; extensions only after S11 |
+| No hardware on the build machine | unverified claims | keep hardware items open; only host/mock-verified claims in docs |
+
+## 6. Decisions still open (resolved in the named sprint)
+
+- Default embedded font choice and licence (S06).
+- Exact `KEY_*` mapping table for pad buttons (S07).
+- Whether the GXP cache is mandatory or optional at first run (S02).
+- Screenshot readback path/cost (S10, may drop to v1.1).
+
+## 7. Status
+
+| Sprint | Status |
+|---|---|
+| S00 | Planned |
+| S01 | Planned |
+| S02 | Planned |
+| S03 | Planned |
+| S04 | Planned |
+| S05 | Planned |
+| S06 | Planned |
+| S07 | Planned |
+| S08 | Planned |
+| S09 | Planned |
+| S10 | Planned |
+| S11 | Planned |
