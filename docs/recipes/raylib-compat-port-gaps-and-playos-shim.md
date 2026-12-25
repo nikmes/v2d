@@ -3,7 +3,7 @@
 Context: porting the local CppGalaga v3 PSP port (`/tmp/galaga-psp`, raylib + PlayOS
 backend) to PS Vita on v2d (Sprint 12). The survey counted 69 distinct raylib calls,
 61 already implemented. Every gap below was closed in the library or in a thin shim
-so the game core stayed unchanged. See LL-060..LL-069.
+so the game core stayed unchanged. See LL-060..LL-071.
 
 ## 1. Survey before writing code
 
@@ -115,6 +115,19 @@ so the game core stayed unchanged. See LL-060..LL-069.
   the previous mask, not an error). Placement becomes main=USER_0, mixer=USER_1,
   decode=USER_2. Log priority/affinity readbacks and cadence at close; after the fix
   `late=0`, `max_gap_us≈10.75 ms` even with a mid-run screenshot.
+
+## 6a2. Crackle from re-triggered sounds
+
+- A common "crackling" source is re-triggering a sound that is still playing: a mixer
+  that restarts the voice at frame 0 with an attack ramp cuts the old waveform and
+  clicks at the retrigger rate. This happens easily in shooters (dual ship fires two
+  bullets/sounds per shot; 4 aliases can wrap faster than the clip length; long diving
+  sounds overlap). Make restarts click-free by moving the old voice to a free slot as
+  a 32-frame release tail (`owner_playing=NULL`, `slot=-1`) and starting the new voice
+  in the original slot; clear tails when a sound unloads. Host test: a constant tone
+  restarted at steady state should keep ~707 amplitude on the next sample, not drop to
+  the new attack's first sample. Log `clipped/voices/underruns/mix_us` in the app's
+  frame log to separate this from real clipping.
 
 ## 6b. Audio: 48 kHz MAIN port and 44.1 kHz assets
 

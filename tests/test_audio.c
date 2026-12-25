@@ -416,6 +416,27 @@ int main(void)
         CHECK(!IsSoundPlaying(s)); /* 4 + 124 = 128 source frames */
     }
 
+    /* ---- Click-free re-trigger: restarting a playing sound keeps continuity ---- */
+    reset_audio();
+    {
+        int16_t pcm[128];
+        for (int i = 0; i < 128; i++) pcm[i] = 1000;
+        Wave w = wave_view(pcm, 128, 48000, 1);
+        Sound s = LoadSoundFromWave(w);
+        PlaySound(s);
+        render(40);
+        CHECK(s_out[39 * 2] == 707);
+        PlaySound(s); /* active voice re-triggered at pos 40 */
+        render(4);
+        /* Tail (31/32 * 707) + new attack (1/32 * 707) ~= 707, not a jump to 22. */
+        CHECK(s_out[0 * 2] >= 700 && s_out[0 * 2] <= 714);
+        CHECK(IsSoundPlaying(s));
+        UnloadSound(s);
+        V2dAudioStats st;
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 0);
+    }
+
     /* ---- Loop (whole and range) ---- */
     reset_audio();
     {

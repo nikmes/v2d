@@ -25,6 +25,11 @@
   PCM group) rather than copying (17 sounds × 5 = 85 slots; copies would need ~3× the
   audio block). Watch both registry sizes and the audio-block chunk table (N
   allocations need N+1 chunks). `[measured: v2d S12]`
+- Re-triggering a still-playing sound by resetting the voice at frame 0 cuts the
+  waveform and clicks at the retrigger rate (common in shooters: dual ship spawns two
+  sounds per shot; few aliases wrap faster than the clip). Use a short release-tail
+  voice for the old waveform, clear tails on unload, and test that a constant tone
+  restarted at steady state keeps its amplitude. `[measured: v2d S12]`
 - Objective mix diagnostics: expose `clipped` (saturated samples) in audio stats and
   log `clipped/xruns/music_underruns/decode_errors/mix_us/mem` periodically; a 45 s
   autoplay soak with up to 9 voices showed clip=0, 0 drops. Audibility itself stays a

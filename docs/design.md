@@ -451,7 +451,10 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   decode commands (SEEK/REWIND/UNLOAD); it sleeps 2 ms while work is pending and
   10 ms when idle. `CloseAudioDevice` joins the decode thread first, then the mixer.
 - **Mixer** (`src/core/v2d_mixer.c`): 32 voices, one active voice per Sound (re-play
-  restarts from frame 0); linear-interpolation resampling with combined step
+  restarts from frame 0; S12 click-free retrigger: an active voice being restarted is
+  moved to a free slot as a 32-frame release tail with `slot=-1`, `owner_playing=NULL`,
+  so repeated `PlaySound` on a still-playing sound does not cut the waveform; tails are
+  dropped when a sound unloads); linear-interpolation resampling with combined step
   `source_rate * pitch / 48000` (Hermite deferred until measured — S12 measured linear
   44.1k→48k at 47 dB SNR vs polyphase on chiptune music, so 44.1 kHz assets should be
   resampled offline to 48 kHz; the MAIN port only accepts 48 kHz, `0x80260008`); mono→stereo upmix;

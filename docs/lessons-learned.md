@@ -1290,3 +1290,23 @@ use `setPosition()` for teleports (resets `prevPosition_`/`hasPrevPosition_`), a
 never assign `position_` directly when the change is a teleport.
 **Evidence:** port rebuild `v2d-6f4acf0-20261225T232837Z`, 60 fps log, 0 warnings.
 **Action:** Galaga port `Actor.cpp`, `Fighter.cpp`, `Entity.hpp`.
+
+### LL-071 — Re-triggering a playing sound cut the waveform (crackle) — release-tail voices
+
+Galaga still crackled with clean latency/cadence/underrun counters. The cause was
+`v2d__mixer_start_voice`: when a sound slot was re-triggered while still playing (Galaga
+dual-ship + R1 autofire: 2 bullets per shot → 2 `FIGHTER_SHOT` sounds at ~11/s, 4
+aliases cycling every ~0.37 s against 0.47 s sounds; long `ENEMY_DIVING` also overlaps),
+the mixer `memset` the active voice and restarted at frame 0 with an attack ramp — an
+abrupt cut of the old waveform = click/pop at the retrigger rate. Fix: move the active
+voice to a free voice slot as a short release tail (`slot=-1`, `owner_playing=NULL`,
+`fade=RELEASE`, preserving its fade phase), then start the new voice as before. The tail
+fades out over 32 frames while the new voice ramps in, so a constant 1000-amplitude tone
+restarted at steady state yields 707 → ~707 (tail 31/32 + attack 1/32) instead of jumping
+to 22. Tails hold a raw PCM pointer, so `kill_slot` clears them on sound unload (after
+the mixer ack). `test_audio` adds a restart-continuity check (700..714 after re-trigger);
+all 26 host tests pass. The port's FRAME log now also carries audio telemetry
+(`clip/vpeak/mix/xruns/under/decerr`) every 5 s so any remaining clipping is visible.
+**Evidence:** /tmp/galaga_clickfix.log (FRAME lines clip=0 vpeak=0 xruns=0 under=0),
+host 26/26; `tests/test_audio.c` restart-continuity block.
+**Action:** `src/core/v2d_mixer.c`, `tests/test_audio.c`, Galaga `Game.cpp` telemetry.

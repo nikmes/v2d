@@ -97,7 +97,35 @@ int v2d__mixer_start_voice(V2dMixer *m, int slot, uint32_t gen, const int16_t *p
     if (!m || !pcm || frames == 0 || rate == 0 || (channels != 1 && channels != 2)) return -1;
 
     V2dMixerVoice *v = find_sound_voice(m, slot);
-    if (!v) v = alloc_voice(m);
+    if (v) {
+        /* Re-triggering a playing sound: keep the old waveform as a short
+         * release tail in a free voice slot so the cut is click-free. */
+        int tail_idx = -1;
+        for (int i = 0; i < V2D_MIX_VOICES; i++) {
+            if (!m->voices[i].active) {
+                tail_idx = i;
+                break;
+            }
+        }
+        if (tail_idx >= 0) {
+            V2dMixerVoice *t = &m->voices[tail_idx];
+            *t = *v;
+            t->active = 1;
+            t->slot = -1;
+            t->owner_playing = NULL;
+            t->stopping = 1;
+            if (t->fade == V2D_MIX_FADE_ATTACK) {
+                int j = (V2D_MIX_FADE_FRAMES - 2) - t->fade_pos;
+                if (j < 0) j = 0;
+                t->fade_pos = j;
+            } else if (t->fade != V2D_MIX_FADE_RELEASE) {
+                t->fade_pos = 0;
+            }
+            t->fade = V2D_MIX_FADE_RELEASE;
+        }
+    } else {
+        v = alloc_voice(m);
+    }
     if (!v) return -1;
 
     memset(v, 0, sizeof(*v));
@@ -170,6 +198,11 @@ void v2d__mixer_kill_slot(V2dMixer *m, int slot)
         memset(v, 0, sizeof(*v));
         v->slot = -1;
         v->loop = V2D_MIX_LOOP_NONE;
+    }
+    /* Release tails hold a raw PCM pointer; drop them when a sound unloads. */
+    for (int i = 0; i < V2D_MIX_VOICES; i++) {
+        V2dMixerVoice *t = &m->voices[i];
+        if (t->active && !t->is_music && t->slot < 0) voice_clear(m, t);
     }
 }
 
