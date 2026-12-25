@@ -5,6 +5,18 @@
 
 #include <string.h>
 
+RenderTexture2D LoadRenderTextureEx(int width, int height, int format)
+{
+    RenderTexture2D out;
+    memset(&out, 0, sizeof(out));
+    if (format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+        TraceLog(LOG_WARNING, "RT: LoadRenderTextureEx: unsupported format %d (RGBA8 only)",
+                 format);
+        return out;
+    }
+    return LoadRenderTexture(width, height);
+}
+
 RenderTexture2D LoadRenderTexture(int width, int height)
 {
     RenderTexture2D out;

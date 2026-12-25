@@ -1,4 +1,4 @@
-include(${CMAKE_SOURCE_DIR}/cmake/v2d_vita.cmake)
+include(${V2D_SOURCE_DIR}/cmake/v2d_vita.cmake)
 
 add_executable(v2d_shapes
     src/main.c

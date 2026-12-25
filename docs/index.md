@@ -4,6 +4,7 @@ v2d is a native SceGxm 2D game library for PS Vita homebrew: raylib-compatible 2
 fixed 2D rendering pipeline, TrueType text, software-mixed audio and console input.
 
 - [design.md](design.md) — architecture, decisions, API surface, memory and conventions
+- [api.md](api.md) — complete public API reference, quick start, compatibility and absent list
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
@@ -11,4 +12,4 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S11)
 
-Status: Sprints 00–09 implemented and hardware-verified; next S10.
+Status: Sprints 00–10 implemented and hardware-verified; next S11.

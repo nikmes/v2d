@@ -823,3 +823,145 @@ path), confirming the 64 KiB ring + 4 MiB block design.
 `/tmp/ev_soak.log` run on the same audio code before pinning gave 300.460 s, 28163
 buffers, 1029/1251 µs, same zero counters); recipe `audio-five-minute-soak.md`.
 **Action:** `examples/audio_soak`; sprint notes S09-T5.
+
+### LL-049 — raylib 6.2 2D helper surface: audit first, then implement
+
+Auditing the draft S10 list against the raylib 6.2 tag header found two functions that do
+not exist in 6.2 (`ColorReplace`, `ColorFromInt` — hex parsing is `GetColor`, colour
+replacement is `ImageColorReplace`), a wrong signature assumption (`DrawRectangleRoundedLines`
+takes 4 args in 6.2, no `thick`; `DrawRectangleRoundedLinesEx` has the thickness), and
+several omitted helpers: `GetCollisionRec`, five `GetSplinePoint*`, `GetCameraMatrix2D`,
+`GetColor`, `SetRandomSeed`/`GetRandomValue`/`LoadRandomSequence`/`UnloadRandomSequence`,
+`MemAlloc/MemRealloc/MemFree`, codepoint/UTF-8/glyph queries, `GetTextBetween`,
+`LoadTextLines`, `ImageDrawImage*`, `GenImage*`, `UpdateTexture/Rec`,
+`LoadImageFromTexture`, `GenTextureMipmaps`, `GetPixelColor/SetPixelColor/GetPixelDataSize`,
+`ExportImage/ToMemory`, window/monitor stubs and file/path helpers. After implementation:
+raylib 619 functions, v2d 408 raylib functions (384 shared + 24 superset helpers), 235
+deliberately absent (categorized by `tools/audit_raylib.py`). `tools/check_api_docs.py`
+enforces that every public function in `include/raylib.h` + `include/v2d.h` appears in
+`docs/api.md` (431 functions). Host tests grew from 22 to 25 (`test_collision`,
+`test_helpers`, `test_image_ops`).
+**Evidence:** `python3 tools/audit_raylib.py /tmp/raylib62.h`; `ctest --preset host` 25/25;
+`python3 tools/check_api_docs.py` ok.
+**Action:** `include/raylib.h`, `include/v2d.h`, `src/core/v2d_collision.c`,
+`v2d_shapes_ext.c`, `v2d_color_ext.c`, `v2d_mem.c`, `v2d_text_helpers.c`,
+`v2d_image_ops.c`, `v2d_image_draw.c`, `src/platform/vita/v2d_vita_stats.c`,
+`v2d_vita_rt.c`, `v2d_vita_window.c`; recipe
+`raylib-62-helper-surface-and-image-formats.md`.
+
+### LL-050 — Image pixel formats, generators and PNG export
+
+v2d stores loaded images as RGBA8 and uploads only RGBA8, but the 6.2 image ops were
+specified for the 7 8-bit uncompressed formats (`GRAYSCALE`, `GRAY_ALPHA`, `R5G6B5`,
+`R8G8B8`, `R5G5B5A1`, `R4G4B4A4`, `R8G8B8A8`). Implementing a single normalized
+`GetPixelColor`/`SetPixelColor`/`GetPixelDataSize` table makes every op format-generic;
+`ImageFormat` converts among those formats and warns for 16/32-bit or compressed targets
+(left unchanged, matching the LoadTextureFromImage policy). `ImageFromChannel` returns
+GRAYSCALE (6.2 behavior); `ImageColorGrayscale` calls `ImageFormat(GRAYSCALE)`.
+`ImageMipmaps`/`GenTextureMipmaps` are documented no-ops because v2d builds the mip chain
+at upload; `LoadImageFromTexture` reverses the POT swizzle via `v2d_tex_swizzle_index`
+and un-premultiplies alpha; `UpdateTexture` rebuilds the upload chain and syncs the GPU
+pool, `UpdateTextureRec` is a read-modify-write through those two. PNG export uses
+`stb_image_write.h` v1.19 (pinned same stb commit `21866938…`, NOTICE/README updated),
+memory callback for `ExportImageToMemory`; `ExportImage` takes the file extension rather
+than the whole path (`GetFileExtension`) before delegating. Test evidence: pixel format
+round-trips, crop/resize/flip/rotate/colour/alpha ops, generators, and a PNG export →
+`LoadImageFromMemory` round-trip verifying pixel values.
+**Evidence:** `test_image_ops` (host), `python3 tools/check_api_docs.py`.
+**Action:** `third_party/stb/stb_image_write.h`, `src/core/v2d_image_ops.c`,
+`v2d_image_draw.c`, `v2d_vita_texture.c`; recipe
+`raylib-62-helper-surface-and-image-formats.md`.
+
+### LL-051 — Text helper memory contract and rotated text drawing
+
+Raylib 6.2 text helpers were pinned to the 6.2 source: non-Alloc helpers return static
+1024-byte buffers (and `TextSplit` returns 128 static pointers into a static 1024-byte
+buffer); `TextReplaceAlloc`/`TextReplaceBetweenAlloc`/`TextInsertAlloc` allocate with
+`MemAlloc` (zero-initialised, like raylib's `RL_CALLOC`) and callers free with `MemFree`;
+`GetTextBetween` also returns a static buffer. Implementing `MemAlloc/MemRealloc/MemFree`
+in `raylib.h` keeps the ownership contract honest and allows unchanged examples using
+`TextSplit`/`TextToPascal` etc. `DrawTextPro` rotates glyph quads through
+`v2d_batch_add_quad_verts` using the existing `mask` program (no new shader) with the
+same 6.2 transform (`translate(position) * rotate * translate(-origin)` around the text
+origin); `DrawTextCodepoints`/`MeasureTextCodepoints` loop the codepoint array using the
+same metrics as `DrawTextEx`/`MeasureTextEx`. `GetGlyphInfo` returns zeroed `image` (no
+CPU glyph bitmap kept; D-032) and `GetGlyphAtlasRec` returns the page-0 rect (zero for
+glyphs on later atlas pages).
+**Evidence:** `test_helpers` (string/UTF-8/codepoint/glyph cases), `native_text_layout`
+hardware log `measure text=52.0x32.0 codepoints=52.0x32.0 len=3` + rotated text and
+codepoint draws at 60 fps; verbatim `raylib_text_words_alignment` at 60.3 fps.
+**Action:** `src/core/v2d_text_helpers.c`, `src/core/v2d_text.c`, `src/core/v2d_mem.c`.
+
+### LL-052 — CMake embedding: `V2D_SOURCE_DIR`, title ID and data directory
+
+`add_subdirectory(v2d)` from a separate template project broke because v2d's CMake used
+`${CMAKE_SOURCE_DIR}` (points at the embedding project) for include paths, generated
+font, git rev and example asset paths. Fix: define `V2D_SOURCE_DIR` (cache path default
+`${CMAKE_CURRENT_SOURCE_DIR}`) in the root `CMakeLists.txt` and replace all internal
+`${CMAKE_SOURCE_DIR}` uses in `src/CMakeLists.txt`, `cmake/v2d_vita.cmake`, tests and
+examples. Directory-scoped compile options (`-mcpu=cortex-a9 ...`) added inside v2d do
+not propagate to targets defined in the parent template, so the template sets its own
+Vita flags and link stubs; it also sets `V2D_BUILD_EXAMPLES=OFF`/`V2D_BUILD_TESTS=OFF`
+before `add_subdirectory`. Title ID coupling: `v2d_user_dir()` and log paths use the
+compile-time `V2D_TITLE_ID` (`ux0:data/<ID>`); the template's `GAME_TITLE_ID`
+(`VDGA00001`, 4 letters + 5 digits; `V2DT00001` triggered `check_vpk.py`'s title-ID
+warning) is passed both to `v2d_add_vpk(TITLEID ...)` and as a `V2D_TITLE_ID` compile
+definition (`#ifndef`-guarded in `v2d_vita_internal.h`), so VPK title, writable data
+dir and deploy log lookup agree (using the old hard-coded `VITD00001` made the deploy
+script fail to fetch `ux0:/data/VDGA00001/log.txt`). Fresh-copy evidence:
+`/tmp/v2dtpl2` built with `-DV2D_DIR=<v2d>` (exit 0), `check_vpk.py` 0 errors/0
+warnings, hardware `my_game` 600 frames 60.07 fps clean shutdown.
+**Evidence:** `/tmp/ev_template.log`; template build logs; `check_vpk.py`.
+**Action:** `CMakeLists.txt`, `src/CMakeLists.txt`, `cmake/v2d_vita.cmake`,
+`templates/v2d_game/*`, `src/platform/vita/v2d_vita_internal.h`; recipe
+`vita-template-and-cmake-embedding.md`.
+
+### LL-053 — Screenshot/readback on Vita: display-queue finish + VMD sync
+
+The working readback sequence outside a frame is: `sceGxmDisplayQueueFinish()` (drains
+pending flips; blocking up to ~2 frames), `sceKernelSyncVMDomain(front_uid, data, size)`
+on the front display buffer (same sequence the shutdown probe already used), then copy
+960×544 RGBA8 rows from the stride-1024 CDRAM display surface. Calling it inside
+`BeginDrawing`/`EndDrawing` is rejected (returns error) because it blocks. `TakeScreenshot`
+resolves relative names under `v2d_user_dir()` and writes PNG via `stb_image_write`;
+`LoadImageFromScreen` returns the same readback as an RGBA8 `Image`. Hardware evidence:
+`native_text_layout` readback `960x544 center=(0,128,255,255) bg=(18,20,30,255)`;
+`SCREENSHOT: saved [ux0:data/VITD00001/screenshot.png] (960x544)`; the PNG fetched over
+FTP decodes to matching `p(0,0)=(18,20,30,255)`, `p(480,272)=(0,128,255,255)`,
+`p(700,400)=(18,20,30,255)`. Note for measurements: a user-enabled console FPS plugin
+overlay is written into the display buffer at `(5..88,5..24)` (present in untouched
+`hello_clear` too) and therefore appears in screenshots/readback; probe pixels outside
+that region.
+**Evidence:** `/tmp/ev_textlayout2.log`, fetched `screenshot.png`; `hello_clear` shutdown
+probe comparison.
+**Action:** `src/platform/vita/v2d_vita_gxm.c` (`v2d__gxm_read_screen_rgba`),
+`v2d_vita_window.c` (`TakeScreenshot`/`LoadImageFromScreen`/`v2d_screenshot`),
+`src/core/v2d_image_ops.c`; recipe `vita-screenshot-readback.md`.
+
+### LL-054 — Verbatim raylib examples: raymath shadow header, resource paths, limits
+
+Three findings from porting 12 raylib 6.2 examples unchanged:
+1. **`"raymath.h"`** — raylib examples include `raymath.h` (for `Lerp`, `Vector2*`),
+   which the VitaSDK ships with conflicting `Vector2`/`Vector3`/`Vector4`/`Matrix`
+   definitions. Adding a tiny v2d `include/raymath.h` that just includes `raylib.h`
+   shadows the SDK header (since `-I v2d/include` is searched before system paths) and
+   keeps the example source verbatim.
+2. **`resources/...` paths** — raylib examples load assets with relative paths. On the
+   Vita `sceIo*` relative paths did not resolve to the VPK, so `resources/country.mp3`
+   failed (`WARNING: MUSIC: [resources/country.mp3] failed to read file`) even though it
+   was packed at `resources/country.mp3`. Fixed with a read→`app0:` / write→
+   `ux0:data/<TITLE>` relative-path rule in `v2d_vita_file.c` (device paths pass
+   verbatim); re-running `raylib_audio_music_stream` loaded `type=4 rate=44100 ch=2
+   frames=22050 compressed=9214 bytes` and met its 30 fps target.
+3. **Not every example can be verbatim** — `shapes_rounded_rectangle_drawing` includes
+   `raygui.h` and uses `rlgl`/`GetShapesTexture`, impossible unchanged on the fixed
+   pipeline; it was replaced with `shapes_logo_raylib` in the pinned set. No raylib
+   binary resources are redistributed: `resources/...` assets are v2d fixtures /
+   `tools/gen_example_assets.py` PNGs mapped via `APP_FILES`; source files keep the
+   raylib zlib/libpng headers and sha256 hashes are recorded in the sprint notes.
+   Hardware: `raylib_core_basic_window` 60.2 fps, `raylib_text_words_alignment` 60.3 fps,
+   `raylib_audio_music_stream` 30 fps.
+**Evidence:** `/tmp/ev_rl_music.log` (failure) vs `/tmp/ev_rl_music2.log` (success);
+`/tmp/ev_rl_basic.log`, `/tmp/ev_rl_text.log`.
+**Action:** `include/raymath.h`, `src/platform/vita/v2d_vita_file.c`,
+`examples/raylib_*`, `tools/gen_example_assets.py`.

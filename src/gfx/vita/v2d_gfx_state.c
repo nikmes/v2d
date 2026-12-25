@@ -1,5 +1,14 @@
 #include "v2d_gfx.h"
 
+static uint32_t s_texture_switches;
+static uint32_t s_program_switches;
+
+void v2d__gfx_state_switch_stats(uint32_t *texture_switches, uint32_t *program_switches)
+{
+    if (texture_switches) *texture_switches = s_texture_switches;
+    if (program_switches) *program_switches = s_program_switches;
+}
+
 #include <string.h>
 
 void v2d__gfx_state_reset(V2dGfxState *st)
@@ -73,6 +82,7 @@ int v2d__gfx_state_set_program(V2dGfxState *st, SceGxmContext *ctx, const V2dGfx
     sceGxmSetVertexProgram(ctx, program->vp);
     sceGxmSetFragmentProgram(ctx, program->fp);
     st->program = program;
+    s_program_switches++;
     return 1;
 }
 
@@ -120,6 +130,7 @@ int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxm
     if (texture) {
         int e = sceGxmSetFragmentTexture(ctx, 0, texture);
         if (e < 0) return e;
+        s_texture_switches++;
     }
     st->texture = texture;
     st->texture_epoch = epoch;

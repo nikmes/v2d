@@ -29,6 +29,9 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [audio-music-decoders-and-fixtures.md](audio-music-decoders-and-fixtures.md) | OGG/MP3/QOA/WAV memory decoders, deterministic fixtures and cross-platform checksums |
 | [audio-stream-ring-and-decode-thread.md](audio-stream-ring-and-decode-thread.md) | 64 KiB music ring, lock-free epoch seek, decode thread and per-buffer mixer hoisting |
 | [audio-five-minute-soak.md](audio-five-minute-soak.md) | 300 s music+SFX soak on a real console and how to read the log |
+| [raylib-62-helper-surface-and-image-formats.md](raylib-62-helper-surface-and-image-formats.md) | raylib 6.2 2D helper completion, image pixel formats, generators and PNG export |
+| [vita-template-and-cmake-embedding.md](vita-template-and-cmake-embedding.md) | Template project and embedding a Vita library with `add_subdirectory` |
+| [vita-screenshot-readback.md](vita-screenshot-readback.md) | Screenshot/readback via display-queue finish and VMD sync |
 
 ## Recipe format
 

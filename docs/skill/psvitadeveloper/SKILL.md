@@ -433,3 +433,41 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
 - 300 s music + SFX soak: 18000 frames at 60 fps, log stats every 600 frames; expect
   0 xruns/underruns/decode errors, constant memory, clean close, and treat audibility
   / loop seamlessness / suspend-resume as a manual listen checklist. `[measured: fw 3.70]`
+
+## Completing a raylib-compatible 2D surface on PS Vita (from v2d Sprint 10)
+
+- Audit the upstream header with a script before writing functions; a hand-written list
+  drifts (raylib 6.2 lacks `ColorReplace`/`ColorFromInt`, `DrawRectangleRoundedLines` has
+  4 args, and ~20 helpers were missing from the draft). Track implemented/shared/superset/
+  absent counts and generate the API doc index from the headers; enforce it with a
+  script (`tools/check_api_docs.py`). `[measured: v2d S10]`
+- Image ops on a single-format renderer: implement `GetPixelColor`/`SetPixelColor`/
+  `GetPixelDataSize` for the 7 8-bit uncompressed formats and route every op through
+  them; keep uploads RGBA8; reject 16/32-bit/compressed `ImageFormat` with a warning;
+  mip helpers are no-ops when uploads generate mips. `[derived]`
+- Text helpers from raylib use static 1024-byte buffers (128 splits); the `*Alloc`
+  variants allocate (raylib `RL_CALLOC` → implement zero-init `MemAlloc`) and are freed
+  with `MemFree`; document static-buffer overwrite and call `free`/`MemFree` correctly.
+  `[public: rtext.c 6.2]`
+- Rotated text (`DrawTextPro`) needs no new shader: transform the glyph quad corners on
+  the CPU and feed them to the existing mask-program quad path. `[derived]`
+- Readback for screenshots: outside a frame, `sceGxmDisplayQueueFinish()` then
+  `sceKernelSyncVMDomain` on the front display buffer, then copy rows from the
+  stride-1024 CDRAM surface; `stb_image_write` PNG export; relative names go to the
+  writable `ux0:data/<TITLE_ID>/`. Blocking ≤2 frames; reject inside-frame calls.
+  `[measured: fw 3.70: 960x544 PNG pixels matched framebuffer probes]`
+- A console-side FPS/plugin overlay is written into the app display buffer at a fixed
+  top-left box on some consoles (it appeared in untouched `hello_clear` and in every
+  readback). Probe pixels outside it when verifying screenshots. `[measured: fw 3.70]`
+- Embedding a library with `add_subdirectory`: never use `${CMAKE_SOURCE_DIR}` inside
+  the library (use a `V2D_SOURCE_DIR`/`PROJECT_SOURCE_DIR`-style variable); remember
+  compile/link flags set in the library directory do not propagate to parent targets;
+  tie the compile-time data-dir title ID to the VPK title ID so `ux0:data/<ID>` matches.
+  `[measured: template fresh-copy build + 60 fps on fw 3.70]`
+- Verbatim raylib examples: provide an `include/raymath.h` that just includes
+  `raylib.h` to shadow the SDK's conflicting raymath types; resolve relative asset
+  paths to `app0:` for reads (and to `ux0:data/<TITLE>/` for writes) so
+  `resources/...` works from a VPK; skip examples that need `raygui`/`rlgl`/
+  `GetShapesTexture`. Never redistribute raylib binary resources — map v2d fixtures or
+  generated PNGs via `APP_FILES` and keep the example licence headers + source hashes.
+  `[measured: 12 examples build; 3 run on fw 3.70 at 60/30 fps]`

@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include "v2d_log.h"
+#include "v2d_error.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,7 @@ Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, i
     if (!fileData || dataSize <= 0) {
         TraceLog(LOG_WARNING, "IMAGE: LoadImageFromMemory(%s): empty data",
                  fileType ? fileType : "?");
+        v2d__set_last_error("LoadImageFromMemory: empty data");
         return image;
     }
 
@@ -55,6 +57,7 @@ Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, i
     if (!pixels || width <= 0 || height <= 0) {
         TraceLog(LOG_WARNING, "IMAGE: Failed to decode %s image: %s",
                  fileType ? fileType : "unknown", stbi_failure_reason());
+        v2d__set_last_error("LoadImageFromMemory: image decode failed");
         if (pixels) stbi_image_free(pixels);
         return image;
     }

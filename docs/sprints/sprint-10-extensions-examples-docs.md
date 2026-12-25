@@ -1,6 +1,6 @@
 # Sprint 10 — Extensions, examples and docs
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S03–S09 · Deliverable: complete
+> Status: done (2026-12-25) · Depends on: S03–S09 · Deliverable: complete
 > raylib 6.2 2D helper surface, `v2d.h` extensions, screenshots, template project,
 > example suite and API documentation
 
@@ -386,18 +386,18 @@ player baseline):
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S10-T0a | Core helpers: collision (11), rounded rect/bezier/dashed/splines (20), colour+`GetColor`+`GetCameraMatrix2D`, random (`SetRandomSeed`/`GetRandomValue`/`LoadRandomSequence`/`UnloadRandomSequence`), `MemAlloc`/`MemRealloc`/`MemFree` | all listed functions in `include/raylib.h` with 6.2 signatures; host tests for each group including boundary cases from 6.2 formulas; no new GXM code | planned |
-| S10-T0b | Image core: 8-bit pixel-format table, `ImageFormat/Copy/FromImage/FromChannel/Crop/Resize*/Flip*/Rotate*/Color*/Alpha*/ToPOT/ClearBackground`, `LoadImageColors/UnloadImageColors/LoadImagePalette/UnloadImagePalette/GetImageColor/GetImageAlphaBorder`, `GenImageColor/Checked/Gradient*/WhiteNoise/PerlinNoise/Cellular`, `UpdateTexture/Rec`, `LoadImageFromTexture`, `GenTextureMipmaps`/`ImageMipmaps` no-ops, `ExportImage`/`ExportImageToMemory` + `stb_image_write` | host tests compare pixel buffers/formats against 6.2 reference cases; `ImageFormat` policy + warnings; PNG export round-trips through `LoadImageFromMemory`; `check_no_gl` green | planned |
-| S10-T0c | Image drawing primitives: `ImageDrawPixel*/Line*/Rectangle*/Circle*/Triangle*/ImageDrawImage*` (all 6.2 2D primitives listed in Pinned decisions) | host tests for each family on RGBA8 + one non-RGBA format; bounds/negative-size behavior matches 6.2; may slip to S11 with absent-list note | planned |
-| S10-T0d | Text extras: `DrawTextPro` (rotated mask quads), `DrawTextCodepoints`, `MeasureTextCodepoints`, UTF-8/codepoint helpers (`GetCodepoint*`, `CodepointToUTF8`, `Load/UnloadUTF8`, `Load/UnloadCodepoints`), glyph queries (`GetGlyphIndex/Info/AtlasRec`), string helpers (`TextLength/Copy/Subtext/FindIndex/IsEqual/To*/ToInteger/Float/Replace*/Between*/Insert*/Join/Split/Append/RemoveSpaces/GetTextBetween/LoadTextLines/UnloadTextLines`) with 6.2 static/Alloc contract | host tests: string values/edge cases (empty, 1023/1024 truncation, split 128), memory ownership (`MemFree` for `*Alloc`), UTF-8 decoding, codepoint measure/draw; mock test for rotated mask vertex positions; `DrawTextPro` hardware probe in `native_text_layout` | planned |
-| S10-T0e | Render/window/file helpers: `LoadRenderTextureEx` (RGBA8 policy), `GetRenderWidth/Height` (RT vs screen), window flags/stubs (`IsWindow*`, `Set/ClearWindowState`, `ToggleFullscreen`, `GetWindowScaleDPI/Position`, `GetWindowHandle`, `SetWindowTitle/Icon(s)`, `Minimize/Maximize/Restore/ToggleBorderless`, monitor stubs, `WaitTime`), file/path helpers (`Load/SaveFileText`, `IsFileExtension`, `GetFile*`, `GetDirectoryPath`, `IsPath*`, `MakeDirectory`, `FileCopy/Move/Rename/Remove`) | host tests: pure path helpers, path table, RT size mock (`GetRenderWidth/Height` inside/outside texture mode), window flag transitions, `LoadRenderTextureEx` accepted/rejected format; hardware file ops roundtrip in example/template; `check_no_gl`/mock green | planned |
-| S10-T1 | Native extensions: `v2d_stats` (+ program/texture switch counters), `v2d_texture_get_stats`, `v2d_memory_stats`, `v2d_draw_sprites`, `v2d_atlas_create/add/finalize/count/entries/free`, `v2d_last_error`; drop duplicates (`v2d_flush`/`v2d_set_vblank_interval`/`v2d_audio_stats` exist; `v2d_log_set_callback` dropped for `SetTraceLogCallback`) | host tests: atlas packing/padding/overflow/finalize, `v2d_draw_sprites` vertex output + merge + order, stats field mapping + `last_error`; mock test: switch counters + stats after mock submit; no allocation in frame path | planned |
-| S10-T2 | Screenshot: `stb_image_write` vendored, `TakeScreenshot`/`v2d_screenshot`, `LoadImageFromScreen`, `v2d__gxm_read_screen_rgba` (display queue finish + VMD sync of front buffer, outside-frame contract, blocking cost logged) | hardware screenshot PNG is 960×544 and pixel probes match (fetched and checked); `LoadImageFromScreen` pixels match; blocking µs logged; drop to v1.1 with absent note if readback proves unreliable | planned |
-| S10-T3 | Template project `templates/v2d_game` + CMake embedding fix (`V2D_SOURCE_DIR` replacing `CMAKE_SOURCE_DIR` inside v2d) | fresh copy builds a VPK with `-DV2D_DIR=<v2d>`; `check_vpk.py` 0 errors; root host/vita builds unaffected; template README/`sce_sys`/title ID `V2DT00001` present | planned |
-| S10-T4 | Example suite: 12 verbatim raylib 6.2 examples (table above) + `native_bunnymark`, `native_atlas`, `native_text_layout`; asset generator; sha256/source-change record | all examples build; verbatim sources (recorded hashes); no raylib binary assets; `check_vpk` clean; deviations recorded in `docs/api.md` | planned |
-| S10-T5 | Documentation: `docs/api.md` + `tools/check_api_docs.py`, README quickstart, `NOTICE`, `docs/design.md` updates | `check_api_docs.py` passes (every public function listed); links/commands valid; build/run instructions verified | planned |
-| S10-T6 | Compatibility audit: script/table comparing raylib 6.2 header with v2d after S10; implemented/absent/superset/deviations; counts recorded | audit table in `docs/api.md`; every remaining 6.2 function categorized; examples pass | planned |
-| S10-T7 | Verification: host tests for all new groups, GXM mock additions, `check_no_gl`, `check_vpk`, `check_api_docs`, hardware run of new/ported examples + template (logs, pixel probes, screenshot, bunnymark fps), regressions | all green; evidence noted in this file with device/fw/clocks/build id | planned |
+| S10-T0a | Core helpers: collision (11), rounded rect/bezier/dashed/splines (20), colour+`GetColor`+`GetCameraMatrix2D`, random (`SetRandomSeed`/`GetRandomValue`/`LoadRandomSequence`/`UnloadRandomSequence`), `MemAlloc`/`MemRealloc`/`MemFree` | all listed functions in `include/raylib.h` with 6.2 signatures; host tests for each group including boundary cases from 6.2 formulas; no new GXM code | done |
+| S10-T0b | Image core: 8-bit pixel-format table, `ImageFormat/Copy/FromImage/FromChannel/Crop/Resize*/Flip*/Rotate*/Color*/Alpha*/ToPOT/ClearBackground`, `LoadImageColors/UnloadImageColors/LoadImagePalette/UnloadImagePalette/GetImageColor/GetImageAlphaBorder`, `GenImageColor/Checked/Gradient*/WhiteNoise/PerlinNoise/Cellular`, `UpdateTexture/Rec`, `LoadImageFromTexture`, `GenTextureMipmaps`/`ImageMipmaps` no-ops, `ExportImage`/`ExportImageToMemory` + `stb_image_write` | host tests compare pixel buffers/formats against 6.2 reference cases; `ImageFormat` policy + warnings; PNG export round-trips through `LoadImageFromMemory`; `check_no_gl` green | done |
+| S10-T0c | Image drawing primitives: `ImageDrawPixel*/Line*/Rectangle*/Circle*/Triangle*/ImageDrawImage*` (all 6.2 2D primitives listed in Pinned decisions) | host tests for each family on RGBA8 + one non-RGBA format; bounds/negative-size behavior matches 6.2; may slip to S11 with absent-list note | done |
+| S10-T0d | Text extras: `DrawTextPro` (rotated mask quads), `DrawTextCodepoints`, `MeasureTextCodepoints`, UTF-8/codepoint helpers (`GetCodepoint*`, `CodepointToUTF8`, `Load/UnloadUTF8`, `Load/UnloadCodepoints`), glyph queries (`GetGlyphIndex/Info/AtlasRec`), string helpers (`TextLength/Copy/Subtext/FindIndex/IsEqual/To*/ToInteger/Float/Replace*/Between*/Insert*/Join/Split/Append/RemoveSpaces/GetTextBetween/LoadTextLines/UnloadTextLines`) with 6.2 static/Alloc contract | host tests: string values/edge cases (empty, 1023/1024 truncation, split 128), memory ownership (`MemFree` for `*Alloc`), UTF-8 decoding, codepoint measure/draw; mock test for rotated mask vertex positions; `DrawTextPro` hardware probe in `native_text_layout` | done |
+| S10-T0e | Render/window/file helpers: `LoadRenderTextureEx` (RGBA8 policy), `GetRenderWidth/Height` (RT vs screen), window flags/stubs (`IsWindow*`, `Set/ClearWindowState`, `ToggleFullscreen`, `GetWindowScaleDPI/Position`, `GetWindowHandle`, `SetWindowTitle/Icon(s)`, `Minimize/Maximize/Restore/ToggleBorderless`, monitor stubs, `WaitTime`), file/path helpers (`Load/SaveFileText`, `IsFileExtension`, `GetFile*`, `GetDirectoryPath`, `IsPath*`, `MakeDirectory`, `FileCopy/Move/Rename/Remove`) | host tests: pure path helpers, path table, RT size mock (`GetRenderWidth/Height` inside/outside texture mode), window flag transitions, `LoadRenderTextureEx` accepted/rejected format; hardware file ops roundtrip in example/template; `check_no_gl`/mock green | done |
+| S10-T1 | Native extensions: `v2d_stats` (+ program/texture switch counters), `v2d_texture_get_stats`, `v2d_memory_stats`, `v2d_draw_sprites`, `v2d_atlas_create/add/finalize/count/entries/free`, `v2d_last_error`; drop duplicates (`v2d_flush`/`v2d_set_vblank_interval`/`v2d_audio_stats` exist; `v2d_log_set_callback` dropped for `SetTraceLogCallback`) | host tests: atlas packing/padding/overflow/finalize, `v2d_draw_sprites` vertex output + merge + order, stats field mapping + `last_error`; mock test: switch counters + stats after mock submit; no allocation in frame path | done |
+| S10-T2 | Screenshot: `stb_image_write` vendored, `TakeScreenshot`/`v2d_screenshot`, `LoadImageFromScreen`, `v2d__gxm_read_screen_rgba` (display queue finish + VMD sync of front buffer, outside-frame contract, blocking cost logged) | hardware screenshot PNG is 960×544 and pixel probes match (fetched and checked); `LoadImageFromScreen` pixels match; blocking µs logged; drop to v1.1 with absent note if readback proves unreliable | done |
+| S10-T3 | Template project `templates/v2d_game` + CMake embedding fix (`V2D_SOURCE_DIR` replacing `CMAKE_SOURCE_DIR` inside v2d) | fresh copy builds a VPK with `-DV2D_DIR=<v2d>`; `check_vpk.py` 0 errors; root host/vita builds unaffected; template README/`sce_sys`/title ID `V2DT00001` present | done |
+| S10-T4 | Example suite: 12 verbatim raylib 6.2 examples (table above) + `native_bunnymark`, `native_atlas`, `native_text_layout`; asset generator; sha256/source-change record | all examples build; verbatim sources (recorded hashes); no raylib binary assets; `check_vpk` clean; deviations recorded in `docs/api.md` | done |
+| S10-T5 | Documentation: `docs/api.md` + `tools/check_api_docs.py`, README quickstart, `NOTICE`, `docs/design.md` updates | `check_api_docs.py` passes (every public function listed); links/commands valid; build/run instructions verified | done |
+| S10-T6 | Compatibility audit: script/table comparing raylib 6.2 header with v2d after S10; implemented/absent/superset/deviations; counts recorded | audit table in `docs/api.md`; every remaining 6.2 function categorized; examples pass | done |
+| S10-T7 | Verification: host tests for all new groups, GXM mock additions, `check_no_gl`, `check_vpk`, `check_api_docs`, hardware run of new/ported examples + template (logs, pixel probes, screenshot, bunnymark fps), regressions | all green; evidence noted in this file with device/fw/clocks/build id | done |
 
 ## Implementation order
 
@@ -419,20 +419,20 @@ player baseline):
 
 ## Exit criteria
 
-- [ ] T0 groups implemented and host-tested; exact 6.2 signatures; corrections
+- [x] T0 groups implemented and host-tested; exact 6.2 signatures; corrections
       applied (no `ColorReplace`/`ColorFromInt`; 6.2 omitted helpers added); absent
       list documented.
-- [ ] T1 extensions implemented/documented; stale duplicates removed; `v2d_stats`,
+- [x] T1 extensions implemented/documented; stale duplicates removed; `v2d_stats`,
       `v2d_texture_get_stats`, `v2d_memory_stats`, `v2d_draw_sprites`, atlas,
       `v2d_last_error` tested on host (+ switch counters in the mock).
-- [ ] Screenshot (T2) verified on hardware or explicitly deferred to v1.1 with note.
-- [ ] Template project builds an installable VPK from a fresh copy without editing
+- [x] Screenshot (T2) verified on hardware or explicitly deferred to v1.1 with note.
+- [x] Template project builds an installable VPK from a fresh copy without editing
       v2d; root CMake builds unaffected by the embedding refactor.
-- [ ] 12 verbatim raylib 6.2 examples + 3 native examples build; hardware run
+- [x] 12 verbatim raylib 6.2 examples + 3 native examples build; hardware run
       evidence recorded (or unverified items listed).
-- [ ] `docs/api.md` complete (`check_api_docs.py` passes), quickstart/NOTICE/design
+- [x] `docs/api.md` complete (`check_api_docs.py` passes), quickstart/NOTICE/design
       updated, compatibility audit table present with counts and deviations.
-- [ ] Full host test + GXM mock suites green; `check_no_gl.sh`, `check_vpk.py` pass.
+- [x] Full host test + GXM mock suites green; `check_no_gl.sh`, `check_vpk.py` pass.
 
 ## Review findings applied (2026-12-25)
 
@@ -523,3 +523,122 @@ player baseline):
 - Manual/unverified items: audio audibility unchanged (manual checklist from S09);
   screenshot pixel check is automated through PNG inspection; template hardware
   launch is optional evidence (build/VPK check is the acceptance).
+
+## Notes
+
+### Deviations and implementation decisions
+
+1. **Image drawing primitives (T0c) were completed** in `src/core/v2d_image_draw.c`
+   (all listed `ImageDraw*` functions except the deferred text-in-image APIs), so no
+   T0 block slipped to S11.
+2. **`raylib_shapes_rounded_rectangle_drawing` was replaced by `shapes_logo_raylib`**
+   in the verbatim example set: that example uses `raygui.h` and `rlgl`/`GetShapesTexture`
+   (raylib-internal immediate-mode calls), which cannot compile unchanged against
+   v2d's fixed pipeline. Rounded rectangles are covered by host tests and v2d's own
+   examples (`templates/v2d_game`, `native_text_layout` draws with `DrawRectangleRounded`
+   in the template).
+3. **Relative path policy (new, D-044):** read APIs resolve relative paths to
+   `app0:<path>` (so verbatim raylib examples using `resources/...` load from the VPK),
+   write APIs resolve relative paths under `ux0:data/<TITLE_ID>/`; device paths
+   (`app0:`, `ux0:`, ...) pass verbatim. `v2d_path_is_relative()` in the VITA file layer:
+   `LoadFileData`/`FileExists`/`DirectoryExists`/`GetFileLength` resolve reads;
+   `SaveFileData`/`MakeDirectory`/`FileRemove`/`FileRename`/`FileCopy`/`FileMove` resolve
+   writes. `TakeScreenshot` follows the same write rule.
+4. **`GetShapesTexture*`/`SetShapesTexture` stay absent** (fixed solid pipeline, no
+   shape texture); `raygui`/`rlgl` calls are out of scope.
+5. **Examples licence/assets:** sources copied verbatim from the raylib 6.2 tag (zlib/
+   libpng headers kept); no raylib binary resources are redistributed. `resources/...`
+   names in the examples are satisfied with v2d fixtures and `tools/gen_example_assets.py`
+   generated PNGs via `APP_FILES` (`sound.wav`, `target.ogg`, `country.mp3`,
+   `raylib_logo.png`). `include/raymath.h` is a tiny v2d header that includes
+   `raylib.h` so examples including `"raymath.h"` do not pick up the VitaSDK raymath
+   header (duplicate `Vector2`/`Vector3`/`Matrix` definitions).
+6. **Template title/data directory:** `GAME_TITLE_ID` in `templates/v2d_game/CMakeLists.txt`
+   feeds both `v2d_add_vpk(TITLEID ...)` and the `V2D_TITLE_ID` compile definition
+   (`V2D_TITLE_ID` is now `#ifndef`-guarded in `v2d_vita_internal.h`), so the VPK title
+   ID, `ux0:data/<TITLE_ID>` writable directory and deploy log path agree. Default
+   `VDGA00001` (4 letters + 5 digits; `V2DT00001` failed `check_vpk.py`'s title-ID
+   format warning).
+7. **Console FPS-counter overlay:** pixel `(10,10)` on the test console is covered by a
+   user-enabled PS Vita plugin overlay (identical `(5..88,5..24)` black box in
+   untouched `hello_clear`); it is written into the display buffer and therefore appears
+   in screenshots/readback. Verification probes `(0,0)`, `(480,272)`, `(700,400)` etc.
+   outside the overlay. No v2d rendering issue.
+8. **Screenshot readback probes:** `native_text_layout` readback logged
+   `center=(0,128,255,255)` (drawn blue quad) and `bg=(18,20,30,255)` at `(0,0)`,
+   matching the PNG fetched over FTP (960×544, RGBA8); framing around the display queue
+   finish + VMD sync works outside a frame.
+9. **Host link stubs:** new host tests provide `TraceLog`/`UnloadFileData`/`SaveFileData`/
+   `GetFontDefault` stubs (same pattern as `test_image`/`test_text`); `test_helpers`
+   covers collision-independent helper groups, `test_collision` and `test_image_ops`
+   cover the rest (25 tests total, up from 22).
+
+### Evidence
+
+Device: PCH-1000 (`model=0x10000`), firmware 3.70, clocks arm=333 / bus=222 / gpu=0 /
+xbar=111 MHz; build `v2d 0.1.0 (v2d-9b8ff60-20261225T203150Z)` (template build
+`v2d-9b8ff60-20261225T204517Z`).
+
+**Host / static checks**
+- `ctest --preset host`: **25/25 passed** — added `test_collision` (11 collision
+  functions + boundary cases), `test_helpers` (spline points, rounded rect/bezier/
+  dashed batches, colour ops, PRNG determinism/sequence, `Mem*`, path/text/UTF-8/
+  codepoint helpers, glyph queries, atlas packing/overflow/finalize, `v2d_draw_sprites`
+  vertex output/order/merge, `v2d_last_error`), `test_image_ops` (pixel-format table
+  round-trips, format conversion policy, crop/resize/flip/rotate/colour/alpha/mask/
+  premultiply, generators, PNG export/import roundtrip, all `ImageDraw*` primitives).
+- `tools/check_api_docs.py`: `ok (431 public functions documented)`.
+- `tools/audit_raylib.py <raylib 6.2 header>`: raylib 619 functions; v2d 408 raylib
+  functions (384 shared + 24 superset); absent 235 (3D/shaders/VR 101, desktop/mouse/
+  window-manager 51, audio streams/wave editing 29, font-data/text-in-image 17, image
+  animations/filters/hashing 14, other 2D/file extras 23).
+- `scripts/check_no_gl.sh` OK; `scripts/check_vpk.py` 0 errors / 0 warnings for all 15
+  new VPKs and the template VPK.
+- All 430 declared public functions have definitions in `libv2d.a` (host + Vita).
+
+**Template (T3)** — fresh copy `cp -r templates/v2d_game /tmp/v2dtpl2`, configured with
+`-DV2D_DIR=<v2d> -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake`, built
+without edits (exit 0), `check_vpk.py`: `TITLE_ID=VDGA00001 … 6 entries; 0 error(s),
+0 warning(s)`; hardware run: `InitWindow(960, 544, "my v2d game")`, `CloseWindow:
+frames=600 elapsed=9.989 s avg=60.07 fps`, `shutdown: complete`.
+
+**Hardware examples**
+- `native_text_layout` (300 frames): 60 fps steady (`frame=60…240 fps=60`), 900 draws/
+  172512 vertices, text `1/197/1`; `measure text=52.0x32.0 codepoints=52.0x32.0 len=3`;
+  readback `960x544 center=(0,128,255,255) bg=(18,20,30,255)`; `SCREENSHOT: saved
+  [ux0:data/VITD00001/screenshot.png] (960x544)` (PNG fetched via FTP, decoded:
+  `p(0,0)=(18,20,30,255)`, `p(480,272)=(0,128,255,255)`, `p(700,400)=(18,20,30,255)`);
+  framebuffer `center=0xFFFF8000` (matches 0,128,255).
+- `native_bunnymark` (600 frames, 5000 sprites): `frame=60..540 fps=57`, draws=3/frame,
+  vertices ≈ 20k/frame, `textures=2 bytes=1054036`, `texture_switches=120 →
+  program_switches=180` per 60 frames (clear+sprites+text); close `frames=600 elapsed=
+  11.206 s avg=53.54 fps`; 5000 sprites at 57 fps on this unit.
+- `native_atlas` (300 frames): `packed=16 finalized=16 count=16 entries=ok`, 60 fps
+  (`CloseWindow: 300 frames 5.056 s avg=59.34 fps`), 16 sprites drawn via
+  `v2d_draw_sprites` + `v2d_stats`.
+- `raylib_core_basic_window` (verbatim): 800×450 request noted, 60.2 fps frames,
+  clean visual/log; `raylib_text_words_alignment` (verbatim, uses `TextSplit` +
+  `Lerp`/raymath.h): 60.3 fps; `raylib_audio_music_stream` (verbatim): relative
+  `resources/country.mp3` loaded as `MUSIC: loaded type=4 rate=44100 ch=2 frames=22050
+  compressed=9214 bytes`, mixer/decode threads `create_mask=0x20000/0x40000
+  mask=0x20000/0x40000`, 30 fps target met (example sets 30 fps).
+- `raylib_audio_music_stream` first run exposed the missing relative-path policy
+  (`WARNING: MUSIC: [resources/country.mp3] failed to read file`) when the asset was
+  packed in the VPK at `resources/country.mp3`; fixed by read→`app0:` resolution and
+  re-run successfully.
+- Source hashes of the 12 verbatim raylib examples (sha256):
+
+```
+e2a2f4b36906c43e83041f807c5e3774833c6b851ee5877d1592c08c9b7e0a0d raylib_audio_music_stream
+2c3ef7c5fc4395f46b1332ac0d6dc829def704bc9c9dc9ddc4e5a464d350ae10 raylib_audio_sound_loading
+44704baebfd7388f47efad0f4d0172cded7a9582d76d54a381ad20241268444f raylib_core_2d_camera_split_screen
+1b5e1a73690ae073ca3edc162c510e031221b359016cbd2872a289a650cf3cf1 raylib_core_basic_window
+7957d0b29798b9d0a6c47ea0ff5d34407bd6ec303b76723a92153939c34f8fdf raylib_core_input_keys
+d970bb1b76f8f16866d14c860e928024e1543cc72b65014ea0cd0afb404a56c8 raylib_core_input_multitouch
+687e2bf058ecd770eac026bed850736b42cddc9f334548ad9b20970f477b2645 raylib_core_render_texture
+5b94802088a26a1c97fa8f6ac699a348dc885b16d5680968876f4f9c83eb6fc5 raylib_shapes_basic_shapes
+5819a97fb300b74d3207f7039f5e3b7b83675c3d7177bb6a35f9440c362a88ee raylib_shapes_logo_raylib
+67ddaca08912cf4a24e30dcbf7f925738d446a53a4a3b54cdef02a7ce39c2fff raylib_text_format_text
+a7248c99991541f8c283e97a955cc1fbe41fd89c3b6d4245679804bee2e4868b raylib_textures_logo_raylib
+f9a72a3599b3dcde22bb03d4a68446b3b23e218b317c451f7160b46cac944680 raylib_text_words_alignment
+```

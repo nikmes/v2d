@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 
+#include "raylib.h"
+
 #define V2D_VERSION_STRING "0.1.0"
 
 /* Library version string (e.g. "0.1.0"). */
@@ -98,6 +100,75 @@ void v2d_set_rear_touch(int enable);
 
 /* Close the current batch run without submitting (submission happens in EndDrawing). */
 void v2d_flush(void);
+
+/* S10 extensions */
+typedef struct V2dStats {
+    unsigned int frames;
+    unsigned int draws;
+    unsigned int vertices;
+    unsigned int commands;
+    unsigned int texture_switches;
+    unsigned int program_switches;
+    unsigned int textures_live;
+    unsigned int texture_bytes;
+    unsigned int texture_peak_bytes;
+    unsigned int text_fonts;
+    unsigned int text_glyphs;
+    unsigned int text_pages;
+    unsigned int text_bytes;
+    unsigned int audio_buffers;
+    unsigned int audio_voices;
+    unsigned int audio_xruns;
+} V2dStats;
+void v2d_stats(V2dStats *out);
+
+typedef struct V2dTextureStats {
+    unsigned int live;
+    unsigned int bytes;
+    unsigned int peak_bytes;
+    unsigned int created;
+    unsigned int freed;
+} V2dTextureStats;
+void v2d_texture_get_stats(V2dTextureStats *out);
+
+typedef struct V2dMemoryStats {
+    unsigned int cdram_used;
+    unsigned int cdram_peak;
+    unsigned int cdram_total;
+    unsigned int main_used;
+    unsigned int main_peak;
+    unsigned int main_total;
+    unsigned int audio_used;
+    unsigned int audio_peak;
+    unsigned int audio_total;
+} V2dMemoryStats;
+void v2d_memory_stats(V2dMemoryStats *out);
+
+typedef struct V2dSprite {
+    Rectangle source;
+    Vector2 position;
+    float rotation;
+    float scale;
+    Color tint;
+} V2dSprite;
+void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count);
+
+typedef struct V2dAtlasEntry {
+    int x;
+    int y;
+    int w;
+    int h;
+} V2dAtlasEntry;
+typedef struct V2dAtlas V2dAtlas;
+V2dAtlas *v2d_atlas_create(int width, int height, int padding, int max_entries);
+int v2d_atlas_add(V2dAtlas *atlas, int w, int h, V2dAtlasEntry *out);
+int v2d_atlas_finalize(V2dAtlas *atlas);
+int v2d_atlas_count(const V2dAtlas *atlas);
+const V2dAtlasEntry *v2d_atlas_entries(const V2dAtlas *atlas);
+void v2d_atlas_free(V2dAtlas *atlas);
+
+const char *v2d_last_error(void);
+void v2d_screenshot(const char *fileName);
 
 #ifdef __cplusplus
 }

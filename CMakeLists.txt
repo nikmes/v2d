@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.20)
 
 project(v2d VERSION 0.1.0 LANGUAGES C)
 
+if(NOT DEFINED V2D_SOURCE_DIR)
+    set(V2D_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "v2d source tree")
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
@@ -27,7 +31,7 @@ else()
 endif()
 
 execute_process(
-    COMMAND git -C "${CMAKE_SOURCE_DIR}" rev-parse --short HEAD
+    COMMAND git -C "${V2D_SOURCE_DIR}" rev-parse --short HEAD
     OUTPUT_VARIABLE V2D_GIT_REV
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
@@ -70,6 +74,21 @@ if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/audio_music_spike)
     add_subdirectory(examples/audio_music_stream)
     add_subdirectory(examples/audio_soak)
+    add_subdirectory(examples/raylib_core_basic_window)
+    add_subdirectory(examples/raylib_core_input_keys)
+    add_subdirectory(examples/raylib_core_input_multitouch)
+    add_subdirectory(examples/raylib_core_render_texture)
+    add_subdirectory(examples/raylib_core_2d_camera_split_screen)
+    add_subdirectory(examples/raylib_shapes_basic_shapes)
+    add_subdirectory(examples/raylib_shapes_logo_raylib)
+    add_subdirectory(examples/raylib_textures_logo_raylib)
+    add_subdirectory(examples/raylib_text_format_text)
+    add_subdirectory(examples/raylib_text_words_alignment)
+    add_subdirectory(examples/raylib_audio_sound_loading)
+    add_subdirectory(examples/raylib_audio_music_stream)
+    add_subdirectory(examples/native_bunnymark)
+    add_subdirectory(examples/native_atlas)
+    add_subdirectory(examples/native_text_layout)
 endif()
 
 if(V2D_BUILD_TESTS AND NOT VITA)

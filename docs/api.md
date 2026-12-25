@@ -1,0 +1,655 @@
+# v2d API reference
+
+v2d is a native **SceGxm** 2D game library for PS Vita homebrew. It exposes the 2D subset
+of the **raylib 6.2** API (`include/raylib.h`) plus native extensions (`include/v2d.h`).
+No OpenGL, GLES, EGL, vitaGL or SDL graphics is used or linked.
+
+## Quick start
+
+```sh
+# host tests
+cmake --preset host && cmake --build --preset host && ctest --preset host
+
+# Vita library + examples (VitaSDK in $VITASDK)
+cmake --preset vita && cmake --build --preset vita
+
+# build a VPK
+python3 scripts/check_vpk.py build/vita/examples/hello_clear/v2d_hello.vpk
+
+# deploy to a Vita running VitaCompanion (see scripts/deploy.sh --help)
+./scripts/deploy.sh install --vpk build/vita/examples/hello_clear/v2d_hello.vpk
+./scripts/deploy.sh --no-build --vpk build/vita/examples/hello_clear/v2d_hello.vpk
+```
+
+Start a new project from `templates/v2d_game`:
+
+```sh
+cp -r templates/v2d_game ~/my_game && cd ~/my_game
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
+      -DV2D_DIR=/path/to/v2d
+cmake --build build
+```
+
+The template produces `build/my_game.vpk` (title ID `VDGA00001` — set `GAME_TITLE_ID`
+in `CMakeLists.txt`; it also sets the `V2D_TITLE_ID` compile definition for
+`ux0:data/<TITLE_ID>`). Pack extra files with `v2d_add_vpk(... APP_FILES src assets/name)`.
+
+**On console:** the user must supply their own `libshacccg.suprx` at
+`ur0:data/external/libshacccg.suprx` or `ur0:data/libshacccg.suprx` (never bundled).
+The first run compiles the fixed shader set and caches GXP files in
+`ux0:data/<TITLE_ID>/shaders/`. Logs go to `ux0:data/<TITLE_ID>/log.txt` and stdout.
+
+## Conventions and limits
+
+- Rendering is **SceGxm only**; the shader family is fixed (`clear`, `solid`, `rgba`,
+  `mask` with 6 blend variants). GLSL/shaders are absent.
+- Screen is fixed **960×544** RGBA8 (stride 1024); `SetConfigFlags`/window-state calls
+  track flags but resizing/hiding/fullscreen are no-ops logged once. `GetRenderWidth/
+  Height` return the active render texture size inside `BeginTextureMode`, else 960×544.
+- **Painter's order** is preserved; consecutive draws with the same state merge. No
+  z-buffer or 3D.
+- **Handles** (`Texture2D.id`, `Font.texture.id`, `Sound.stream.buffer`,
+  `Music.stream.buffer`, `RenderTexture2D.id`) are opaque generation handles; stale
+  handles are rejected without dereferencing freed GPU memory.
+- **No allocation, locks or file I/O in the frame path**; the audio mixer never allocates
+  or locks. Loading functions may allocate.
+- **Paths:** `app0:` is read-only (use `app0:assets/...`); write to `v2d_user_dir()`
+  (`ux0:data/<TITLE_ID>`). Device/absolute paths pass verbatim; **relative read paths
+  resolve to `app0:<path>`** (so `resources/foo.png` loads from the VPK) and **relative
+  write paths resolve under `ux0:data/<TITLE_ID>/`**.
+- **Text:** only `.ttf`/`.otf` via stb_truetype; A8 glyph atlas pages (1024×1024, up to
+  8 pages, packed at load). Missing glyphs render as `'?'`. Glyph queries and
+  `GetGlyphAtlasRec` cover page 0 only; `GlyphInfo.image` is zeroed. String helpers use
+  raylib's static 1024-byte buffers (128 splits for `TextSplit`) and are overwritten on
+  the next call; `*Alloc` variants allocate with `MemAlloc` and must be freed with
+  `MemFree` (`MemAlloc` zero-initialises). `TextFormat` uses one static buffer.
+- **Images:** loads PNG/JPEG/BMP/GIF/TGA/PSD into RGBA8. Image operations support the
+  7 8-bit uncompressed pixel formats (`GRAYSCALE`, `GRAY_ALPHA`, `R5G6B5`, `R8G8B8`,
+  `R5G5B5A1`, `R4G4B4A4`, `R8G8B8A8`); 16/32-bit float and compressed formats are
+  rejected by `ImageFormat` with a warning. Textures always upload RGBA8 with a generated
+  mip chain (`ImageMipmaps`/`GenTextureMipmaps` are no-ops). `LoadRenderTextureEx`
+  accepts RGBA8 only (other formats warn and return an empty RT).
+- **PNG export / screenshots:** PNG only (`stb_image_write`). `TakeScreenshot(file)` and
+  `v2d_screenshot(file)` read back the front display buffer (blocking: display queue
+  finish + VMD sync; call between `EndDrawing` and the next `BeginDrawing`, max 2 frames
+  wait). Relative names are written under `v2d_user_dir()`. `LoadImageFromScreen`
+  returns the same readback as a 960×544 RGBA8 image.
+- **Audio:** 48 kHz stereo S16 `sceAudioOut` output; software 32-voice mixer on a pinned
+  USER_1 thread (`0x20000`); music decode thread on USER_2 (`0x40000`). `Sound` and
+  `Music` store native S16 mono/stereo at the source rate (resampled in the mixer).
+  Decoders: WAV (`dr_wav`), OGG (`stb_vorbis`), MP3 (`dr_mp3` with `DR_MP3_NO_SIMD` for
+  deterministic PCM), QOA (own frame reader); 4 music streams max, 64 KiB ring each,
+  32 MiB compressed cap, mono/stereo only. `Music.looping` is a field synced by
+  `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2). Public `AudioStream` API,
+  FLAC/XM/MOD, sound aliases and wave editing are absent.
+- **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
+  touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors,
+  clipboard and dropped files are absent. Physical mapping: CROSS=KEY_SPACE,
+  CIRCLE=KEY_BACKSPACE, SQUARE=KEY_Z, TRIANGLE=KEY_X, D-pad=arrows, L/R=KEY_Q/KEY_E,
+  SELECT/START=KEY_TAB/KEY_ESCAPE, PSTV L2/R2/L3/R3=KEY_LEFT/RIGHT_SHIFT/CONTROL.
+- **Threads:** main thread renders; audio mixer on USER_1; audio decode on USER_2.
+  Pass the CPU affinity mask to `sceKernelCreateThread` (a dormant-thread
+  `sceKernelChangeThreadCpuAffinityMask` is discarded at start — see LL-047).
+- **Errors:** functions log and return `0`/`NULL`/`false`; `v2d_last_error()` returns the
+  last error message (`const char*`, never NULL, empty initially).
+
+## Compatibility with raylib 6.2
+
+Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
+
+- raylib 6.2 public functions: **619**
+- v2d `include/raylib.h` functions: **408** (384 shared + 24 superset helpers: `Clamp`,
+  `Lerp`, `Vector2*`, `GetTextureWidth/Height`)
+- Deliberately absent: **235** (categorized below)
+- Native extensions: see the `v2d.h` table below.
+
+### Deliberately absent raylib 6.2 functions
+
+**3D / shaders / VR** (101): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadTextureCubemap`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
+**Audio streams / wave editing / aliases** (29): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `IsAudioStreamPlaying`, `IsAudioStreamProcessed`, `IsAudioStreamValid`, `LoadAudioStream`, `LoadSoundAlias`, `LoadWaveSamples`, `PauseAudioStream`, `PlayAudioStream`, `ResumeAudioStream`, `SetAudioStreamBufferSizeDefault`, `SetAudioStreamCallback`, `SetAudioStreamPan`, `SetAudioStreamPitch`, `SetAudioStreamVolume`, `StopAudioStream`, `UnloadAudioStream`, `UnloadSoundAlias`, `UnloadWaveSamples`, `UpdateAudioStream`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
+**Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
+**Font-data / text-in-image helpers** (17): `FileTextFindIndex`, `FileTextReplace`, `GenImageText`, `GetShapesTexture`, `GetShapesTextureRectangle`, `ImageDrawText`, `ImageDrawTextEx`, `ImageDrawTextPro`, `ImageText`, `ImageTextEx`, `LoadFontData`, `LoadFontFromImage`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `SetShapesTexture`, `UnloadFileText`, `UnloadFontData`
+**Image animations / heavy filters / hashing** (14): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`, `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadImageRaw`
+**Other 2D helpers / file-system extras** (23): `BeginMode3D`, `ChangeDirectory`, `CheckCollisionBoxes`, `DrawCircle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `ExportDataAsCode`, `ExportFontAsCode`, `ExportImageAsCode`, `GenImageFontAtlas`, `GetCameraMatrix`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx`, `GetFileModTime`, `GetPrevDirectoryPath`, `GetWorkingDirectory`, `IsFileHidden`, `IsFileNameValid`, `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `SetLoadFileDataCallback`, `SetSaveFileDataCallback`, `UnloadDirectoryFiles`
+
+## Function reference (implemented)
+
+Signatures are copied from `include/raylib.h`; semantics follow raylib 6.2 unless noted
+above. Sections follow the header order.
+
+### Window and frame
+
+| Function | Signature |
+|---|---|
+| `InitWindow` | `void InitWindow(int width, int height, const char *title);` |
+| `CloseWindow` | `void CloseWindow(void);` |
+| `WindowShouldClose` | `bool WindowShouldClose(void);` |
+| `IsWindowReady` | `bool IsWindowReady(void);` |
+| `SetConfigFlags` | `void SetConfigFlags(unsigned int flags);` |
+| `BeginDrawing` | `void BeginDrawing(void);` |
+| `EndDrawing` | `void EndDrawing(void);` |
+| `ClearBackground` | `void ClearBackground(Color color);` |
+| `SetTargetFPS` | `void SetTargetFPS(int fps);` |
+| `GetFPS` | `int GetFPS(void);` |
+| `GetFrameTime` | `float GetFrameTime(void);` |
+| `GetTime` | `double GetTime(void);` |
+| `GetScreenWidth` | `int GetScreenWidth(void);` |
+| `GetScreenHeight` | `int GetScreenHeight(void);` |
+### Logging
+
+| Function | Signature |
+|---|---|
+| `TraceLog` | `void TraceLog(int logLevel, const char *text, ...);` |
+| `SetTraceLogLevel` | `void SetTraceLogLevel(int logLevel);` |
+| `SetTraceLogCallback` | `void SetTraceLogCallback(TraceLogCallback callback);` |
+### Files
+
+| Function | Signature |
+|---|---|
+| `LoadFileData` | `unsigned char * LoadFileData(const char *fileName, int *dataSize);` |
+| `UnloadFileData` | `void UnloadFileData(unsigned char *data);` |
+| `SaveFileData` | `bool SaveFileData(const char *fileName, const void *data, int dataSize);` |
+| `FileExists` | `bool FileExists(const char *fileName);` |
+| `DirectoryExists` | `bool DirectoryExists(const char *dirPath);` |
+| `GetFileLength` | `int GetFileLength(const char *fileName);` |
+### Math and colour helpers
+
+| Function | Signature |
+|---|---|
+| `Clamp` | `float Clamp(float value, float min, float max);` |
+| `Lerp` | `float Lerp(float start, float end, float amount);` |
+| `Vector2Add` | `Vector2 Vector2Add(Vector2 v1, Vector2 v2);` |
+| `Vector2AddValue` | `Vector2 Vector2AddValue(Vector2 v, float add);` |
+| `Vector2Subtract` | `Vector2 Vector2Subtract(Vector2 v1, Vector2 v2);` |
+| `Vector2SubtractValue` | `Vector2 Vector2SubtractValue(Vector2 v, float sub);` |
+| `Vector2Length` | `float Vector2Length(Vector2 v);` |
+| `Vector2LengthSqr` | `float Vector2LengthSqr(Vector2 v);` |
+| `Vector2DotProduct` | `float Vector2DotProduct(Vector2 v1, Vector2 v2);` |
+| `Vector2Distance` | `float Vector2Distance(Vector2 v1, Vector2 v2);` |
+| `Vector2DistanceSqr` | `float Vector2DistanceSqr(Vector2 v1, Vector2 v2);` |
+| `Vector2Scale` | `Vector2 Vector2Scale(Vector2 v, float scale);` |
+| `Vector2Multiply` | `Vector2 Vector2Multiply(Vector2 v1, Vector2 v2);` |
+| `Vector2Negate` | `Vector2 Vector2Negate(Vector2 v);` |
+| `Vector2Divide` | `Vector2 Vector2Divide(Vector2 v1, Vector2 v2);` |
+| `Vector2Normalize` | `Vector2 Vector2Normalize(Vector2 v);` |
+| `Vector2Rotate` | `Vector2 Vector2Rotate(Vector2 v, float angle);` |
+| `Vector2Lerp` | `Vector2 Vector2Lerp(Vector2 v1, Vector2 v2, float amount);` |
+| `Vector2Min` | `Vector2 Vector2Min(Vector2 v1, Vector2 v2);` |
+| `Vector2Max` | `Vector2 Vector2Max(Vector2 v1, Vector2 v2);` |
+| `Vector2Invert` | `Vector2 Vector2Invert(Vector2 v);` |
+| `Vector2MoveTowards` | `Vector2 Vector2MoveTowards(Vector2 v, Vector2 target, float maxDistance);` |
+| `Fade` | `Color Fade(Color color, float alpha);` |
+| `ColorAlpha` | `Color ColorAlpha(Color color, float alpha);` |
+| `ColorBrightness` | `Color ColorBrightness(Color color, float factor);` |
+| `ColorFromHSV` | `Color ColorFromHSV(float hue, float saturation, float value);` |
+| `ColorToHSV` | `Vector3 ColorToHSV(Color color);` |
+### Images and textures
+
+| Function | Signature |
+|---|---|
+| `LoadImage` | `Image LoadImage(const char *fileName);` |
+| `LoadImageFromMemory` | `Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` |
+| `UnloadImage` | `void UnloadImage(Image image);` |
+| `IsImageValid` | `bool IsImageValid(Image image);` |
+| `LoadTexture` | `Texture2D LoadTexture(const char *fileName);` |
+| `LoadTextureFromImage` | `Texture2D LoadTextureFromImage(Image image);` |
+| `UnloadTexture` | `void UnloadTexture(Texture2D texture);` |
+| `IsTextureValid` | `bool IsTextureValid(Texture2D texture);` |
+| `SetTextureFilter` | `void SetTextureFilter(Texture2D texture, int filter);` |
+| `SetTextureWrap` | `void SetTextureWrap(Texture2D texture, int wrap);` |
+| `GetTextureWidth` | `int GetTextureWidth(Texture2D texture);` |
+| `GetTextureHeight` | `int GetTextureHeight(Texture2D texture);` |
+| `DrawTexture` | `void DrawTexture(Texture2D texture, int posX, int posY, Color tint);` |
+| `DrawTextureV` | `void DrawTextureV(Texture2D texture, Vector2 position, Color tint);` |
+| `DrawTextureEx` | `void DrawTextureEx(Texture2D texture, Vector2 position, float rotation, float scale, Color tint);` |
+| `DrawTextureRec` | `void DrawTextureRec(Texture2D texture, Rectangle source, Vector2 position, Color tint);` |
+| `DrawTexturePro` | `void DrawTexturePro(Texture2D texture, Rectangle source, Rectangle dest, Vector2 origin, float rotation, Color tint);` |
+| `DrawTextureNPatch` | `void DrawTextureNPatch(Texture2D texture, NPatchInfo nPatchInfo, Rectangle dest, Vector2 origin, float rotation, Color tint);` |
+| `LoadRenderTexture` | `RenderTexture2D LoadRenderTexture(int width, int height);` |
+| `UnloadRenderTexture` | `void UnloadRenderTexture(RenderTexture2D target);` |
+| `IsRenderTextureValid` | `bool IsRenderTextureValid(RenderTexture2D target);` |
+| `BeginTextureMode` | `void BeginTextureMode(RenderTexture2D target);` |
+| `EndTextureMode` | `void EndTextureMode(void);` |
+| `BeginBlendMode` | `void BeginBlendMode(int mode);` |
+| `EndBlendMode` | `void EndBlendMode(void);` |
+### Text and fonts
+
+| Function | Signature |
+|---|---|
+| `GetFontDefault` | `Font GetFontDefault(void);` |
+| `LoadFont` | `Font LoadFont(const char *fileName);` |
+| `LoadFontEx` | `Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount);` |
+| `LoadFontFromMemory` | `Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount);` |
+| `UnloadFont` | `void UnloadFont(Font font);` |
+| `IsFontValid` | `bool IsFontValid(Font font);` |
+| `DrawFPS` | `void DrawFPS(int posX, int posY);` |
+| `DrawText` | `void DrawText(const char *text, int posX, int posY, int fontSize, Color color);` |
+| `DrawTextEx` | `void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);` |
+| `DrawTextCodepoint` | `void DrawTextCodepoint(Font font, int codepoint, Vector2 position, float fontSize, Color tint);` |
+| `MeasureText` | `int MeasureText(const char *text, int fontSize);` |
+| `MeasureTextEx` | `Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing);` |
+| `SetTextLineSpacing` | `void SetTextLineSpacing(int spacing);` |
+| `TextFormat` | `const char * TextFormat(const char *text, ...);` |
+### Input: keyboard-equivalent keys, gamepad and touch
+
+| Function | Signature |
+|---|---|
+| `IsKeyPressed` | `bool IsKeyPressed(int key);` |
+| `IsKeyDown` | `bool IsKeyDown(int key);` |
+| `IsKeyReleased` | `bool IsKeyReleased(int key);` |
+| `IsKeyUp` | `bool IsKeyUp(int key);` |
+| `GetKeyPressed` | `int GetKeyPressed(void);` |
+| `SetExitKey` | `void SetExitKey(int key);` |
+| `PollInputEvents` | `void PollInputEvents(void);` |
+| `IsGamepadAvailable` | `bool IsGamepadAvailable(int gamepad);` |
+| `GetGamepadName` | `const char * GetGamepadName(int gamepad);` |
+| `IsGamepadButtonPressed` | `bool IsGamepadButtonPressed(int gamepad, int button);` |
+| `IsGamepadButtonDown` | `bool IsGamepadButtonDown(int gamepad, int button);` |
+| `IsGamepadButtonReleased` | `bool IsGamepadButtonReleased(int gamepad, int button);` |
+| `IsGamepadButtonUp` | `bool IsGamepadButtonUp(int gamepad, int button);` |
+| `GetGamepadButtonPressed` | `int GetGamepadButtonPressed(void);` |
+| `GetGamepadAxisCount` | `int GetGamepadAxisCount(int gamepad);` |
+| `GetGamepadAxisMovement` | `float GetGamepadAxisMovement(int gamepad, int axis);` |
+| `GetTouchX` | `int GetTouchX(void);` |
+| `GetTouchY` | `int GetTouchY(void);` |
+| `GetTouchPosition` | `Vector2 GetTouchPosition(int index);` |
+| `GetTouchPointId` | `int GetTouchPointId(int index);` |
+| `GetTouchPointCount` | `int GetTouchPointCount(void);` |
+### Audio: device, waves and sounds
+
+| Function | Signature |
+|---|---|
+| `InitAudioDevice` | `void InitAudioDevice(void);` |
+| `CloseAudioDevice` | `void CloseAudioDevice(void);` |
+| `IsAudioDeviceReady` | `bool IsAudioDeviceReady(void);` |
+| `SetMasterVolume` | `void SetMasterVolume(float volume);` |
+| `GetMasterVolume` | `float GetMasterVolume(void);` |
+| `LoadWave` | `Wave LoadWave(const char *fileName);` |
+| `LoadWaveFromMemory` | `Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` |
+| `IsWaveValid` | `bool IsWaveValid(Wave wave);` |
+| `UnloadWave` | `void UnloadWave(Wave wave);` |
+| `LoadSound` | `Sound LoadSound(const char *fileName);` |
+| `LoadSoundFromWave` | `Sound LoadSoundFromWave(Wave wave);` |
+| `IsSoundValid` | `bool IsSoundValid(Sound sound);` |
+| `UnloadSound` | `void UnloadSound(Sound sound);` |
+| `PlaySound` | `void PlaySound(Sound sound);` |
+| `StopSound` | `void StopSound(Sound sound);` |
+| `PauseSound` | `void PauseSound(Sound sound);` |
+| `ResumeSound` | `void ResumeSound(Sound sound);` |
+| `IsSoundPlaying` | `bool IsSoundPlaying(Sound sound);` |
+| `SetSoundVolume` | `void SetSoundVolume(Sound sound, float volume);` |
+| `SetSoundPitch` | `void SetSoundPitch(Sound sound, float pitch);` |
+| `SetSoundPan` | `void SetSoundPan(Sound sound, float pan);` |
+| `LoadMusicStream` | `Music LoadMusicStream(const char *fileName);` |
+| `LoadMusicStreamFromMemory` | `Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data, int dataSize);` |
+| `IsMusicValid` | `bool IsMusicValid(Music music);` |
+| `UnloadMusicStream` | `void UnloadMusicStream(Music music);` |
+| `PlayMusicStream` | `void PlayMusicStream(Music music);` |
+| `IsMusicStreamPlaying` | `bool IsMusicStreamPlaying(Music music);` |
+| `UpdateMusicStream` | `void UpdateMusicStream(Music music);` |
+| `StopMusicStream` | `void StopMusicStream(Music music);` |
+| `PauseMusicStream` | `void PauseMusicStream(Music music);` |
+| `ResumeMusicStream` | `void ResumeMusicStream(Music music);` |
+| `SeekMusicStream` | `void SeekMusicStream(Music music, float position);` |
+| `SetMusicVolume` | `void SetMusicVolume(Music music, float volume);` |
+| `SetMusicPitch` | `void SetMusicPitch(Music music, float pitch);` |
+| `SetMusicPan` | `void SetMusicPan(Music music, float pan);` |
+| `GetMusicTimeLength` | `float GetMusicTimeLength(Music music);` |
+| `GetMusicTimePlayed` | `float GetMusicTimePlayed(Music music);` |
+### Shapes
+
+| Function | Signature |
+|---|---|
+| `DrawPixel` | `void DrawPixel(int posX, int posY, Color color);` |
+| `DrawPixelV` | `void DrawPixelV(Vector2 position, Color color);` |
+| `DrawLine` | `void DrawLine(int startPosX, int startPosY, int endPosX, int endPosY, Color color);` |
+| `DrawLineV` | `void DrawLineV(Vector2 startPos, Vector2 endPos, Color color);` |
+| `DrawLineEx` | `void DrawLineEx(Vector2 startPos, Vector2 endPos, float thick, Color color);` |
+| `DrawLineStrip` | `void DrawLineStrip(const Vector2 *points, int pointCount, Color color);` |
+| `DrawRectangle` | `void DrawRectangle(int posX, int posY, int width, int height, Color color);` |
+| `DrawRectangleV` | `void DrawRectangleV(Vector2 position, Vector2 size, Color color);` |
+| `DrawRectangleRec` | `void DrawRectangleRec(Rectangle rec, Color color);` |
+| `DrawRectanglePro` | `void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color);` |
+| `DrawRectangleGradientV` | `void DrawRectangleGradientV(int posX, int posY, int width, int height, Color top, Color bottom);` |
+| `DrawRectangleGradientH` | `void DrawRectangleGradientH(int posX, int posY, int width, int height, Color left, Color right);` |
+| `DrawRectangleGradientEx` | `void DrawRectangleGradientEx(Rectangle rec, Color col1, Color col2, Color col3, Color col4);` |
+| `DrawRectangleLines` | `void DrawRectangleLines(int posX, int posY, int width, int height, Color color);` |
+| `DrawRectangleLinesEx` | `void DrawRectangleLinesEx(Rectangle rec, float thick, Color color);` |
+| `DrawTriangle` | `void DrawTriangle(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
+| `DrawTriangleGradient` | `void DrawTriangleGradient(Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);` |
+| `DrawTriangleLines` | `void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
+| `DrawTriangleLinesEx` | `void DrawTriangleLinesEx(Vector2 v1, Vector2 v2, Vector2 v3, float thick, Color color);` |
+| `DrawTriangleFan` | `void DrawTriangleFan(const Vector2 *points, int pointCount, Color color);` |
+| `DrawTriangleStrip` | `void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color);` |
+| `DrawPoly` | `void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color color);` |
+| `DrawPolyLines` | `void DrawPolyLines(Vector2 center, int sides, float radius, float rotation, Color color);` |
+| `DrawPolyLinesEx` | `void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, float thick, Color color);` |
+| `DrawCircle` | `void DrawCircle(int centerX, int centerY, float radius, Color color);` |
+| `DrawCircleV` | `void DrawCircleV(Vector2 center, float radius, Color color);` |
+| `DrawCircleGradient` | `void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer);` |
+| `DrawCircleSector` | `void DrawCircleSector(Vector2 center, float radius, float startAngle, float endAngle, int segments, Color color);` |
+| `DrawCircleSectorLines` | `void DrawCircleSectorLines(Vector2 center, float radius, float startAngle, float endAngle, int segments, Color color);` |
+| `DrawCircleSectorLinesEx` | `void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, float endAngle, int segments, float thick, Color color);` |
+| `DrawCircleLines` | `void DrawCircleLines(int centerX, int centerY, float radius, Color color);` |
+| `DrawCircleLinesV` | `void DrawCircleLinesV(Vector2 center, float radius, Color color);` |
+| `DrawCircleLinesEx` | `void DrawCircleLinesEx(Vector2 center, float radius, float thick, Color color);` |
+| `DrawEllipse` | `void DrawEllipse(int centerX, int centerY, float radiusH, float radiusV, Color color);` |
+| `DrawEllipseV` | `void DrawEllipseV(Vector2 center, float radiusH, float radiusV, Color color);` |
+| `DrawEllipseLines` | `void DrawEllipseLines(int centerX, int centerY, float radiusH, float radiusV, Color color);` |
+| `DrawEllipseLinesV` | `void DrawEllipseLinesV(Vector2 center, float radiusH, float radiusV, Color color);` |
+| `DrawEllipseLinesEx` | `void DrawEllipseLinesEx(Vector2 center, float radiusH, float radiusV, float thick, Color color);` |
+| `DrawRing` | `void DrawRing(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, Color color);` |
+| `DrawRingLines` | `void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, Color color);` |
+| `DrawRingLinesEx` | `void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, float thick, Color color);` |
+### Scissor and camera
+
+| Function | Signature |
+|---|---|
+| `BeginScissorMode` | `void BeginScissorMode(int x, int y, int width, int height);` |
+| `EndScissorMode` | `void EndScissorMode(void);` |
+| `BeginMode2D` | `void BeginMode2D(Camera2D camera);` |
+| `EndMode2D` | `void EndMode2D(void);` |
+| `GetWorldToScreen2D` | `Vector2 GetWorldToScreen2D(Vector2 position, Camera2D camera);` |
+| `GetScreenToWorld2D` | `Vector2 GetScreenToWorld2D(Vector2 position, Camera2D camera);` |
+### Collision
+
+| Function | Signature |
+|---|---|
+| `CheckCollisionRecs` | `bool CheckCollisionRecs(Rectangle rec1, Rectangle rec2);` |
+| `CheckCollisionCircles` | `bool CheckCollisionCircles(Vector2 center1, float radius1, Vector2 center2, float radius2);` |
+| `CheckCollisionCircleRec` | `bool CheckCollisionCircleRec(Vector2 center, float radius, Rectangle rec);` |
+| `CheckCollisionCircleLine` | `bool CheckCollisionCircleLine(Vector2 center, float radius, Vector2 p1, Vector2 p2);` |
+| `CheckCollisionPointRec` | `bool CheckCollisionPointRec(Vector2 point, Rectangle rec);` |
+| `CheckCollisionPointCircle` | `bool CheckCollisionPointCircle(Vector2 point, Vector2 center, float radius);` |
+| `CheckCollisionPointTriangle` | `bool CheckCollisionPointTriangle(Vector2 point, Vector2 p1, Vector2 p2, Vector2 p3);` |
+| `CheckCollisionPointLine` | `bool CheckCollisionPointLine(Vector2 point, Vector2 p1, Vector2 p2, int threshold);` |
+| `CheckCollisionPointPoly` | `bool CheckCollisionPointPoly(Vector2 point, const Vector2 *points, int pointCount);` |
+| `CheckCollisionLines` | `bool CheckCollisionLines(Vector2 startPos1, Vector2 endPos1, Vector2 startPos2, Vector2 endPos2, Vector2 *collisionPoint);` |
+| `GetCollisionRec` | `Rectangle GetCollisionRec(Rectangle rec1, Rectangle rec2);` |
+### Shapes extras
+
+| Function | Signature |
+|---|---|
+| `DrawLineBezier` | `void DrawLineBezier(Vector2 startPos, Vector2 endPos, float thick, Color color);` |
+| `DrawLineDashed` | `void DrawLineDashed(Vector2 startPos, Vector2 endPos, int dashSize, int spaceSize, Color color);` |
+| `DrawRectangleRounded` | `void DrawRectangleRounded(Rectangle rec, float roundness, int segments, Color color);` |
+| `DrawRectangleRoundedLines` | `void DrawRectangleRoundedLines(Rectangle rec, float roundness, int segments, Color color);` |
+| `DrawRectangleRoundedLinesEx` | `void DrawRectangleRoundedLinesEx(Rectangle rec, float roundness, int segments, float thick, Color color);` |
+| `DrawSplineLinear` | `void DrawSplineLinear(const Vector2 *points, int pointCount, float thick, Color color);` |
+| `DrawSplineBasis` | `void DrawSplineBasis(const Vector2 *points, int pointCount, float thick, Color color);` |
+| `DrawSplineCatmullRom` | `void DrawSplineCatmullRom(const Vector2 *points, int pointCount, float thick, Color color);` |
+| `DrawSplineBezierQuadratic` | `void DrawSplineBezierQuadratic(const Vector2 *points, int pointCount, float thick, Color color);` |
+| `DrawSplineBezierCubic` | `void DrawSplineBezierCubic(const Vector2 *points, int pointCount, float thick, Color color);` |
+| `DrawSplineSegmentLinear` | `void DrawSplineSegmentLinear(Vector2 p1, Vector2 p2, float thick, Color color);` |
+| `DrawSplineSegmentBasis` | `void DrawSplineSegmentBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float thick, Color color);` |
+| `DrawSplineSegmentCatmullRom` | `void DrawSplineSegmentCatmullRom(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float thick, Color color);` |
+| `DrawSplineSegmentBezierQuadratic` | `void DrawSplineSegmentBezierQuadratic(Vector2 p1, Vector2 c2, Vector2 p3, float thick, Color color);` |
+| `DrawSplineSegmentBezierCubic` | `void DrawSplineSegmentBezierCubic(Vector2 p1, Vector2 c2, Vector2 c3, Vector2 p4, float thick, Color color);` |
+| `GetSplinePointLinear` | `Vector2 GetSplinePointLinear(Vector2 startPos, Vector2 endPos, float t);` |
+| `GetSplinePointBasis` | `Vector2 GetSplinePointBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);` |
+| `GetSplinePointCatmullRom` | `Vector2 GetSplinePointCatmullRom(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);` |
+| `GetSplinePointBezierQuadratic` | `Vector2 GetSplinePointBezierQuadratic(Vector2 p1, Vector2 c2, Vector2 p3, float t);` |
+| `GetSplinePointBezierCubic` | `Vector2 GetSplinePointBezierCubic(Vector2 p1, Vector2 c2, Vector2 c3, Vector2 p4, float t);` |
+### Colour / camera / random / memory
+
+| Function | Signature |
+|---|---|
+| `ColorNormalize` | `Vector4 ColorNormalize(Color color);` |
+| `ColorContrast` | `Color ColorContrast(Color color, float contrast);` |
+| `ColorTint` | `Color ColorTint(Color color, Color tint);` |
+| `ColorIsEqual` | `bool ColorIsEqual(Color col1, Color col2);` |
+| `ColorToInt` | `int ColorToInt(Color color);` |
+| `ColorLerp` | `Color ColorLerp(Color color1, Color color2, float factor);` |
+| `ColorAlphaBlend` | `Color ColorAlphaBlend(Color dst, Color src, Color tint);` |
+| `ColorFromNormalized` | `Color ColorFromNormalized(Vector4 normalized);` |
+| `GetColor` | `Color GetColor(unsigned int hexValue);` |
+| `GetCameraMatrix2D` | `Matrix GetCameraMatrix2D(Camera2D camera);` |
+| `SetRandomSeed` | `void SetRandomSeed(unsigned int seed);` |
+| `GetRandomValue` | `int GetRandomValue(int min, int max);` |
+| `LoadRandomSequence` | `int * LoadRandomSequence(unsigned int count, int min, int max);` |
+| `UnloadRandomSequence` | `void UnloadRandomSequence(int *sequence);` |
+| `MemAlloc` | `void * MemAlloc(unsigned int size);` |
+| `MemRealloc` | `void * MemRealloc(void *ptr, unsigned int size);` |
+| `MemFree` | `void MemFree(void *ptr);` |
+### Text extras
+
+| Function | Signature |
+|---|---|
+| `DrawTextPro` | `void DrawTextPro(Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);` |
+| `DrawTextCodepoints` | `void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Vector2 position, float fontSize, float spacing, Color tint);` |
+| `MeasureTextCodepoints` | `Vector2 MeasureTextCodepoints(Font font, const int *codepoints, int length, float fontSize, float spacing);` |
+| `TextLength` | `unsigned int TextLength(const char *text);` |
+| `TextCopy` | `int TextCopy(char *dst, const char *src);` |
+| `TextSubtext` | `const char * TextSubtext(const char *text, int position, int length);` |
+| `TextFindIndex` | `int TextFindIndex(const char *text, const char *search);` |
+| `TextIsEqual` | `bool TextIsEqual(const char *text1, const char *text2);` |
+| `TextToUpper` | `char * TextToUpper(const char *text);` |
+| `TextToLower` | `char * TextToLower(const char *text);` |
+| `TextToPascal` | `char * TextToPascal(const char *text);` |
+| `TextToCamel` | `char * TextToCamel(const char *text);` |
+| `TextToSnake` | `char * TextToSnake(const char *text);` |
+| `TextToInteger` | `int TextToInteger(const char *text);` |
+| `TextToFloat` | `float TextToFloat(const char *text);` |
+| `TextReplace` | `char * TextReplace(const char *text, const char *search, const char *replacement);` |
+| `TextReplaceAlloc` | `char * TextReplaceAlloc(const char *text, const char *search, const char *replacement);` |
+| `TextReplaceBetween` | `char * TextReplaceBetween(const char *text, const char *begin, const char *end, const char *replacement);` |
+| `TextReplaceBetweenAlloc` | `char * TextReplaceBetweenAlloc(const char *text, const char *begin, const char *end, const char *replacement);` |
+| `TextInsert` | `char * TextInsert(const char *text, const char *insert, int position);` |
+| `TextInsertAlloc` | `char * TextInsertAlloc(const char *text, const char *insert, int position);` |
+| `TextJoin` | `char * TextJoin(char **textList, int count, const char *delimiter);` |
+| `TextSplit` | `char ** TextSplit(const char *text, char delimiter, int *count);` |
+| `TextAppend` | `void TextAppend(char *text, const char *append, int *position);` |
+| `TextRemoveSpaces` | `const char * TextRemoveSpaces(const char *text);` |
+| `GetTextBetween` | `char * GetTextBetween(const char *text, const char *begin, const char *end);` |
+| `GetCodepoint` | `int GetCodepoint(const char *text, int *codepointSize);` |
+| `GetCodepointCount` | `int GetCodepointCount(const char *text);` |
+| `GetCodepointNext` | `int GetCodepointNext(const char *text, int *codepointSize);` |
+| `GetCodepointPrevious` | `int GetCodepointPrevious(const char *text, int *codepointSize);` |
+| `CodepointToUTF8` | `const char * CodepointToUTF8(int codepoint, int *utf8Size);` |
+| `LoadCodepoints` | `int * LoadCodepoints(const char *text, int *count);` |
+| `UnloadCodepoints` | `void UnloadCodepoints(int *codepoints);` |
+| `LoadUTF8` | `char * LoadUTF8(const int *codepoints, int length);` |
+| `UnloadUTF8` | `void UnloadUTF8(char *text);` |
+| `GetGlyphIndex` | `int GetGlyphIndex(Font font, int codepoint);` |
+| `GetGlyphInfo` | `GlyphInfo GetGlyphInfo(Font font, int codepoint);` |
+| `GetGlyphAtlasRec` | `Rectangle GetGlyphAtlasRec(Font font, int codepoint);` |
+| `LoadTextLines` | `char ** LoadTextLines(const char *text, int *count);` |
+| `UnloadTextLines` | `void UnloadTextLines(char **text, int lineCount);` |
+### Image helpers
+
+| Function | Signature |
+|---|---|
+| `ImageFormat` | `void ImageFormat(Image *image, int newFormat);` |
+| `ImageCopy` | `Image ImageCopy(Image image);` |
+| `ImageFromImage` | `Image ImageFromImage(Image image, Rectangle rec);` |
+| `ImageFromChannel` | `Image ImageFromChannel(Image image, int selectedChannel);` |
+| `ImageResize` | `void ImageResize(Image *image, int newWidth, int newHeight);` |
+| `ImageResizeNN` | `void ImageResizeNN(Image *image, int newWidth, int newHeight);` |
+| `ImageResizeCanvas` | `void ImageResizeCanvas(Image *image, int newWidth, int newHeight, int offsetX, int offsetY, Color fill);` |
+| `ImageCrop` | `void ImageCrop(Image *image, Rectangle crop);` |
+| `ImageToPOT` | `void ImageToPOT(Image *image, Color fill);` |
+| `ImageFlipHorizontal` | `void ImageFlipHorizontal(Image *image);` |
+| `ImageFlipVertical` | `void ImageFlipVertical(Image *image);` |
+| `ImageRotate` | `void ImageRotate(Image *image, int degrees);` |
+| `ImageRotateCW` | `void ImageRotateCW(Image *image);` |
+| `ImageRotateCCW` | `void ImageRotateCCW(Image *image);` |
+| `ImageColorTint` | `void ImageColorTint(Image *image, Color color);` |
+| `ImageColorInvert` | `void ImageColorInvert(Image *image);` |
+| `ImageColorGrayscale` | `void ImageColorGrayscale(Image *image);` |
+| `ImageColorContrast` | `void ImageColorContrast(Image *image, int contrast);` |
+| `ImageColorBrightness` | `void ImageColorBrightness(Image *image, int brightness);` |
+| `ImageColorReplace` | `void ImageColorReplace(Image *image, Color color, Color replace);` |
+| `ImageAlphaClear` | `void ImageAlphaClear(Image *image, Color color, float threshold);` |
+| `ImageAlphaCrop` | `void ImageAlphaCrop(Image *image, float threshold);` |
+| `ImageAlphaMask` | `void ImageAlphaMask(Image *image, Image alphaMask);` |
+| `ImageAlphaPremultiply` | `void ImageAlphaPremultiply(Image *image);` |
+| `ImageMipmaps` | `void ImageMipmaps(Image *image);` |
+| `ImageClearBackground` | `void ImageClearBackground(Image *dst, Color color);` |
+| `LoadImageColors` | `Color * LoadImageColors(Image image);` |
+| `UnloadImageColors` | `void UnloadImageColors(Color *colors);` |
+| `LoadImagePalette` | `Color * LoadImagePalette(Image image, int maxPaletteSize, int *colorCount);` |
+| `UnloadImagePalette` | `void UnloadImagePalette(Color *colors);` |
+| `GetImageColor` | `Color GetImageColor(Image image, int x, int y);` |
+| `GetImageAlphaBorder` | `Rectangle GetImageAlphaBorder(Image image, float threshold);` |
+| `GetPixelColor` | `Color GetPixelColor(const void *srcPtr, int format);` |
+| `SetPixelColor` | `void SetPixelColor(void *dstPtr, Color color, int format);` |
+| `GetPixelDataSize` | `int GetPixelDataSize(int width, int height, int format);` |
+| `GenImageColor` | `Image GenImageColor(int width, int height, Color color);` |
+| `GenImageChecked` | `Image GenImageChecked(int width, int height, int checksX, int checksY, Color col1, Color col2);` |
+| `GenImageGradientLinear` | `Image GenImageGradientLinear(int width, int height, int direction, Color start, Color end);` |
+| `GenImageGradientRadial` | `Image GenImageGradientRadial(int width, int height, float density, Color inner, Color outer);` |
+| `GenImageGradientSquare` | `Image GenImageGradientSquare(int width, int height, float density, Color inner, Color outer);` |
+| `GenImageWhiteNoise` | `Image GenImageWhiteNoise(int width, int height, float factor);` |
+| `GenImagePerlinNoise` | `Image GenImagePerlinNoise(int width, int height, int offsetX, int offsetY, float scale);` |
+| `GenImageCellular` | `Image GenImageCellular(int width, int height, int tileSize);` |
+| `UpdateTexture` | `void UpdateTexture(Texture2D texture, const void *pixels);` |
+| `UpdateTextureRec` | `void UpdateTextureRec(Texture2D texture, Rectangle rec, const void *pixels);` |
+| `LoadImageFromTexture` | `Image LoadImageFromTexture(Texture2D texture);` |
+| `GenTextureMipmaps` | `void GenTextureMipmaps(Texture2D *texture);` |
+| `ExportImage` | `bool ExportImage(Image image, const char *fileName);` |
+| `ExportImageToMemory` | `unsigned char * ExportImageToMemory(Image image, const char *fileType, int *fileSize);` |
+| `ImageDrawPixel` | `void ImageDrawPixel(Image *dst, int posX, int posY, Color color);` |
+| `ImageDrawPixelV` | `void ImageDrawPixelV(Image *dst, Vector2 position, Color color);` |
+| `ImageDrawLine` | `void ImageDrawLine(Image *dst, int startPosX, int startPosY, int endPosX, int endPosY, Color color);` |
+| `ImageDrawLineV` | `void ImageDrawLineV(Image *dst, Vector2 start, Vector2 end, Color color);` |
+| `ImageDrawLineEx` | `void ImageDrawLineEx(Image *dst, Vector2 start, Vector2 end, int thick, Color color);` |
+| `ImageDrawLineStrip` | `void ImageDrawLineStrip(Image *dst, const Vector2 *points, int pointCount, Color color);` |
+| `ImageDrawRectangle` | `void ImageDrawRectangle(Image *dst, int posX, int posY, int width, int height, Color color);` |
+| `ImageDrawRectangleV` | `void ImageDrawRectangleV(Image *dst, Vector2 position, Vector2 size, Color color);` |
+| `ImageDrawRectangleRec` | `void ImageDrawRectangleRec(Image *dst, Rectangle rec, Color color);` |
+| `ImageDrawRectanglePro` | `void ImageDrawRectanglePro(Image *dst, Rectangle rec, Vector2 origin, float rotation, Color color);` |
+| `ImageDrawRectangleLines` | `void ImageDrawRectangleLines(Image *dst, int posX, int posY, int width, int height, Color color);` |
+| `ImageDrawRectangleLinesEx` | `void ImageDrawRectangleLinesEx(Image *dst, Rectangle rec, int thick, Color color);` |
+| `ImageDrawRectangleGradientEx` | `void ImageDrawRectangleGradientEx(Image *dst, Rectangle rec, Color col1, Color col2, Color col3, Color col4);` |
+| `ImageDrawCircle` | `void ImageDrawCircle(Image *dst, int centerX, int centerY, int radius, Color color);` |
+| `ImageDrawCircleV` | `void ImageDrawCircleV(Image *dst, Vector2 center, int radius, Color color);` |
+| `ImageDrawCircleLines` | `void ImageDrawCircleLines(Image *dst, int centerX, int centerY, int radius, Color color);` |
+| `ImageDrawCircleLinesV` | `void ImageDrawCircleLinesV(Image *dst, Vector2 center, int radius, Color color);` |
+| `ImageDrawCircleGradient` | `void ImageDrawCircleGradient(Image *dst, Vector2 center, float radius, Color inner, Color outer);` |
+| `ImageDrawTriangle` | `void ImageDrawTriangle(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
+| `ImageDrawTriangleLines` | `void ImageDrawTriangleLines(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
+| `ImageDrawTriangleFan` | `void ImageDrawTriangleFan(Image *dst, const Vector2 *points, int pointCount, Color color);` |
+| `ImageDrawTriangleStrip` | `void ImageDrawTriangleStrip(Image *dst, const Vector2 *points, int pointCount, Color color);` |
+| `ImageDrawTriangleGradient` | `void ImageDrawTriangleGradient(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);` |
+| `ImageDrawImage` | `void ImageDrawImage(Image *dst, Image src, int posX, int posY, Color tint);` |
+| `ImageDrawImageRec` | `void ImageDrawImageRec(Image *dst, Image src, Rectangle srcRec, Vector2 position, Color tint);` |
+| `ImageDrawImagePro` | `void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec, Rectangle dstRec, Vector2 origin, float rotation, Color tint);` |
+| `ImageDrawImageEx` | `void ImageDrawImageEx(Image *dst, Image src, Vector2 position, float rotation, float scale, Color tint);` |
+### Render / window extras
+
+| Function | Signature |
+|---|---|
+| `LoadRenderTextureEx` | `RenderTexture2D LoadRenderTextureEx(int width, int height, int format);` |
+| `GetRenderWidth` | `int GetRenderWidth(void);` |
+| `GetRenderHeight` | `int GetRenderHeight(void);` |
+| `ToggleFullscreen` | `void ToggleFullscreen(void);` |
+| `IsWindowMinimized` | `bool IsWindowMinimized(void);` |
+| `IsWindowMaximized` | `bool IsWindowMaximized(void);` |
+| `IsWindowFocused` | `bool IsWindowFocused(void);` |
+| `IsWindowHidden` | `bool IsWindowHidden(void);` |
+| `IsWindowResized` | `bool IsWindowResized(void);` |
+| `IsWindowFullscreen` | `bool IsWindowFullscreen(void);` |
+| `IsWindowState` | `bool IsWindowState(unsigned int flag);` |
+| `SetWindowState` | `void SetWindowState(unsigned int flags);` |
+| `ClearWindowState` | `void ClearWindowState(unsigned int flags);` |
+| `GetWindowScaleDPI` | `Vector2 GetWindowScaleDPI(void);` |
+| `GetWindowPosition` | `Vector2 GetWindowPosition(void);` |
+| `SetWindowTitle` | `void SetWindowTitle(const char *title);` |
+| `SetWindowIcon` | `void SetWindowIcon(Image image);` |
+| `SetWindowIcons` | `void SetWindowIcons(Image *images, int count);` |
+| `MinimizeWindow` | `void MinimizeWindow(void);` |
+| `MaximizeWindow` | `void MaximizeWindow(void);` |
+| `RestoreWindow` | `void RestoreWindow(void);` |
+| `ToggleBorderlessWindowed` | `void ToggleBorderlessWindowed(void);` |
+| `GetMonitorCount` | `int GetMonitorCount(void);` |
+| `GetCurrentMonitor` | `int GetCurrentMonitor(void);` |
+| `GetMonitorPosition` | `Vector2 GetMonitorPosition(int monitor);` |
+| `GetMonitorWidth` | `int GetMonitorWidth(int monitor);` |
+| `GetMonitorHeight` | `int GetMonitorHeight(int monitor);` |
+| `GetMonitorPhysicalWidth` | `int GetMonitorPhysicalWidth(int monitor);` |
+| `GetMonitorPhysicalHeight` | `int GetMonitorPhysicalHeight(int monitor);` |
+| `GetMonitorRefreshRate` | `int GetMonitorRefreshRate(int monitor);` |
+| `GetMonitorName` | `const char * GetMonitorName(int monitor);` |
+| `GetWindowHandle` | `void * GetWindowHandle(void);` |
+| `WaitTime` | `void WaitTime(double seconds);` |
+### File/path extras
+
+| Function | Signature |
+|---|---|
+| `LoadFileText` | `char * LoadFileText(const char *fileName);` |
+| `SaveFileText` | `bool SaveFileText(const char *fileName, const char *text);` |
+| `IsFileExtension` | `bool IsFileExtension(const char *fileName, const char *ext);` |
+| `GetFileExtension` | `const char * GetFileExtension(const char *fileName);` |
+| `GetFileName` | `const char * GetFileName(const char *filePath);` |
+| `GetFileNameWithoutExt` | `const char * GetFileNameWithoutExt(const char *filePath);` |
+| `GetDirectoryPath` | `const char * GetDirectoryPath(const char *filePath);` |
+| `IsPathAbsolute` | `bool IsPathAbsolute(const char *path);` |
+| `IsPathFile` | `bool IsPathFile(const char *path);` |
+| `IsPathDirectory` | `bool IsPathDirectory(const char *path);` |
+| `MakeDirectory` | `int MakeDirectory(const char *dirPath);` |
+| `FileCopy` | `int FileCopy(const char *srcPath, const char *dstPath);` |
+| `FileMove` | `int FileMove(const char *srcPath, const char *dstPath);` |
+| `FileRemove` | `int FileRemove(const char *fileName);` |
+| `FileRename` | `int FileRename(const char *fileName, const char *fileRename);` |
+### Screenshot / screen readback
+
+| Function | Signature |
+|---|---|
+| `TakeScreenshot` | `void TakeScreenshot(const char *fileName);` |
+| `LoadImageFromScreen` | `Image LoadImageFromScreen(void);` |
+)
+## Native extensions (`include/v2d.h`)
+
+- `const char * v2d_version(void);`
+- `const char * v2d_build_id(void);`
+- `const char * v2d_user_dir(void);`
+- `void v2d_request_close(void);`
+- `void v2d_set_vblank_interval(int vblanks);`
+- `void v2d_draw_quad(float x, float y, float w, float h, unsigned int rgba);`
+- `void v2d_audio_stats(V2dAudioStats *out);`
+- `const V2dInputState * v2d_input(void);`
+- `void v2d_set_input_deadzone(float deadzone);`
+- `void v2d_set_rear_touch(int enable);`
+- `void v2d_flush(void);`
+- `void v2d_stats(V2dStats *out);`
+- `void v2d_texture_get_stats(V2dTextureStats *out);`
+- `void v2d_memory_stats(V2dMemoryStats *out);`
+- `void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count);`
+- `V2dAtlas * v2d_atlas_create(int width, int height, int padding, int max_entries);`
+- `int v2d_atlas_add(V2dAtlas *atlas, int w, int h, V2dAtlasEntry *out);`
+- `int v2d_atlas_finalize(V2dAtlas *atlas);`
+- `int v2d_atlas_count(const V2dAtlas *atlas);`
+- `const V2dAtlasEntry * v2d_atlas_entries(const V2dAtlas *atlas);`
+- `void v2d_atlas_free(V2dAtlas *atlas);`
+- `const char * v2d_last_error(void);`
+- `void v2d_screenshot(const char *fileName);`
+
+### Extension notes
+
+- `v2d_stats(V2dStats*)` — cumulative counters since `InitWindow`: `frames`, `draws`,
+  `vertices`, `commands`, actual `texture_switches`/`program_switches`, live/peak texture
+  bytes, text fonts/glyphs/pages/bytes, audio buffers/voices/xruns. Zeroed before init.
+- `v2d_texture_get_stats(V2dTextureStats*)` — live/bytes/peak/created/freed GPU textures.
+- `v2d_memory_stats(V2dMemoryStats*)` — CDRAM/MAIN pool used/peak/total and the 4 MiB
+  audio block; excludes the libc heap.
+- `v2d_draw_sprites(Texture2D, const V2dSprite*, int)` — records quads in painter's
+  order under the current blend/camera/scissor; `position` is the sprite centre,
+  `rotation` is in degrees around the centre, `scale` is uniform, negative source
+  width/height flips; consecutive same-texture calls merge into one RGBA run.
+- `v2d_atlas_create/add/finalize/count/entries/free` — pure CPU shelf packer with
+  padding; `create` uses `MemAlloc` (load-time); `add` returns 1/0 and a rectangle;
+  `finalize` returns the count and is idempotent; `add` after finalize returns 0.
+- `v2d_last_error()` — last error message (never NULL, empty initially, main-thread).
+- `v2d_screenshot(const char*)` — equivalent to `TakeScreenshot` (relative name under
+  `v2d_user_dir()`; blocking readback, call outside a frame).
+
+## Example suite
+
+- 12 verbatim raylib 6.2 examples live under `examples/raylib_*` (licence headers kept;
+  assets substituted with v2d fixtures/generated PNGs at `resources/...` via `APP_FILES`).
+- Native examples: `native_bunnymark` (`v2d_draw_sprites`, `v2d_stats`),
+  `native_atlas` (`v2d_atlas_*`), `native_text_layout` (`DrawTextPro`,
+  `DrawTextCodepoints`, `MeasureTextCodepoints`, readback + screenshot).
+- Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
+  blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
+  soak).

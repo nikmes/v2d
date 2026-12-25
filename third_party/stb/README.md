@@ -30,3 +30,14 @@ Vendored Ogg Vorbis decoder used by `src/core/v2d_decoder.c`.
 - Licence: public domain — see the header of `stb_vorbis.c`.
 - Compiled in one TU (`src/core/v2d_stbvorbis.c`) with `STB_VORBIS_NO_STDIO` (memory
   decode via `stb_vorbis_open_memory` only). The file is not modified.
+
+# stb_image_write
+
+Vendored single-header PNG writer used by `src/core/v2d_image_ops.c` for image export
+and screenshots.
+
+- File: `stb_image_write.h`, version 1.19
+- Pinned commit: `21866938dc8288aec83f31bb02e655a0d3847cd7` (same as stb_image)
+- Licence: public domain (Unlicense) or MIT, at your option — see the header.
+- Compiled in one TU (`v2d_image_ops.c`) with `STBI_WRITE_NO_STDIO`; only the in-memory
+  PNG writer is used, files are saved through `SaveFileData`.

@@ -1,5 +1,6 @@
 #include "v2d_text.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -249,4 +250,157 @@ void DrawFPS(int posX, int posY)
     if ((fps < 30) && (fps >= 15)) color = ORANGE;
     else if (fps < 15) color = RED;
     DrawText(TextFormat("%2i FPS", fps), posX, posY, 20, color);
+}
+
+/* ---- S10 text extras: DrawTextPro, DrawTextCodepoints, MeasureTextCodepoints ---- */
+
+static int text_draw_glyph_rotated(const V2dFontData *fd, int glyph_index, float x, float y,
+                                   float font_size, Color tint, uint8_t blend, Vector2 position,
+                                   Vector2 origin, float rotation)
+{
+    if (!fd || glyph_index < 0 || glyph_index >= fd->glyph_count) return -1;
+    V2dBatch *b = v2d__draw_batch();
+    if (!b) return -1;
+    const V2dGlyph *g = &fd->glyphs[glyph_index];
+    if (!g->has_bitmap || g->page < 0 || g->page >= fd->page_count) return 0;
+    uint32_t tex = fd->page_handles[g->page];
+    if (tex == 0u) return 0;
+
+    float scale = font_size / (float)fd->base_size;
+    float pad = (float)fd->padding;
+    float lx = x + (float)g->offset_x * scale - pad * scale;
+    float ly = y + (float)g->offset_y * scale - pad * scale;
+    float lw = ((float)g->width + 2.0f * pad) * scale;
+    float lh = ((float)g->height + 2.0f * pad) * scale;
+    float src_x = (float)(g->x - fd->padding);
+    float src_y = (float)(g->y - fd->padding);
+    float src_w = (float)g->width + 2.0f * pad;
+    float src_h = (float)g->height + 2.0f * pad;
+    float inv = 1.0f / (float)fd->page_size;
+    float u0 = src_x * inv;
+    float v0 = src_y * inv;
+    float u1 = (src_x + src_w) * inv;
+    float v1 = (src_y + src_h) * inv;
+
+    float c = cosf(rotation * DEG2RAD);
+    float s = sinf(rotation * DEG2RAD);
+    Vector2 local[4] = { { lx, ly }, { lx + lw, ly }, { lx, ly + lh }, { lx + lw, ly + lh } };
+    V2dBatchVert v[4];
+    float uu[4] = { u0, u1, u0, u1 };
+    float vv[4] = { v0, v0, v1, v1 };
+    for (int i = 0; i < 4; i++) {
+        float qx = local[i].x - origin.x;
+        float qy = local[i].y - origin.y;
+        v[i].x = position.x + qx * c - qy * s;
+        v[i].y = position.y + qx * s + qy * c;
+        v[i].u = uu[i];
+        v[i].v = vv[i];
+        v[i].rgba = pack_color(tint);
+    }
+    v2d_batch_set_state(b, V2D_PROG_MASK, blend);
+    v2d_batch_set_texture(b, tex);
+    return v2d_batch_add_quad_verts(b, v);
+}
+
+void DrawTextPro(Font font, const char *text, Vector2 position, Vector2 origin, float rotation,
+                 float fontSize, float spacing, Color tint)
+{
+    if (!text || fontSize <= 0.0f) return;
+    if (font.texture.id == 0u) font = GetFontDefault();
+    const V2dFontData *fd = resolve_font(&font);
+    if (!fd) return;
+    int size = (int)strlen(text);
+    float scale = fontSize / (float)fd->base_size;
+    float offset_y = 0.0f;
+    float offset_x = 0.0f;
+    uint8_t blend = v2d__draw_blend();
+    for (int i = 0; i < size;) {
+        int bytes = 0;
+        int cp = v2d_font_decode_utf8(text + i, &bytes);
+        int idx = v2d_font_find_glyph(fd, cp);
+        if (cp == '\n') {
+            offset_y += fontSize + (float)s_line_spacing;
+            offset_x = 0.0f;
+        } else {
+            if (cp != ' ' && cp != '\t' && idx >= 0) {
+                text_draw_glyph_rotated(fd, idx, offset_x, offset_y, fontSize, tint, blend,
+                                        position, origin, rotation);
+            }
+            if (idx >= 0) {
+                const V2dGlyph *g = &fd->glyphs[idx];
+                if (g->advance == 0) offset_x += (float)g->width * scale + spacing;
+                else offset_x += (float)g->advance * scale + spacing;
+            }
+        }
+        i += bytes;
+    }
+}
+
+void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Vector2 position,
+                        float fontSize, float spacing, Color tint)
+{
+    if (!codepoints || codepointCount <= 0 || fontSize <= 0.0f) return;
+    if (font.texture.id == 0u) font = GetFontDefault();
+    const V2dFontData *fd = resolve_font(&font);
+    if (!fd) return;
+    float scale = fontSize / (float)fd->base_size;
+    float offset_y = 0.0f;
+    float offset_x = 0.0f;
+    uint8_t blend = v2d__draw_blend();
+    for (int i = 0; i < codepointCount; i++) {
+        int cp = codepoints[i];
+        int idx = v2d_font_find_glyph(fd, cp);
+        if (cp == '\n') {
+            offset_y += fontSize + (float)s_line_spacing;
+            offset_x = 0.0f;
+        } else {
+            if (cp != ' ' && cp != '\t' && idx >= 0) {
+                v2d_text_draw_glyph_data(fd, idx, position.x + offset_x, position.y + offset_y,
+                                         fontSize, tint, blend);
+            }
+            if (idx >= 0) {
+                const V2dGlyph *g = &fd->glyphs[idx];
+                if (g->advance == 0) offset_x += (float)g->width * scale + spacing;
+                else offset_x += (float)g->advance * scale + spacing;
+            }
+        }
+    }
+}
+
+Vector2 MeasureTextCodepoints(Font font, const int *codepoints, int length, float fontSize,
+                              float spacing)
+{
+    Vector2 out = { 0.0f, 0.0f };
+    if (!codepoints || length <= 0 || fontSize <= 0.0f) return out;
+    if (font.texture.id == 0u) font = GetFontDefault();
+    const V2dFontData *fd = resolve_font(&font);
+    if (!fd) return out;
+    float scale = fontSize / (float)fd->base_size;
+    float text_width = 0.0f;
+    float temp_width = 0.0f;
+    float text_height = fontSize;
+    int max_chars = 0;
+    int cur_chars = 0;
+    for (int i = 0; i < length; i++) {
+        int cp = codepoints[i];
+        int idx = v2d_font_find_glyph(fd, cp);
+        if (cp == '\n') {
+            if (temp_width < text_width) temp_width = text_width;
+            text_width = 0.0f;
+            text_height += fontSize + (float)s_line_spacing;
+            cur_chars = 0;
+        } else {
+            cur_chars++;
+            if (idx >= 0) {
+                const V2dGlyph *g = &fd->glyphs[idx];
+                if (g->advance > 0) text_width += (float)g->advance;
+                else text_width += (float)(g->width + g->offset_x);
+            }
+            if (cur_chars > max_chars) max_chars = cur_chars;
+        }
+    }
+    if (temp_width < text_width) temp_width = text_width;
+    out.x = temp_width * scale + (float)((max_chars > 0 ? max_chars - 1 : 0) * spacing);
+    out.y = text_height;
+    return out;
 }

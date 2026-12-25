@@ -12,6 +12,9 @@ is kept with each component.
 | stb_vorbis | `third_party/stb/stb_vorbis.c` | 1.25, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7` | Public domain (text in header) |
 | dr_mp3 | `third_party/dr_mp3/dr_mp3.h` | 0.7.5, dr_libs commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | Public domain or MIT-0, at your option (text in header) |
 | QOA | `third_party/qoa/qoa.h` | phoboslab/qoa commit `e01e0657aa2759c920c13515b98aec67c712168a` | MIT (text in header) |
+| raylib 6.2 example sources | `examples/raylib_*/src/main.c` | raylib 6.2 tag; copied verbatim with original zlib/libpng headers | zlib/libpng (text in each file); no raylib binary resources are included (assets are v2d fixtures/generated PNGs) |
 
 No Sony code, Sony modules (`libshacccg.suprx`), or generated GXP blobs are distributed
 with v2d. End users supply `libshacccg.suprx` themselves.
+
+| stb_image_write | `third_party/stb/stb_image_write.h` | 1.19, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7` | Public domain (Unlicense) or MIT, at your option (text in header) |

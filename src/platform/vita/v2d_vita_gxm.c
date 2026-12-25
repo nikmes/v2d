@@ -637,6 +637,57 @@ unsigned int v2d__gxm_frame_count(void)
     return g.frame_count;
 }
 
+void v2d__gxm_stats_snapshot(struct V2dGfxStats *out)
+{
+    if (out) *out = g.gfx_stats;
+}
+
+void v2d__gxm_pool_usage(uint32_t *cdram_used, uint32_t *cdram_peak, uint32_t *cdram_total,
+                         uint32_t *main_used, uint32_t *main_peak, uint32_t *main_total)
+{
+    if (cdram_used) *cdram_used = g.cdram_pool.used;
+    if (cdram_peak) *cdram_peak = g.cdram_pool.peak;
+    if (cdram_total) *cdram_total = g.cdram_pool.size;
+    if (main_used) *main_used = g.main_pool.used;
+    if (main_peak) *main_peak = g.main_pool.peak;
+    if (main_total) *main_total = g.main_pool.size;
+}
+
+void v2d__gxm_render_size(int *w, int *h)
+{
+    if (g.in_scene && g.in_texture_mode) {
+        if (w) *w = g.target_w;
+        if (h) *h = g.target_h;
+    } else {
+        if (w) *w = V2D_SCREEN_WIDTH;
+        if (h) *h = V2D_SCREEN_HEIGHT;
+    }
+}
+
+int v2d__gxm_read_screen_rgba(unsigned char *dst, int dst_stride, int *out_w, int *out_h)
+{
+    if (!g.initialized || !dst || g.in_scene) return -1;
+    if (g.display[g.front].data == NULL) return -1;
+    sceGxmDisplayQueueFinish();
+    V2dDisplayBuffer *b = &g.display[g.front];
+    int se = sceKernelSyncVMDomain(b->uid, b->data, (SceSize)b->size);
+    if (se < 0) return -2;
+    const unsigned char *src = (const unsigned char *)b->data;
+    for (int y = 0; y < V2D_SCREEN_HEIGHT; y++) {
+        const unsigned char *row = src + (size_t)y * V2D_SCREEN_STRIDE * 4u;
+        unsigned char *out = dst + (size_t)y * (size_t)dst_stride * 4u;
+        for (int x = 0; x < V2D_SCREEN_WIDTH; x++) {
+            out[x * 4 + 0] = row[x * 4 + 0];
+            out[x * 4 + 1] = row[x * 4 + 1];
+            out[x * 4 + 2] = row[x * 4 + 2];
+            out[x * 4 + 3] = row[x * 4 + 3];
+        }
+    }
+    if (out_w) *out_w = V2D_SCREEN_WIDTH;
+    if (out_h) *out_h = V2D_SCREEN_HEIGHT;
+    return 0;
+}
+
 int v2d__gxm_record_clear(float red, float green, float blue, float alpha)
 {
     if (!g.initialized || !g.in_scene) return -1;

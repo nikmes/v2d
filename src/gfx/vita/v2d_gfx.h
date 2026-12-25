@@ -66,6 +66,7 @@ const V2dGfxProgram *v2d__gfx_program_get(uint8_t program, uint8_t blend);
 
 /* State cache (v2d_gfx_state.c) */
 void v2d__gfx_state_reset(V2dGfxState *st);
+void v2d__gfx_state_switch_stats(uint32_t *texture_switches, uint32_t *program_switches);
 void v2d__gfx_state_apply_scene(V2dGfxState *st, SceGxmContext *ctx, int width, int height);
 int v2d__gfx_state_set_stencil_ref(V2dGfxState *st, SceGxmContext *ctx, unsigned int ref);
 int v2d__gfx_state_set_stencil(V2dGfxState *st, SceGxmContext *ctx,

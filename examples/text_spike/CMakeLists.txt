@@ -1,4 +1,4 @@
-include(${CMAKE_SOURCE_DIR}/cmake/v2d_vita.cmake)
+include(${V2D_SOURCE_DIR}/cmake/v2d_vita.cmake)
 
 set(VITA_APP_NAME "v2d text spike" CACHE STRING "App name")
 set(VITA_TITLEID "VITD00001" CACHE STRING "Title ID")
@@ -9,9 +9,9 @@ add_executable(v2d_textspike
 )
 
 target_include_directories(v2d_textspike PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/core
-    ${CMAKE_SOURCE_DIR}/src/platform/vita
+    ${V2D_SOURCE_DIR}/src
+    ${V2D_SOURCE_DIR}/src/core
+    ${V2D_SOURCE_DIR}/src/platform/vita
 )
 
 target_link_libraries(v2d_textspike PRIVATE

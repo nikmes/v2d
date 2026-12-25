@@ -20,7 +20,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S07](sprint-07-input.md) | Input | S01 | done |
 | [S08](sprint-08-audio-core.md) | Audio core | S01 | done |
 | [S09](sprint-09-music-streaming.md) | Music streaming and decoders | S08 | done |
-| [S10](sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | ready |
+| [S10](sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | done |
 | [S11](sprint-11-performance-release.md) | Performance and release gate | S10 | planned |
 
 ## Sprint template

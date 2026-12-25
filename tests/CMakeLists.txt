@@ -1,7 +1,7 @@
 function(v2d_add_test name source)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE v2d)
-    target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+    target_include_directories(${name} PRIVATE ${V2D_SOURCE_DIR}/src/core)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
@@ -24,42 +24,46 @@ v2d_add_test(test_font test_font.c)
 v2d_add_test(test_text test_text.c)
 v2d_add_test(test_input test_input.c)
 v2d_add_test(test_audio test_audio.c)
-target_include_directories(test_audio PRIVATE ${CMAKE_SOURCE_DIR}/third_party/dr_wav)
-target_compile_definitions(test_audio PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_include_directories(test_audio PRIVATE ${V2D_SOURCE_DIR}/third_party/dr_wav)
+target_compile_definitions(test_audio PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DIR}/tests/fixtures")
 target_link_options(test_audio PRIVATE
     -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)
 v2d_add_test(test_music test_music.c)
-target_compile_definitions(test_music PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_compile_definitions(test_music PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DIR}/tests/fixtures")
 target_link_options(test_music PRIVATE
     -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)
 target_include_directories(test_font PRIVATE
     ${CMAKE_BINARY_DIR}/src/generated
-    ${CMAKE_SOURCE_DIR}/third_party/stb)
+    ${V2D_SOURCE_DIR}/third_party/stb)
 target_include_directories(test_text PRIVATE ${CMAKE_BINARY_DIR}/src/generated)
 
 add_executable(test_image test_image.c)
 target_link_libraries(test_image PRIVATE v2d)
-target_include_directories(test_image PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
-target_compile_definitions(test_image PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_include_directories(test_image PRIVATE ${V2D_SOURCE_DIR}/src/core)
+target_compile_definitions(test_image PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DIR}/tests/fixtures")
 add_test(NAME test_image COMMAND test_image)
 
 add_executable(test_gxm_mock
     test_gxm_mock.c
     gxm_mock/gxm_mock.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_program.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_state.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_submit.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_texture.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_rt.c
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_scene.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_program.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_state.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_submit.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_texture.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_rt.c
+    ${V2D_SOURCE_DIR}/src/gfx/vita/v2d_gfx_scene.c
 )
 target_link_libraries(test_gxm_mock PRIVATE v2d)
 target_include_directories(test_gxm_mock PRIVATE
-    ${CMAKE_SOURCE_DIR}/tests/gxm_mock/include
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/core
-    ${CMAKE_SOURCE_DIR}/src/gfx/vita
-    ${CMAKE_SOURCE_DIR}/tests/gxm_mock
+    ${V2D_SOURCE_DIR}/tests/gxm_mock/include
+    ${V2D_SOURCE_DIR}/src
+    ${V2D_SOURCE_DIR}/src/core
+    ${V2D_SOURCE_DIR}/src/gfx/vita
+    ${V2D_SOURCE_DIR}/tests/gxm_mock
 )
 target_compile_definitions(test_gxm_mock PRIVATE V2D_GXM_MOCK=1)
 add_test(NAME test_gxm_mock COMMAND test_gxm_mock)
+
+v2d_add_test(test_collision test_collision.c)
+v2d_add_test(test_helpers test_helpers.c)
+v2d_add_test(test_image_ops test_image_ops.c)

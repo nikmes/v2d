@@ -28,6 +28,15 @@ add_library(v2d STATIC
     core/v2d_stbvorbis.c
     core/v2d_drmp3.c
     core/v2d_decoder.c
+    core/v2d_collision.c
+    core/v2d_shapes_ext.c
+    core/v2d_color_ext.c
+    core/v2d_mem.c
+    core/v2d_text_helpers.c
+    core/v2d_image_ops.c
+    core/v2d_image_draw.c
+    core/v2d_error.c
+    core/v2d_atlas.c
 )
 
 set_source_files_properties(core/v2d_drmp3.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
@@ -38,24 +47,24 @@ set(V2D_FONT_H ${V2D_GEN_DIR}/v2d_builtin_font.h)
 add_custom_command(
     OUTPUT ${V2D_FONT_C} ${V2D_FONT_H}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_blob.py
-            --input ${CMAKE_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
+    COMMAND ${Python3_EXECUTABLE} ${V2D_SOURCE_DIR}/tools/embed_blob.py
+            --input ${V2D_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
             --out ${V2D_FONT_C} --header ${V2D_FONT_H} --symbol v2d_default_font_ttf
-    DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_blob.py
-            ${CMAKE_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
+    DEPENDS ${V2D_SOURCE_DIR}/tools/embed_blob.py
+            ${V2D_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
     VERBATIM
 )
 target_sources(v2d PRIVATE ${V2D_FONT_C})
 
 target_include_directories(v2d PUBLIC
-    ${CMAKE_SOURCE_DIR}/include
+    ${V2D_SOURCE_DIR}/include
     PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/core
-    ${CMAKE_SOURCE_DIR}/third_party/stb
-    ${CMAKE_SOURCE_DIR}/third_party/dr_wav
-    ${CMAKE_SOURCE_DIR}/third_party/dr_mp3
-    ${CMAKE_SOURCE_DIR}/third_party/qoa
+    ${V2D_SOURCE_DIR}/src
+    ${V2D_SOURCE_DIR}/src/core
+    ${V2D_SOURCE_DIR}/third_party/stb
+    ${V2D_SOURCE_DIR}/third_party/dr_wav
+    ${V2D_SOURCE_DIR}/third_party/dr_mp3
+    ${V2D_SOURCE_DIR}/third_party/qoa
     ${V2D_GEN_DIR}
 )
 target_link_libraries(v2d PUBLIC m)
@@ -64,20 +73,20 @@ if(VITA)
     set(V2D_SHADERS_C ${V2D_GEN_DIR}/v2d_builtin_shaders.c)
     set(V2D_SHADERS_H ${V2D_GEN_DIR}/v2d_builtin_shaders.h)
     set(V2D_CG_FILES
-        ${CMAKE_SOURCE_DIR}/shaders/clear_v.cg
-        ${CMAKE_SOURCE_DIR}/shaders/clear_f.cg
-        ${CMAKE_SOURCE_DIR}/shaders/quad_v.cg
-        ${CMAKE_SOURCE_DIR}/shaders/solid_f.cg
-        ${CMAKE_SOURCE_DIR}/shaders/rgba_f.cg
-        ${CMAKE_SOURCE_DIR}/shaders/mask_f.cg
+        ${V2D_SOURCE_DIR}/shaders/clear_v.cg
+        ${V2D_SOURCE_DIR}/shaders/clear_f.cg
+        ${V2D_SOURCE_DIR}/shaders/quad_v.cg
+        ${V2D_SOURCE_DIR}/shaders/solid_f.cg
+        ${V2D_SOURCE_DIR}/shaders/rgba_f.cg
+        ${V2D_SOURCE_DIR}/shaders/mask_f.cg
     )
     add_custom_command(
         OUTPUT ${V2D_SHADERS_C} ${V2D_SHADERS_H}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py
+        COMMAND ${Python3_EXECUTABLE} ${V2D_SOURCE_DIR}/tools/embed_shaders.py
                 --out ${V2D_SHADERS_C} --header ${V2D_SHADERS_H}
-                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg mask_f.cg
-        DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
+                --dir ${V2D_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg mask_f.cg
+        DEPENDS ${V2D_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
         VERBATIM
     )
     target_sources(v2d PRIVATE
@@ -92,6 +101,7 @@ if(VITA)
         platform/vita/v2d_vita_text.c
         platform/vita/v2d_vita_input.c
         platform/vita/v2d_vita_audio.c
+        platform/vita/v2d_vita_stats.c
         gfx/vita/v2d_gfx_program.c
         gfx/vita/v2d_gfx_state.c
         gfx/vita/v2d_gfx_submit.c
@@ -102,8 +112,8 @@ if(VITA)
     )
     target_include_directories(v2d PRIVATE
         ${V2D_GEN_DIR}
-        ${CMAKE_SOURCE_DIR}/src/platform/vita
-        ${CMAKE_SOURCE_DIR}/src/gfx/vita
+        ${V2D_SOURCE_DIR}/src/platform/vita
+        ${V2D_SOURCE_DIR}/src/gfx/vita
     )
     target_link_libraries(v2d PUBLIC SceCtrl_stub SceTouch_stub SceAudio_stub)
 endif()

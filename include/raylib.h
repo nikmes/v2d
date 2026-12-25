@@ -34,6 +34,20 @@ typedef struct Vector3 {
     float z;
 } Vector3;
 
+typedef struct Vector4 {
+    float x;
+    float y;
+    float z;
+    float w;
+} Vector4;
+
+typedef struct Matrix {
+    float m0, m4, m8, m12;
+    float m1, m5, m9, m13;
+    float m2, m6, m10, m14;
+    float m3, m7, m11, m15;
+} Matrix;
+
 typedef struct Rectangle {
     float x;
     float y;
@@ -636,6 +650,238 @@ void BeginMode2D(Camera2D camera);
 void EndMode2D(void);
 Vector2 GetWorldToScreen2D(Vector2 position, Camera2D camera);
 Vector2 GetScreenToWorld2D(Vector2 position, Camera2D camera);
+
+/* ---- S10: raylib 6.2 2D helper surface ---- */
+
+/* Collision */
+bool CheckCollisionRecs(Rectangle rec1, Rectangle rec2);
+bool CheckCollisionCircles(Vector2 center1, float radius1, Vector2 center2, float radius2);
+bool CheckCollisionCircleRec(Vector2 center, float radius, Rectangle rec);
+bool CheckCollisionCircleLine(Vector2 center, float radius, Vector2 p1, Vector2 p2);
+bool CheckCollisionPointRec(Vector2 point, Rectangle rec);
+bool CheckCollisionPointCircle(Vector2 point, Vector2 center, float radius);
+bool CheckCollisionPointTriangle(Vector2 point, Vector2 p1, Vector2 p2, Vector2 p3);
+bool CheckCollisionPointLine(Vector2 point, Vector2 p1, Vector2 p2, int threshold);
+bool CheckCollisionPointPoly(Vector2 point, const Vector2 *points, int pointCount);
+bool CheckCollisionLines(Vector2 startPos1, Vector2 endPos1, Vector2 startPos2, Vector2 endPos2, Vector2 *collisionPoint);
+Rectangle GetCollisionRec(Rectangle rec1, Rectangle rec2);
+
+/* Shapes extras */
+void DrawLineBezier(Vector2 startPos, Vector2 endPos, float thick, Color color);
+void DrawLineDashed(Vector2 startPos, Vector2 endPos, int dashSize, int spaceSize, Color color);
+void DrawRectangleRounded(Rectangle rec, float roundness, int segments, Color color);
+void DrawRectangleRoundedLines(Rectangle rec, float roundness, int segments, Color color);
+void DrawRectangleRoundedLinesEx(Rectangle rec, float roundness, int segments, float thick, Color color);
+void DrawSplineLinear(const Vector2 *points, int pointCount, float thick, Color color);
+void DrawSplineBasis(const Vector2 *points, int pointCount, float thick, Color color);
+void DrawSplineCatmullRom(const Vector2 *points, int pointCount, float thick, Color color);
+void DrawSplineBezierQuadratic(const Vector2 *points, int pointCount, float thick, Color color);
+void DrawSplineBezierCubic(const Vector2 *points, int pointCount, float thick, Color color);
+void DrawSplineSegmentLinear(Vector2 p1, Vector2 p2, float thick, Color color);
+void DrawSplineSegmentBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float thick, Color color);
+void DrawSplineSegmentCatmullRom(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float thick, Color color);
+void DrawSplineSegmentBezierQuadratic(Vector2 p1, Vector2 c2, Vector2 p3, float thick, Color color);
+void DrawSplineSegmentBezierCubic(Vector2 p1, Vector2 c2, Vector2 c3, Vector2 p4, float thick, Color color);
+Vector2 GetSplinePointLinear(Vector2 startPos, Vector2 endPos, float t);
+Vector2 GetSplinePointBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);
+Vector2 GetSplinePointCatmullRom(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);
+Vector2 GetSplinePointBezierQuadratic(Vector2 p1, Vector2 c2, Vector2 p3, float t);
+Vector2 GetSplinePointBezierCubic(Vector2 p1, Vector2 c2, Vector2 c3, Vector2 p4, float t);
+
+/* Colour / camera / random / memory */
+Vector4 ColorNormalize(Color color);
+Color ColorContrast(Color color, float contrast);
+Color ColorTint(Color color, Color tint);
+bool ColorIsEqual(Color col1, Color col2);
+int ColorToInt(Color color);
+Color ColorLerp(Color color1, Color color2, float factor);
+Color ColorAlphaBlend(Color dst, Color src, Color tint);
+Color ColorFromNormalized(Vector4 normalized);
+Color GetColor(unsigned int hexValue);
+Matrix GetCameraMatrix2D(Camera2D camera);
+void SetRandomSeed(unsigned int seed);
+int GetRandomValue(int min, int max);
+int *LoadRandomSequence(unsigned int count, int min, int max);
+void UnloadRandomSequence(int *sequence);
+void *MemAlloc(unsigned int size);
+void *MemRealloc(void *ptr, unsigned int size);
+void MemFree(void *ptr);
+
+/* Text extras */
+void DrawTextPro(Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);
+void DrawTextCodepoints(Font font, const int *codepoints, int codepointCount, Vector2 position, float fontSize, float spacing, Color tint);
+Vector2 MeasureTextCodepoints(Font font, const int *codepoints, int length, float fontSize, float spacing);
+unsigned int TextLength(const char *text);
+int TextCopy(char *dst, const char *src);
+const char *TextSubtext(const char *text, int position, int length);
+int TextFindIndex(const char *text, const char *search);
+bool TextIsEqual(const char *text1, const char *text2);
+char *TextToUpper(const char *text);
+char *TextToLower(const char *text);
+char *TextToPascal(const char *text);
+char *TextToCamel(const char *text);
+char *TextToSnake(const char *text);
+int TextToInteger(const char *text);
+float TextToFloat(const char *text);
+char *TextReplace(const char *text, const char *search, const char *replacement);
+char *TextReplaceAlloc(const char *text, const char *search, const char *replacement);
+char *TextReplaceBetween(const char *text, const char *begin, const char *end, const char *replacement);
+char *TextReplaceBetweenAlloc(const char *text, const char *begin, const char *end, const char *replacement);
+char *TextInsert(const char *text, const char *insert, int position);
+char *TextInsertAlloc(const char *text, const char *insert, int position);
+char *TextJoin(char **textList, int count, const char *delimiter);
+char **TextSplit(const char *text, char delimiter, int *count);
+void TextAppend(char *text, const char *append, int *position);
+const char *TextRemoveSpaces(const char *text);
+char *GetTextBetween(const char *text, const char *begin, const char *end);
+int GetCodepoint(const char *text, int *codepointSize);
+int GetCodepointCount(const char *text);
+int GetCodepointNext(const char *text, int *codepointSize);
+int GetCodepointPrevious(const char *text, int *codepointSize);
+const char *CodepointToUTF8(int codepoint, int *utf8Size);
+int *LoadCodepoints(const char *text, int *count);
+void UnloadCodepoints(int *codepoints);
+char *LoadUTF8(const int *codepoints, int length);
+void UnloadUTF8(char *text);
+int GetGlyphIndex(Font font, int codepoint);
+GlyphInfo GetGlyphInfo(Font font, int codepoint);
+Rectangle GetGlyphAtlasRec(Font font, int codepoint);
+char **LoadTextLines(const char *text, int *count);
+void UnloadTextLines(char **text, int lineCount);
+
+/* Image helpers */
+void ImageFormat(Image *image, int newFormat);
+Image ImageCopy(Image image);
+Image ImageFromImage(Image image, Rectangle rec);
+Image ImageFromChannel(Image image, int selectedChannel);
+void ImageResize(Image *image, int newWidth, int newHeight);
+void ImageResizeNN(Image *image, int newWidth, int newHeight);
+void ImageResizeCanvas(Image *image, int newWidth, int newHeight, int offsetX, int offsetY, Color fill);
+void ImageCrop(Image *image, Rectangle crop);
+void ImageToPOT(Image *image, Color fill);
+void ImageFlipHorizontal(Image *image);
+void ImageFlipVertical(Image *image);
+void ImageRotate(Image *image, int degrees);
+void ImageRotateCW(Image *image);
+void ImageRotateCCW(Image *image);
+void ImageColorTint(Image *image, Color color);
+void ImageColorInvert(Image *image);
+void ImageColorGrayscale(Image *image);
+void ImageColorContrast(Image *image, int contrast);
+void ImageColorBrightness(Image *image, int brightness);
+void ImageColorReplace(Image *image, Color color, Color replace);
+void ImageAlphaClear(Image *image, Color color, float threshold);
+void ImageAlphaCrop(Image *image, float threshold);
+void ImageAlphaMask(Image *image, Image alphaMask);
+void ImageAlphaPremultiply(Image *image);
+void ImageMipmaps(Image *image);
+void ImageClearBackground(Image *dst, Color color);
+Color *LoadImageColors(Image image);
+void UnloadImageColors(Color *colors);
+Color *LoadImagePalette(Image image, int maxPaletteSize, int *colorCount);
+void UnloadImagePalette(Color *colors);
+Color GetImageColor(Image image, int x, int y);
+Rectangle GetImageAlphaBorder(Image image, float threshold);
+Color GetPixelColor(const void *srcPtr, int format);
+void SetPixelColor(void *dstPtr, Color color, int format);
+int GetPixelDataSize(int width, int height, int format);
+Image GenImageColor(int width, int height, Color color);
+Image GenImageChecked(int width, int height, int checksX, int checksY, Color col1, Color col2);
+Image GenImageGradientLinear(int width, int height, int direction, Color start, Color end);
+Image GenImageGradientRadial(int width, int height, float density, Color inner, Color outer);
+Image GenImageGradientSquare(int width, int height, float density, Color inner, Color outer);
+Image GenImageWhiteNoise(int width, int height, float factor);
+Image GenImagePerlinNoise(int width, int height, int offsetX, int offsetY, float scale);
+Image GenImageCellular(int width, int height, int tileSize);
+void UpdateTexture(Texture2D texture, const void *pixels);
+void UpdateTextureRec(Texture2D texture, Rectangle rec, const void *pixels);
+Image LoadImageFromTexture(Texture2D texture);
+void GenTextureMipmaps(Texture2D *texture);
+bool ExportImage(Image image, const char *fileName);
+unsigned char *ExportImageToMemory(Image image, const char *fileType, int *fileSize);
+void ImageDrawPixel(Image *dst, int posX, int posY, Color color);
+void ImageDrawPixelV(Image *dst, Vector2 position, Color color);
+void ImageDrawLine(Image *dst, int startPosX, int startPosY, int endPosX, int endPosY, Color color);
+void ImageDrawLineV(Image *dst, Vector2 start, Vector2 end, Color color);
+void ImageDrawLineEx(Image *dst, Vector2 start, Vector2 end, int thick, Color color);
+void ImageDrawLineStrip(Image *dst, const Vector2 *points, int pointCount, Color color);
+void ImageDrawRectangle(Image *dst, int posX, int posY, int width, int height, Color color);
+void ImageDrawRectangleV(Image *dst, Vector2 position, Vector2 size, Color color);
+void ImageDrawRectangleRec(Image *dst, Rectangle rec, Color color);
+void ImageDrawRectanglePro(Image *dst, Rectangle rec, Vector2 origin, float rotation, Color color);
+void ImageDrawRectangleLines(Image *dst, int posX, int posY, int width, int height, Color color);
+void ImageDrawRectangleLinesEx(Image *dst, Rectangle rec, int thick, Color color);
+void ImageDrawRectangleGradientEx(Image *dst, Rectangle rec, Color col1, Color col2, Color col3, Color col4);
+void ImageDrawCircle(Image *dst, int centerX, int centerY, int radius, Color color);
+void ImageDrawCircleV(Image *dst, Vector2 center, int radius, Color color);
+void ImageDrawCircleLines(Image *dst, int centerX, int centerY, int radius, Color color);
+void ImageDrawCircleLinesV(Image *dst, Vector2 center, int radius, Color color);
+void ImageDrawCircleGradient(Image *dst, Vector2 center, float radius, Color inner, Color outer);
+void ImageDrawTriangle(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color color);
+void ImageDrawTriangleLines(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color color);
+void ImageDrawTriangleFan(Image *dst, const Vector2 *points, int pointCount, Color color);
+void ImageDrawTriangleStrip(Image *dst, const Vector2 *points, int pointCount, Color color);
+void ImageDrawTriangleGradient(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);
+void ImageDrawImage(Image *dst, Image src, int posX, int posY, Color tint);
+void ImageDrawImageRec(Image *dst, Image src, Rectangle srcRec, Vector2 position, Color tint);
+void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec, Rectangle dstRec, Vector2 origin, float rotation, Color tint);
+void ImageDrawImageEx(Image *dst, Image src, Vector2 position, float rotation, float scale, Color tint);
+
+/* Render / window extras */
+RenderTexture2D LoadRenderTextureEx(int width, int height, int format);
+int GetRenderWidth(void);
+int GetRenderHeight(void);
+void ToggleFullscreen(void);
+bool IsWindowMinimized(void);
+bool IsWindowMaximized(void);
+bool IsWindowFocused(void);
+bool IsWindowHidden(void);
+bool IsWindowResized(void);
+bool IsWindowFullscreen(void);
+bool IsWindowState(unsigned int flag);
+void SetWindowState(unsigned int flags);
+void ClearWindowState(unsigned int flags);
+Vector2 GetWindowScaleDPI(void);
+Vector2 GetWindowPosition(void);
+void SetWindowTitle(const char *title);
+void SetWindowIcon(Image image);
+void SetWindowIcons(Image *images, int count);
+void MinimizeWindow(void);
+void MaximizeWindow(void);
+void RestoreWindow(void);
+void ToggleBorderlessWindowed(void);
+int GetMonitorCount(void);
+int GetCurrentMonitor(void);
+Vector2 GetMonitorPosition(int monitor);
+int GetMonitorWidth(int monitor);
+int GetMonitorHeight(int monitor);
+int GetMonitorPhysicalWidth(int monitor);
+int GetMonitorPhysicalHeight(int monitor);
+int GetMonitorRefreshRate(int monitor);
+const char *GetMonitorName(int monitor);
+void *GetWindowHandle(void);
+void WaitTime(double seconds);
+
+/* File/path extras */
+char *LoadFileText(const char *fileName);
+bool SaveFileText(const char *fileName, const char *text);
+bool IsFileExtension(const char *fileName, const char *ext);
+const char *GetFileExtension(const char *fileName);
+const char *GetFileName(const char *filePath);
+const char *GetFileNameWithoutExt(const char *filePath);
+const char *GetDirectoryPath(const char *filePath);
+bool IsPathAbsolute(const char *path);
+bool IsPathFile(const char *path);
+bool IsPathDirectory(const char *path);
+int MakeDirectory(const char *dirPath);
+int FileCopy(const char *srcPath, const char *dstPath);
+int FileMove(const char *srcPath, const char *dstPath);
+int FileRemove(const char *fileName);
+int FileRename(const char *fileName, const char *fileRename);
+
+/* Screenshot / screen readback */
+void TakeScreenshot(const char *fileName);
+Image LoadImageFromScreen(void);
 
 #ifdef __cplusplus
 }

@@ -29,11 +29,16 @@
    - `FileExists`: `SceIoStat` + `SCE_S_ISREG(st.st_mode)` (not directories).
    - `DirectoryExists`: `SceIoStat` + `SCE_S_ISDIR(st.st_mode)`.
    - `GetFileLength`: regular file only, `int` size or 0 on failure.
-4. **Paths:** pass `app0:`, `ux0:data:` and relative paths verbatim to `sceIo*` (relative
-   resolves to cwd `app0:`); expose `v2d_user_dir()` = `ux0:data/TITLE`; create the data
-   root and `shaders/` at init (`v2d__ensure_data_dir()`), idempotent with
-   `sceIoMkdir` ignoring existing. Keep pure path helpers (device detection, join,
-   truncation) in `src/core/v2d_path.c`.
+4. **Paths (updated in S10):** device/absolute paths (`app0:`, `ux0:`, `/...`) pass
+   verbatim; **relative read paths resolve to `app0:<path>`** (so VPK files such as
+   `resources/foo.png` work) and **relative write paths resolve under
+   `ux0:data/<TITLE>/`** (`LoadFileData`/`FileExists`/`DirectoryExists`/
+   `GetFileLength` read-resolve; `SaveFileData`/`MakeDirectory`/`FileRemove`/
+   `FileRename`/`FileCopy`/`FileMove` write-resolve; `MakeDirectory`/`FileCopy`/
+   `FileMove` create parent directories). Expose `v2d_user_dir()` = `ux0:data/TITLE`;
+   create the data root and `shaders/` at init (`v2d__ensure_data_dir()`). Keep pure
+   path helpers (device detection, relative check, join, truncation, `GetFileName*`,
+   `GetDirectoryPath`, `IsFileExtension`) in `src/core/v2d_path.c`.
 5. **Lifecycle:** `CloseWindow` cleans up, logs `shutdown: complete`, closes the log
    file, then calls `sceKernelExitProcess(0)`. `WindowShouldClose()` returns true when
    `v2d_request_close()` was called or init failed.

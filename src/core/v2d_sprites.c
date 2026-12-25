@@ -1,4 +1,5 @@
 #include "raylib.h"
+#include "v2d.h"
 #include "v2d_batch.h"
 #include "v2d_draw.h"
 
@@ -226,4 +227,57 @@ int GetTextureWidth(Texture2D texture)
 int GetTextureHeight(Texture2D texture)
 {
     return texture.height;
+}
+
+void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count)
+{
+    V2dBatch *b = v2d__draw_batch();
+    if (!b || !sprite_valid(texture) || !sprites || count <= 0) return;
+    float tex_w = (float)texture.width;
+    float tex_h = (float)texture.height;
+    sprite_begin(b, texture);
+    for (int i = 0; i < count; i++) {
+        const V2dSprite *s = &sprites[i];
+        Rectangle src = s->source;
+        int flipX = 0;
+        if (src.width < 0.0f) {
+            flipX = 1;
+            src.width = -src.width;
+        }
+        if (src.height < 0.0f) src.y -= src.height;
+        float scale = s->scale;
+        if (scale <= 0.0f) continue;
+        float w = src.width * scale;
+        float h = src.height * scale;
+        float u0 = src.x / tex_w;
+        float v0 = src.y / tex_h;
+        float u1 = (src.x + src.width) / tex_w;
+        float v1 = (src.y + src.height) / tex_h;
+        if (flipX) {
+            float t = u0;
+            u0 = u1;
+            u1 = t;
+        }
+        float hw = w * 0.5f;
+        float hh = h * 0.5f;
+        Vector2 corners[4] = {
+            { -hw, -hh }, { hw, -hh }, { -hw, hh }, { hw, hh }
+        };
+        float c = cosf(s->rotation * DEG2RAD);
+        float sn = sinf(s->rotation * DEG2RAD);
+        uint32_t rgba = sprite_pack_color(s->tint);
+        V2dBatchVert v[4];
+        float uu[4] = { u0, u1, u0, u1 };
+        float vv[4] = { v0, v0, v1, v1 };
+        for (int k = 0; k < 4; k++) {
+            float px = corners[k].x * c - corners[k].y * sn;
+            float py = corners[k].x * sn + corners[k].y * c;
+            v[k].x = s->position.x + px;
+            v[k].y = s->position.y + py;
+            v[k].u = uu[k];
+            v[k].v = vv[k];
+            v[k].rgba = rgba;
+        }
+        v2d_batch_add_quad_verts(b, v);
+    }
 }

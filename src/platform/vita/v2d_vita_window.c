@@ -6,9 +6,11 @@
 #include "v2d_vita_internal.h"
 #include "v2d_draw.h"
 #include "v2d_lifecycle.h"
+#include "v2d_error.h"
 #include "v2d_time.h"
 #include "v2d_input.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <psp2/kernel/modulemgr.h>
@@ -61,6 +63,7 @@ void InitWindow(int width, int height, const char *title)
 
     if (v2d__gxm_init() < 0) {
         TraceLog(LOG_INFO, "InitWindow: GXM init failed");
+        v2d__set_last_error("InitWindow: GXM init failed");
         return;
     }
     v2d__vita_input_init();
@@ -209,4 +212,186 @@ int GetScreenWidth(void)
 int GetScreenHeight(void)
 {
     return s_height;
+}
+
+/* ---- S10 window/render/monitor helpers (fixed 960x544 screen) ---- */
+
+static unsigned int s_window_flags;
+static char s_window_title[128];
+
+static void window_noop_log(const char *name)
+{
+    static unsigned int logged;
+    if (!logged) {
+        logged = 1;
+        TraceLog(LOG_INFO, "WINDOW: %s is a no-op on the fixed %dx%d PS Vita screen", name,
+                 V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
+    }
+}
+
+int GetRenderWidth(void)
+{
+    int w = V2D_SCREEN_WIDTH;
+    int h = V2D_SCREEN_HEIGHT;
+    if (s_ready) v2d__gxm_render_size(&w, &h);
+    return w;
+}
+
+int GetRenderHeight(void)
+{
+    int w = V2D_SCREEN_WIDTH;
+    int h = V2D_SCREEN_HEIGHT;
+    if (s_ready) v2d__gxm_render_size(&w, &h);
+    return h;
+}
+
+void ToggleFullscreen(void)
+{
+    s_window_flags ^= FLAG_FULLSCREEN_MODE;
+    TraceLog(LOG_INFO, "WINDOW: ToggleFullscreen ignored (fixed %dx%d screen)",
+             V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
+}
+
+bool IsWindowState(unsigned int flag)
+{
+    return (((s_window_flags | s_config_flags) & flag) != 0u);
+}
+
+void SetWindowState(unsigned int flags)
+{
+    s_window_flags |= flags;
+}
+
+void ClearWindowState(unsigned int flags)
+{
+    s_window_flags &= ~flags;
+}
+
+bool IsWindowMinimized(void) { return IsWindowState(FLAG_WINDOW_MINIMIZED); }
+bool IsWindowMaximized(void) { return IsWindowState(FLAG_WINDOW_MAXIMIZED); }
+bool IsWindowFocused(void) { return !IsWindowState(FLAG_WINDOW_UNFOCUSED); }
+bool IsWindowHidden(void) { return IsWindowState(FLAG_WINDOW_HIDDEN); }
+bool IsWindowResized(void) { return false; }
+bool IsWindowFullscreen(void) { return IsWindowState(FLAG_FULLSCREEN_MODE); }
+
+Vector2 GetWindowScaleDPI(void)
+{
+    return (Vector2){ 1.0f, 1.0f };
+}
+
+Vector2 GetWindowPosition(void)
+{
+    return (Vector2){ 0.0f, 0.0f };
+}
+
+void SetWindowTitle(const char *title)
+{
+    if (!title) title = "";
+    strncpy(s_window_title, title, sizeof(s_window_title) - 1);
+    s_window_title[sizeof(s_window_title) - 1] = '\0';
+}
+
+void SetWindowIcon(Image image)
+{
+    (void)image;
+    window_noop_log("SetWindowIcon");
+}
+
+void SetWindowIcons(Image *images, int count)
+{
+    (void)images;
+    (void)count;
+    window_noop_log("SetWindowIcons");
+}
+
+void MinimizeWindow(void)
+{
+    s_window_flags |= FLAG_WINDOW_MINIMIZED;
+    window_noop_log("MinimizeWindow");
+}
+
+void MaximizeWindow(void)
+{
+    s_window_flags |= FLAG_WINDOW_MAXIMIZED;
+    window_noop_log("MaximizeWindow");
+}
+
+void RestoreWindow(void)
+{
+    s_window_flags &= ~(FLAG_WINDOW_MINIMIZED | FLAG_WINDOW_MAXIMIZED);
+}
+
+void ToggleBorderlessWindowed(void)
+{
+    s_window_flags ^= FLAG_BORDERLESS_WINDOWED_MODE;
+    window_noop_log("ToggleBorderlessWindowed");
+}
+
+int GetMonitorCount(void) { return 1; }
+int GetCurrentMonitor(void) { return 0; }
+Vector2 GetMonitorPosition(int monitor) { (void)monitor; return (Vector2){ 0.0f, 0.0f }; }
+int GetMonitorWidth(int monitor) { (void)monitor; return V2D_SCREEN_WIDTH; }
+int GetMonitorHeight(int monitor) { (void)monitor; return V2D_SCREEN_HEIGHT; }
+int GetMonitorPhysicalWidth(int monitor) { (void)monitor; return V2D_SCREEN_WIDTH; }
+int GetMonitorPhysicalHeight(int monitor) { (void)monitor; return V2D_SCREEN_HEIGHT; }
+int GetMonitorRefreshRate(int monitor) { (void)monitor; return 60; }
+const char *GetMonitorName(int monitor) { (void)monitor; return "Vita"; }
+void *GetWindowHandle(void) { return NULL; }
+
+void WaitTime(double seconds)
+{
+    if (seconds <= 0.0) return;
+    if (seconds > 60.0) seconds = 60.0;
+    sceKernelDelayThread((SceUInt)(seconds * 1000000.0));
+}
+
+/* ---- S10 screenshot / screen readback ---- */
+
+Image LoadImageFromScreen(void)
+{
+    Image out;
+    memset(&out, 0, sizeof(out));
+    int w = 0, h = 0;
+    unsigned char *pixels = (unsigned char *)MemAlloc((unsigned int)(V2D_SCREEN_WIDTH * V2D_SCREEN_HEIGHT * 4));
+    if (!pixels) return out;
+    if (v2d__gxm_read_screen_rgba(pixels, V2D_SCREEN_WIDTH, &w, &h) < 0) {
+        MemFree(pixels);
+        return out;
+    }
+    out.data = pixels;
+    out.width = w;
+    out.height = h;
+    out.mipmaps = 1;
+    out.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return out;
+}
+
+void TakeScreenshot(const char *fileName)
+{
+    if (!fileName || fileName[0] == '\0') return;
+    Image shot = LoadImageFromScreen();
+    if (!shot.data) {
+        TraceLog(LOG_WARNING, "SCREENSHOT: readback failed (call outside BeginDrawing/EndDrawing)");
+        return;
+    }
+    char path[1024];
+    if (IsPathAbsolute(fileName)) {
+        snprintf(path, sizeof(path), "%s", fileName);
+    } else {
+        const char *dir = v2d_user_dir();
+        if (dir && dir[0]) {
+            snprintf(path, sizeof(path), "%s/%s", dir, fileName);
+        } else {
+            snprintf(path, sizeof(path), "%s", fileName);
+        }
+    }
+    bool ok = ExportImage(shot, path);
+    TraceLog(LOG_INFO, "SCREENSHOT: %s [%s] (%dx%d)", ok ? "saved" : "failed", path, shot.width,
+             shot.height);
+    UnloadImage(shot);
+}
+
+void v2d_screenshot(const char *fileName)
+{
+    TakeScreenshot(fileName);
 }

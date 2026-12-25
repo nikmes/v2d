@@ -12,7 +12,9 @@
 #define V2D_SCREEN_HEIGHT 544
 #define V2D_SCREEN_STRIDE 1024
 
+#ifndef V2D_TITLE_ID
 #define V2D_TITLE_ID "VITD00001"
+#endif
 #define V2D_DATA_DIR "ux0:data/" V2D_TITLE_ID
 #define V2D_SHADER_DIR V2D_DATA_DIR "/shaders"
 #define V2D_LOG_PATH V2D_DATA_DIR "/log.txt"
@@ -39,6 +41,8 @@ void *v2d__usse_alloc(const char *name, unsigned int size, int fragment, SceUID 
                       unsigned int *offset);
 void v2d__usse_free(SceUID uid, void *base, int fragment);
 
+struct V2dGfxStats;
+
 /* GXM device and frame loop (v2d_vita_gxm.c) */
 int v2d__gxm_init(void);
 void v2d__gxm_shutdown(void);
@@ -54,6 +58,11 @@ void v2d__gxm_rt_destroy_deferred(uint32_t slot);
 SceGxmContext *v2d__gxm_context(void);
 SceGxmShaderPatcher *v2d__gxm_patcher(void);
 unsigned int v2d__gxm_frame_count(void);
+void v2d__gxm_render_size(int *w, int *h);
+void v2d__gxm_stats_snapshot(struct V2dGfxStats *out);
+void v2d__gxm_pool_usage(uint32_t *cdram_used, uint32_t *cdram_peak, uint32_t *cdram_total,
+                         uint32_t *main_used, uint32_t *main_peak, uint32_t *main_total);
+int v2d__gxm_read_screen_rgba(unsigned char *dst, int dst_stride, int *out_w, int *out_h);
 
 /* Shader blob provider (v2d_vita_shader.c) */
 int v2d__shaders_init(void);
