@@ -965,3 +965,114 @@ Three findings from porting 12 raylib 6.2 examples unchanged:
 `/tmp/ev_rl_basic.log`, `/tmp/ev_rl_text.log`.
 **Action:** `include/raymath.h`, `src/platform/vita/v2d_vita_file.c`,
 `examples/raylib_*`, `tools/gen_example_assets.py`.
+
+### LL-055 — Clock and pacing probe facts on the S11 test unit
+
+`BENCH probe` on the PCH-1000 (fw 3.70): default clocks read `333/222/111/111`
+(GPU/xbar 111 here; earlier boots logged `333/222/0/111` — record raw readback).
+`scePowerSetArmClockFrequency(444)`, `scePowerSetBusClockFrequency(222)`,
+`scePowerSetGpuClockFrequency(222)`, `scePowerSetGpuXbarClockFrequency(166)` all returned 0
+and read back `444/222/222/166`; the benchmark sets them opt-in and the library itself
+never changes clocks. Pacing probe (120-frame trivial frame): `vblank_interval=1` →
+cpu_avg 16.682 ms, wall 16.683 ms (59.9 fps); `vblank_interval=0` → 0.888–1.444 ms
+(691–1123 fps) in a short burst. However **sustained uncapped runs stalled** on this unit
+around frames 1,020–1,140 in two long benchmark attempts (both 333 and 444 MHz; app
+stopped logging, required VitaCompanion quit, no core dump). Benchmarks therefore run
+capped at `SetTargetFPS(60)`/vblank 1 and use the CPU record time (`draw_avg_us`, timed
+around the route draw calls inside `BeginDrawing..EndDrawing`) as the headroom metric;
+sustained test/benchmark loops should not use `vblank_interval=0`.
+**Evidence:** `/tmp/ev_bench_base_333.log`, `/tmp/ev_bench_base_444.log`,
+`/tmp/ev_bench_final_333.log`, `/tmp/ev_bench_final_444.log` probe/pacing lines.
+**Action:** `examples/bench_suite`, `docs/hardware.md`, recipe
+`vita-benchmark-and-bottleneck-measurement.md`.
+
+### LL-056 — Vertex record path: uncached ring + per-vertex conversion, and the 8,192-quad cap
+
+S11 baseline showed the CPU record path dominated every heavy route: 5,000 rotating
+sprites took 17.0 ms draw time @333 MHz (18.3 ms/frame, 54.6 fps capped), shapes (500
+36-segment circles etc, ~84,800 vertices/frame) 60.8 ms, 20k sprites 68.2 ms; `blit`
+routes took only 4–7 µs of draw time (GPU/display bound). The batcher writes 48 bytes per
+quad to an uncached MAIN frame ring and packs each vertex (s16.4 x/y, f16 u/v,
+premultiplied colour); at baseline the symbol had ~500 instructions/quad with per-vertex
+camera/colour/UV branches. Optimisations implemented and measured:
+- inlined vertex helpers in `v2d_vertex.h` (f16 fast path for 0/1, premultiply fast path
+  for alpha 255/0), per-quad single colour premultiply, identity-camera separate fast path,
+  `_Alignas(16)` local staging + 3 NEON 128-bit stores to the ring (ring alloc align 16);
+- `v2d_draw_sprites` skips `sinf/cosf` when `rotation == 0`;
+- `DrawCircleSector` incremental rotation (2 trig calls per circle instead of 2 per segment).
+Result (draw_avg_us, baseline → after): 5k rot1 17,022 → 13,312 @333 (-22%) and 12,584 →
+9,937 @444 (-21%); 5k rot0 14,756 → 9,932 (-33%); 10k 34,009 → 26,807 (-21%); 20k 68,232
+→ 53,808 (-21%); shapes 60,821 → 36,519 (-40%); text 5,457 → 4,734 (-13%); capped 5k fps
+54.6 → 59.9 @333, 59.9 @444 (9.9 ms draw headroom). The NEON store change alone gave no
+measurable gain (compute/instruction count dominated); the fast-path restructuring and
+trig removal are the wins. **Hang found:** a 20,000-quad frame split into a 16,000-quad
+(96,000-index) run + 4,000-quad run hung the GPU/app at the 16k run; lowering
+`V2D_BATCH_MAX_QUADS` from 16,000 to 8,192 (49,152 indices, 32,768 vertices, 98,304 B IB)
+made 20k stable and tests use the macro, so all 26 host tests pass.
+**Evidence:** `/tmp/ev_bench_base_333.log` vs `/tmp/ev_bench_final_333.log`,
+`/tmp/ev_bench_base_444.log` vs `/tmp/ev_bench_final_444.log`; `src/core/v2d_batch.c`,
+`v2d_vertex.h`, `v2d_sprites.c`, `v2d_shapes.c`, `v2d_batch.h`.
+**Action:** those files + `docs/hardware.md`; recipes
+`vita-benchmark-and-bottleneck-measurement.md`.
+
+### LL-057 — Benchmark suite protocol and metrics without a GPU timer
+
+`examples/bench_suite` builds two VPKs from one source (`BENCH_SET_CLOCKS=1` for opt-in
+444 MHz, `0` for default 333 MHz), probes clocks/pacing, then runs nine 300-frame windows
+(60 warm-up) with routes bunnymark 1k/5k/10k/20k (rot=1), bunnymark 5k rot=0, shapes
+(900), text (20 lines), blit opaque and blit alpha (1024×1024 → 960×544). Each `BENCH`
+line records route/count/rot/capped/clocks/frames, `cpu_avg_us` (`BeginDrawing`→
+`EndDrawing`), `cpu_min/max_us`, `draw_avg_us` (clear + route draw calls, before
+`EndDrawing`), wall avg ms/fps, `v2d_stats` deltas (draws, vertices, texture/program
+switches), live textures/bytes, pool used/total and build id. Public GXM has no GPU
+timer, so attribution is: CPU record ms (`draw_avg_us`) vs capped wall fps + counters;
+full-screen blit routes have ~5 µs draw time but 59.9 fps capped, i.e. display/GPU bound;
+CPU-heavy sprite/shape/text routes are record-bound (draw ≈ wall minus pacing when over
+16.7 ms). Results at 444 MHz (after): 5k 59.9 fps capped (draw 9.9 ms), 10k 46.3 fps,
+20k 23.0 fps, shapes 36.6 fps, text/blit 59.9 fps; at 333: 5k 59.9 fps (draw 13.3 ms),
+10k 34.5 fps, shapes 27.1 fps. Every number is tied to device/fw/clocks/build in logs.
+**Evidence:** `/tmp/ev_bench_final_333.log`, `/tmp/ev_bench_final_444.log`.
+**Action:** `examples/bench_suite`, `docs/release-notes-v1.0.md`, `docs/hardware.md`.
+
+### LL-058 — Release commit/tag and skill promotion mechanics
+
+Release ordering that keeps evidence honest: bump `V2D_VERSION_STRING`/CMake version to
+1.0.0 first, build host+Vita, run `scripts/check_release.sh` (host `ctest` 26/26 including
+zero-alloc `test_frame_alloc`, `check_no_gl.sh`, `check_api_docs.py` 431 functions,
+`check_vpk.py` 42 VPKs, `sceGxmFinish` only inside `v2d__gxm_shutdown`), run hardware
+soaks on that build, write evidence into the sprint/release notes, commit the release
+tree, rebuild so the build id shows the release commit, then create the annotated tag
+`v1.0` (`git tag -a v1.0 -m "v2d 1.0.0"`). Skill promotion: `docs/skill/psvitadeveloper/`
+was restructured into self-contained `SKILL.md` + six `references/*.md` (no repo-relative
+links/`..`/TODO; frontmatter `name: psvitadeveloper` + description), installed with
+`scripts/install_skill.sh` which validates frontmatter/links/references, copies to
+`~/.kimi-code/skills/psvitadeveloper/` and `diff -r`s repo vs installed (empty). Load
+confirmation: after installing, the session's skill catalog listed `psvitadeveloper`
+(with a system note that the catalog changed) — promotion verified in-session.
+**Evidence:** `bash scripts/check_release.sh` OK; `bash scripts/install_skill.sh` →
+`install_skill: validation OK (6 references)` + `installed ... (repo and installed copies
+match)`; skill catalog update.
+**Action:** `scripts/check_release.sh`, `scripts/install_skill.sh`,
+`docs/skill/psvitadeveloper/`, `docs/release-notes-v1.0.md`, `docs/skill/README.md`.
+
+### LL-059 — 300 s release soaks: music+SFX and mixed sprite/text/resource churn
+
+On the v1.0.0 build (PCH-1000 fw 3.70, build `v2d-8a1454d-20261225T212935Z`):
+- `stress_soak` (new, 18,000 frames / 300 s): 1,500 animated sprites + 15 text lines + a
+  128×128 texture, 128×128 render texture and 16 px font created at frame%600==100 and
+  unloaded at frame%600==400 (exercising deferred texture/RT/font frees through fences).
+  Logged 31 samples (every 600 frames), all at baseline: `tex_live=2 tex_bytes=1054036
+  tex_peak=2189992 fonts=1 glyphs=197 pages=1 text_bytes=1048576 cdram=1054036/33554432
+  main=0/8388608`, `sprites=1500`, 6 draws/frame, 10,008 vertices/frame, `fps=61`;
+  `CloseWindow: frames=18000 elapsed=301.919 s avg=59.62 fps`, `shutdown: complete`, 0
+  warnings/errors, final `tex_live=1` after unloading the base sprite texture. The first
+  run exposed an example bug: `BeginTextureMode` called outside `BeginDrawing` produced
+  per-frame warnings (`RT: BeginTextureMode outside BeginDrawing/EndDrawing ignored`,
+  `ClearBackground: record failed`); moving the RT scene inside `BeginDrawing` fixed it —
+  record render-target work inside the frame like any other scene.
+- `audio_soak` (existing, 300 s, looped OGG + click SFX every 240 frames): 18,000 frames / 300.457 s, avg 59.91 fps, 31 samples all `xruns=0 errors=0 reopens=0 stolen=0 music_live=1 underruns=0 decode_errors=0 mem=65664/65664 music_mem=20896/20896`, `mix_us avg/max=1024/1317`, 28,163 buffers, clean close/shutdown, 0 warnings/errors.
+Release gate: `scripts/check_release.sh` green (host 26/26, no-GL, API docs 431, 42 VPKs,
+`sceGxmFinish` only in shutdown).
+**Evidence:** `/tmp/ev_stress_soak.log`, `/tmp/ev_audio_soak_v1.log`; sprint 11 notes.
+**Action:** `examples/stress_soak`, `scripts/check_release.sh`; recipe
+`vita-release-and-skill-promotion.md`.

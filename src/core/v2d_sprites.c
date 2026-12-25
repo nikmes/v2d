@@ -263,8 +263,12 @@ void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count)
         Vector2 corners[4] = {
             { -hw, -hh }, { hw, -hh }, { -hw, hh }, { hw, hh }
         };
-        float c = cosf(s->rotation * DEG2RAD);
-        float sn = sinf(s->rotation * DEG2RAD);
+        float c = 1.0f;
+        float sn = 0.0f;
+        if (s->rotation != 0.0f) {
+            c = cosf(s->rotation * DEG2RAD);
+            sn = sinf(s->rotation * DEG2RAD);
+        }
         uint32_t rgba = sprite_pack_color(s->tint);
         V2dBatchVert v[4];
         float uu[4] = { u0, u1, u0, u1 };

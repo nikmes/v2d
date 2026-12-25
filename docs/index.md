@@ -5,6 +5,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 
 - [design.md](design.md) — architecture, decisions, API surface, memory and conventions
 - [api.md](api.md) — complete public API reference, quick start, compatibility and absent list
+- [release-notes-v1.0.md](release-notes-v1.0.md) — v1.0 highlights, measured performance, limitations
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
@@ -12,4 +13,4 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S11)
 
-Status: Sprints 00–10 implemented and hardware-verified; next S11.
+Status: v1.0.0 released (Sprints 00–11 done, hardware-verified).

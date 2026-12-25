@@ -7,7 +7,7 @@
 #include "v2d_ring.h"
 #include "v2d_vertex.h"
 
-#define V2D_BATCH_MAX_QUADS 16000u
+#define V2D_BATCH_MAX_QUADS 8192u
 #define V2D_DRAWCMD_SIZE 32u
 
 typedef enum V2dProgramKind {

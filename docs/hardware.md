@@ -63,3 +63,33 @@ draw count alone — fill rate and switches matter.
 | Input | `sceCtrlPeekBufferPositiveExt2` for PSTV/DS3/DS4; rear touch is opt-in | measured |
 | Storage | scattered ~64 KiB reads are slow (2.5–8.6 MiB/s); prefer large sequential reads | measured |
 | Suspend/resume | timers/sleep can jump clocks; audio and display survive one sleep/wake | measured |
+
+## Measured on the v2d test unit (PCH-1000, fw 3.70)
+
+Clocks logged by `scePowerGet*` on this unit: default arm 333 / bus 222 / GPU 111 / xbar
+111 MHz (GPU read 0 in earlier boots and 111/111 in the S11 probe — record raw values);
+setting `scePowerSetArmClockFrequency(444)`, Bus 222, GPU 222, Xbar 166 returns 0 and reads
+back `444/222/222/166`. The library never changes clocks; benchmarks set them opt-in.
+`vblank_interval=0` gives ~0.9–1.4 ms/frame for a trivial frame in a short probe, but
+sustained uncapped runs stalled on this unit around 1,000–1,200 frames; run benchmarks
+capped at 60 Hz and use CPU record time for headroom.
+
+S11 benchmark (`examples/bench_suite`, 300-frame windows after 60 warm-up, capped
+`SetTargetFPS(60)`; draw = CPU record time; 5,000 rotating sprites target):
+
+| Route | 333 MHz draw (after opt) | 444 MHz draw (after opt) | fps (capped) |
+|---|---|---|---|
+| bunnymark 1,000 | 2.74 ms (was 3.42) | 2.05 ms (was 2.53) | 59.9 |
+| bunnymark 5,000 | 13.31 ms (was 17.02) | 9.94 ms (was 12.58) | 59.9 (was 54.6 @333) |
+| bunnymark 10,000 | 26.81 ms (was 34.01) | 19.92 ms (was 25.17) | 34.5 @333 / 46.3 @444 |
+| bunnymark 20,000 | 53.81 ms (was 68.23) | 40.05 ms (was 50.57) | 17.2 @333 / 23.0 @444 |
+| bunnymark 5,000 rot=0 | 9.93 ms (was 14.76) | 7.40 ms (was 10.93) | 59.9 |
+| shapes (900) | 36.52 ms (was 60.82) | 27.02 ms (was 45.06) | 27.1 @333 / 36.6 @444 |
+| text (20 lines) | 4.73 ms (was 5.46) | 3.57 ms (was 4.04) | 59.9 |
+| blit 1024→960×544 opaque/alpha | 6 µs | 4–5 µs | 59.9 (GPU/display bound) |
+
+Batch cap: 8,192 quads/run (49,152 U16 indices, 32,768 vertices) — a 16,000-quad
+(96,000-index) run hung the test unit during the 20k benchmark; `V2D_BATCH_MAX_QUADS` was
+reduced accordingly. Music+SFX soak (S09/S11): 300.4 s at 59.91 avg fps, 0 xruns/underruns/
+decode errors, flat memory. Mixed sprite/text/churn soak (S11): see
+`docs/sprints/sprint-11-performance-release.md`.

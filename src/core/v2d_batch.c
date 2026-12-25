@@ -1,6 +1,10 @@
 #include "v2d_batch.h"
 
+#include <math.h>
 #include <string.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 _Static_assert(sizeof(V2dDrawCmd) == V2D_DRAWCMD_SIZE, "V2dDrawCmd must be 32 bytes");
 
@@ -127,21 +131,92 @@ int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4])
     }
 
     uint32_t first_vertex = v2d_ring_used(&b->vertex_ring) / V2D_VERTEX_STRIDE;
-    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 4);
+    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 16);
     if (!out) {
         b->error = 1;
         return -1;
     }
 
-    for (unsigned int i = 0; i < 4u; i++) {
-        float sx, sy;
-        v2d_camera_transform(&b->camera, v[i].x, v[i].y, &sx, &sy);
-        uint8_t r = (uint8_t)((v[i].rgba >> 24) & 0xFFu);
-        uint8_t g = (uint8_t)((v[i].rgba >> 16) & 0xFFu);
-        uint8_t bl = (uint8_t)((v[i].rgba >> 8) & 0xFFu);
-        uint8_t a = (uint8_t)(v[i].rgba & 0xFFu);
-        v2d_vertex_set(&out[i], sx, sy, v[i].u, v[i].v, r, g, bl, a);
+    int cam_active = b->camera.active;
+    float cam_c = 1.0f, cam_s = 0.0f;
+    if (cam_active) {
+        float angle = b->camera.rotation_deg * (3.14159265358979323846f / 180.0f);
+        cam_c = cosf(angle);
+        cam_s = sinf(angle);
     }
+    int same_color = (v[0].rgba == v[1].rgba) && (v[0].rgba == v[2].rgba) &&
+                     (v[0].rgba == v[3].rgba);
+    uint8_t cr = 0, cg = 0, cb = 0, ca = 0;
+    if (same_color) {
+        cr = (uint8_t)((v[0].rgba >> 24) & 0xFFu);
+        cg = (uint8_t)((v[0].rgba >> 16) & 0xFFu);
+        cb = (uint8_t)((v[0].rgba >> 8) & 0xFFu);
+        ca = (uint8_t)(v[0].rgba & 0xFFu);
+        if (ca == 255u) {
+        } else if (ca == 0u) {
+            cr = cg = cb = 0;
+        } else {
+            cr = v2d_premultiply(cr, ca);
+            cg = v2d_premultiply(cg, ca);
+            cb = v2d_premultiply(cb, ca);
+        }
+    }
+    _Alignas(16) V2dVertex tmp[4];
+    if (!cam_active && same_color) {
+        for (unsigned int i = 0; i < 4u; i++) {
+            V2dVertex *o = &tmp[i];
+            o->x = v2d_s16_subpixel(v[i].x);
+            o->y = v2d_s16_subpixel(v[i].y);
+            o->u = v2d_f16_from_float(v[i].u);
+            o->v = v2d_f16_from_float(v[i].v);
+            o->r = cr;
+            o->g = cg;
+            o->b = cb;
+            o->a = ca;
+        }
+    } else {
+        for (unsigned int i = 0; i < 4u; i++) {
+            float sx = v[i].x;
+            float sy = v[i].y;
+            if (cam_active) {
+                float dx = (v[i].x - b->camera.target_x) * b->camera.zoom;
+                float dy = (v[i].y - b->camera.target_y) * b->camera.zoom;
+                sx = dx * cam_c - dy * cam_s + b->camera.offset_x;
+                sy = dx * cam_s + dy * cam_c + b->camera.offset_y;
+            }
+            V2dVertex *o = &tmp[i];
+            o->x = v2d_s16_subpixel(sx);
+            o->y = v2d_s16_subpixel(sy);
+            o->u = v2d_f16_from_float(v[i].u);
+            o->v = v2d_f16_from_float(v[i].v);
+            if (same_color) {
+                o->r = cr;
+                o->g = cg;
+                o->b = cb;
+                o->a = ca;
+            } else {
+                uint8_t r = (uint8_t)((v[i].rgba >> 24) & 0xFFu);
+                uint8_t g = (uint8_t)((v[i].rgba >> 16) & 0xFFu);
+                uint8_t bl = (uint8_t)((v[i].rgba >> 8) & 0xFFu);
+                uint8_t a = (uint8_t)(v[i].rgba & 0xFFu);
+                v2d_vertex_set(o, sx, sy, v[i].u, v[i].v, r, g, bl, a);
+            }
+        }
+    }
+#if defined(__ARM_NEON)
+    {
+        const uint32_t *src = (const uint32_t *)(const void *)tmp;
+        uint32_t *dst = (uint32_t *)(void *)out;
+        uint32x4_t a0 = vld1q_u32(src);
+        uint32x4_t a1 = vld1q_u32(src + 4);
+        uint32x4_t a2 = vld1q_u32(src + 8);
+        vst1q_u32(dst, a0);
+        vst1q_u32(dst + 4, a1);
+        vst1q_u32(dst + 8, a2);
+    }
+#else
+    memcpy(out, tmp, sizeof(tmp));
+#endif
 
     if (!b->run_open) {
         b->run_open = 1;
@@ -172,7 +247,7 @@ int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t
 
 static int batch_append_raw_quad(V2dBatch *b, float x, float y, float w, float h)
 {
-    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 4);
+    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 16);
     if (!out) {
         b->error = 1;
         return -1;

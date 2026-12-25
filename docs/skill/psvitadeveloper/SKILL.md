@@ -4,15 +4,15 @@ description: >-
   Develop native PlayStation Vita (PSVita / PS TV) homebrew and 2D game libraries
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
-  sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprints 00–05) — grows with the v2d project.
+  sceAudioOut and streaming audio, input, VPK packaging, deployment, raylib-compat
+  auditing, host testing/mocks, hardware-verified benchmarking and release checks.
 ---
 
 # PS Vita developer (native SceGxm)
 
 Knowledge for building native PS Vita applications and libraries that run well **on real
-hardware**. The draft is seeded from the v2d project (native SceGxm 2D library); it will be
-promoted to a standalone skill at v2d v1.0.
+hardware**. Seeded from the v2d project (native SceGxm 2D library); standalone skill with
+`references/` for the longer checklists (see the end of this file).
 
 Source tags: `[measured: device, context]` (our hardware), `[public: source]` (SDK header /
 documentation), `[derived]` (arithmetic from tagged facts), `[practice]`. Keep the
@@ -86,10 +86,11 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   `(4i,4i+1,4i+2, 4i+1,4i+3,4i+2)` (shared TR–BL diagonal). `[measured: Vita 0x10000 fw
   3.70, 2026-12-25]` `(4i,4i+1,4i+2, 4i+2,4i+3,4i)` is a bowtie that leaves the
   right-middle wedge of every quad uncovered — four fixed probes happened to hit covered
-  pixels and hid it. GXM's 16-bit index source is capped at 64,000 vertices → **16,000
-  quads per run** (max index 63,999); the static IB is 192,000 B.
+  pixels and hid it. GXM's 16-bit index source is capped at 64,000 vertices; a 16,000-quad
+  run (96,000 indices) hung the test unit in S11, so cap runs at **8,192 quads** (32,768
+  vertices, 49,152 indices); the static IB is 98,304 B.
 - Per-frame rings in uncached MAIN: 3 segments × (1 MiB vertex + 64 KiB command), segment
-  `(frame-1) % 3`; a full run is 16,000 × 48 B = 768,000 B.
+  `(frame-1) % 3`; a full run is 8,192 × 48 B = 393,216 B.
 - Record during the frame (`v2d_draw_quad`, clear), submit once in `EndDrawing` before
   `sceGxmEndScene` — GXM draw calls belong in the submit phase, not in draw calls.
 - `quad_v` vertex shader takes pixel positions (divide by 16), applies
@@ -335,7 +336,7 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 - Frame fence: wait only for `f-3`, never `f` (serializes CPU/GPU); drain deferred frees
   after `sceGxmFinish` in shutdown.
 - Weak heap defaults in a static library work, but test the strong-override executable too.
-- Vertex index limit: 16-bit indices must be < 64,000 → 16,000 quads per run, not 16,383.
+- Vertex index limit: 16-bit indices must be < 64,000 AND keep per-draw index count safe — 8,192 quads/run (49,152 indices) was stable on hardware; a 16,000-quad run (96,000 indices) hung.
 - Shutdown must poll frame fences, drain deferred frees after `sceGxmFinish`, and log the
   stats line; verify it in the log, not just in unit tests.
 - Quad IB: wrong diagonal = bowtie with a missing wedge; fixed probes may not catch it.
@@ -378,12 +379,20 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 - Audio: weak platform-ops references in a static lib silently disable the device;
   make them strong and stub them in host tests.
 
-## Where the full material lives during v2d development
+## Reference files
 
-- `docs/lessons-learned.md` — every evidence-backed finding (`LL-NNN`)
-- `docs/recipes/` — step-by-step techniques with verification
-- `docs/hardware.md` — Vita limits and measured costs
-- `docs/design.md` — full v2d architecture (becomes the reference example)
+- [references/hardware.md](references/hardware.md) — Vita CPU/memory/GPU/audio limits and
+  measured planning costs
+- [references/toolchain-and-deploy.md](references/toolchain-and-deploy.md) — VitaSDK,
+  CMake/template embedding, VPK packaging, deploy/log/evidence loop
+- [references/gxm-renderer.md](references/gxm-renderer.md) — native SceGxm display/frame
+  loop, shader cache, batcher/rings, textures, render targets, readback
+- [references/audio-and-input.md](references/audio-and-input.md) — sceAudioOut device,
+  mixer and streaming decode threads, input/touch mapping
+- [references/raylib-compat-and-testing.md](references/raylib-compat-and-testing.md) —
+  API audit, semantics pins, host tests/mocks, measurement discipline
+- [references/release-and-publish.md](references/release-and-publish.md) — versioning,
+  release notes, release gate, tag and skill promotion
 
 ## Final report checklist
 
@@ -438,7 +447,7 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
 
 - Audit the upstream header with a script before writing functions; a hand-written list
   drifts (raylib 6.2 lacks `ColorReplace`/`ColorFromInt`, `DrawRectangleRoundedLines` has
-  4 args, and ~20 helpers were missing from the draft). Track implemented/shared/superset/
+  4 args, and ~20 helpers were missing from a hand-written list). Track implemented/shared/superset/
   absent counts and generate the API doc index from the headers; enforce it with a
   script (`tools/check_api_docs.py`). `[measured: v2d S10]`
 - Image ops on a single-format renderer: implement `GetPixelColor`/`SetPixelColor`/

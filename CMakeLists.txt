@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(v2d VERSION 0.1.0 LANGUAGES C)
+project(v2d VERSION 1.0.0 LANGUAGES C)
 
 if(NOT DEFINED V2D_SOURCE_DIR)
     set(V2D_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "v2d source tree")
@@ -89,6 +89,8 @@ if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/native_bunnymark)
     add_subdirectory(examples/native_atlas)
     add_subdirectory(examples/native_text_layout)
+    add_subdirectory(examples/bench_suite)
+    add_subdirectory(examples/stress_soak)
 endif()
 
 if(V2D_BUILD_TESTS AND NOT VITA)

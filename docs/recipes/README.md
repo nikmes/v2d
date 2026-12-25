@@ -32,6 +32,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [raylib-62-helper-surface-and-image-formats.md](raylib-62-helper-surface-and-image-formats.md) | raylib 6.2 2D helper completion, image pixel formats, generators and PNG export |
 | [vita-template-and-cmake-embedding.md](vita-template-and-cmake-embedding.md) | Template project and embedding a Vita library with `add_subdirectory` |
 | [vita-screenshot-readback.md](vita-screenshot-readback.md) | Screenshot/readback via display-queue finish and VMD sync |
+| [vita-benchmark-and-bottleneck-measurement.md](vita-benchmark-and-bottleneck-measurement.md) | Benchmark suite, clock/pacing probe and CPU-vs-fill attribution without a GPU timer |
+| [vita-release-and-skill-promotion.md](vita-release-and-skill-promotion.md) | Release gate, version/tag procedure, soaks and skill install/validation |
 
 ## Recipe format
 

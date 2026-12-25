@@ -1,0 +1,58 @@
+# raylib compatibility, testing and measurements
+
+## API compatibility
+
+- Pin a raylib release and audit with scripts: parse the upstream header (619 functions in
+  6.2) vs your header; record shared / superset / absent counts and categorize absences
+  (3D/shaders, desktop/mouse/window-manager, audio streams, font-data/text-in-image,
+  image animations/filters). Generate `api.md` function tables from the header and enforce
+  completeness with `check_api_docs.py` (every public function must be listed).
+- Semantics come from the pinned source bodies, not signatures: e.g. raylib 6.2 has no
+  `SetMusicLooping`, `ColorReplace`/`ColorFromInt` don't exist, `DrawRectangleRoundedLines`
+  is 4-arg, collision point-rect includes left/top and excludes right/bottom, rect-rect
+  touching edges do not collide, text non-Alloc helpers use static 1024-byte buffers
+  (`TextSplit` 128) and `*Alloc` variants use zero-init `MemAlloc`/`MemFree`.
+- Image ops: implement a normalized pixel table for the 7 8-bit uncompressed formats;
+  uploads stay RGBA8; reject 16/32-bit `ImageFormat` targets with a warning; mips generated
+  at texture upload (mip helpers no-op). PNG export through `stb_image_write` only.
+- Text: `.ttf`/`.otf` only; A8 glyph pages; glyph queries/atlas rects limited to page 0;
+  `GlyphInfo.image` zeroed; rotated text uses CPU-transformed quads on the mask program.
+- Verbatim raylib examples: provide `include/raymath.h` that just includes `raylib.h`
+  (shadows VitaSDK raymath's conflicting types); resolve relative read paths to `app0:`
+  (and relative writes to `ux0:data/<TITLE>/`) so `resources/...` loads from the VPK; skip
+  examples requiring `raygui`/`rlgl`/`GetShapesTexture`; substitute assets with generated
+  PNGs/fixtures via VPK packing and record source sha256; never redistribute raylib binary
+  resources.
+
+## Host testing
+
+- Keep the portable core free of platform headers. Host tests: batcher order/flush/cap,
+  vertex/f16/subpixel conversion, shapes/camera/scissor, image ops/pixel formats, font
+  metrics/UTF-8/string helpers, mixer golden PCM, decoders/fixtures checksums, input
+  snapshot edges/mapping, stats/pointer handles, `--wrap=malloc/calloc/realloc/free` for
+  zero-allocation frame-record/mixer/service paths. A clean-room GXM mock (`tests/gxm_mock`)
+  compiles the real gfx files with a shadow `psp2/gxm.h` and checks call order/bindings.
+- Keep `check_no_gl.sh` scanning the archive/ELF for GL/EGL/vitaGL symbols; `check_vpk.py`
+  validating title ID (4 letters + 5 digits), SELF, LiveArea files and PNG types.
+
+## Measurement discipline
+
+- Only a physical console proves speed; an emulator (Vita3K) verifies structure only and
+  cannot resolve 1–2 ms timing differences.
+- Record device model, firmware, clocks (raw `scePowerGet*`), build id and config with every
+  number. Clock changes are opt-in for benchmarks (e.g. 444/222/222/166 via
+  `scePowerSet*`, return codes 0 and readback on test unit); the library should not silently
+  change clocks. GPU clock may read 0 or vary on retail units.
+- Public GXM has no performance-counter API: report CPU record time (`BeginDrawing` →
+  draw calls → end of `DrawRecording` before `EndDrawing`), total CPU frame ms, wall frame
+  ms/fps at capped pacing, counters (`v2d_stats` deltas: draws, vertices, texture/program
+  switches, texture bytes, pools) and controlled count/fill comparisons; derive CPU vs
+  GPU/fill bounds from those deltas. `psp2-tooling` GPU Razor metrics need user-supplied
+  DevKit modules (optional).
+- Sustained uncapped runs (`vblank_interval=0`) can stall on hardware; prefer capped 60 Hz
+  windows + CPU record time for headroom (`record_ms < 16.67` means 60 fps headroom) and
+  use uncapped only for short probes.
+- 300 s soaks: looped music + SFX (expect 0 xruns/underruns/decode errors, flat memory) and
+  mixed sprites/text/resource churn (expect stable texture/font/pool counters); log every
+  10 s and verify clean shutdown, no core dump. Audibility and suspend/resume remain a
+  manual checklist.

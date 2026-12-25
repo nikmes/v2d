@@ -67,3 +67,7 @@ add_test(NAME test_gxm_mock COMMAND test_gxm_mock)
 v2d_add_test(test_collision test_collision.c)
 v2d_add_test(test_helpers test_helpers.c)
 v2d_add_test(test_image_ops test_image_ops.c)
+
+v2d_add_test(test_frame_alloc test_frame_alloc.c)
+target_link_options(test_frame_alloc PRIVATE
+    -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)

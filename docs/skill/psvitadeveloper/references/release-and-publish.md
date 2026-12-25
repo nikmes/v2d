@@ -1,0 +1,23 @@
+# Release and publishing checklist (native Vita library/app)
+
+1. **Versioning:** bump the library/app version in one header macro and CMake (`1.0.0`),
+   keep VPK version (`01.00`), verify `v2d_version()`/build id logs.
+2. **Release notes:** features, tested environment (device/firmware/clocks/VitaSDK),
+   `libshacccg.suprx` requirement and search paths, build/template/deploy instructions,
+   measured performance table with conditions, known limitations (fixed shader family/no
+   3D, text static buffers/page-0 queries, RGBA8 uploads/8-bit image formats, audio formats
+   and absent stream API, no mouse/gestures, screenshot blocking, relative path policy,
+   benchmark-only clock opt-in), third-party NOTICE, manual verification checklist.
+3. **Release gate script:** host tests, no-GL symbol scan, API-doc completeness, VPK checks
+   for all examples/template, and frame-path invariants (`sceGxmFinish` only in shutdown,
+   representative frame record allocates nothing). Run on a clean tree; every check green
+   before tagging.
+4. **Hardware release evidence:** final-build logs for the soaks/examples with device,
+   firmware, clocks and build id; don't reuse older-build numbers as the release build.
+5. **Tag:** commit the release tree first, rebuild so the build id shows the release
+   commit, then create an annotated tag (`git tag -a v1.0 -m "..."`); verify `git describe`
+   and clean `git status`. Never tag with failing checks.
+6. **Skill promotion:** the skill draft is kept self-contained (`SKILL.md` + `references/`,
+   no repo-relative links/`..`, frontmatter `name`/`description`), installed by copying to
+   `~/.kimi-code/skills/<name>/`, and validated by frontmatter/links check + `diff -r`
+   against the repo copy. Skill loading happens at session start; record load confirmation.

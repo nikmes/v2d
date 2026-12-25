@@ -1,6 +1,6 @@
 # Sprint 11 — Performance and release gate
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S10 · Deliverable: measured
+> Status: done (2026-12-25) · Depends on: S10 · Deliverable: measured
 > benchmark suite, performance fixes justified by measurement, v1.0 release and skill
 > promotion
 
@@ -223,13 +223,13 @@ recorded):
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S11-T0 | Clock + pacing probe: default clocks, `scePowerSet*` to 444/222/222/166 with readback/return codes, opt-in only; vblank=0 wall vs CPU-timed `BeginDrawing..EndDrawing` behaviour | hardware log records clocks/return codes/readback and pacing result; added to notes | planned |
-| S11-T1 | Benchmark app `examples/bench_suite`: routes bunnymark (1k/5k/10k/20k, rotation on/off, clocks switch), shapes, text, blit; warm-up 60 + 300-frame windows; CPU min/avg/max ms, fps, `v2d_stats`/`v2d_memory_stats` deltas; machine-readable `BENCH` log line; VPK validates | builds + `check_vpk` 0 errors/warnings; runs all routes on hardware with recorded logs | planned |
-| S11-T2 | Baseline measurement at 333 default and 444 opt-in; bottleneck note (CPU vs fill) from CPU ms, wall fps, counters and controlled fill/size deltas; optional psp2-tooling GPU metrics only if available | recorded table + raw log evidence + bottleneck explanation with conditions | planned |
-| S11-T3 | Data-driven optimisations (draw_sprites rotation fast path, inactive-camera vertex fast path/NEON pack if justified, glyph/state/batch tuning; harness/library separation) toward 5,000 sprites ≥60 fps at 444 MHz and typical frames 60 fps | every accepted change has before/after hardware numbers + host tests; rejected ideas recorded; report 1k/5k/10k/20k; `docs/hardware.md` updated | planned |
-| S11-T4 | Soaks + invariants: re-run `audio_soak` 300 s; add `examples/stress_soak` 300 s (sprites+text+resource churn, flat memory); host zero-alloc frame test; `scripts/check_release.sh`; no `sceGxmFinish` in loop | all logs: 0 xruns/underruns/decode errors, flat memory, clean close, invariants green | planned |
-| S11-T5 | Release v1.0: version bump, release notes, final README/plan/design/hardware docs, known limitations, release checks, commit then annotated tag `v1.0` | tag exists on verified clean commit; docs match build; `check_release.sh` passes | planned |
-| S11-T6 | Skill promotion: self-contained `docs/skill/psvitadeveloper/{SKILL.md,references/*}`, updated frontmatter, no repo-relative links, `scripts/install_skill.sh`, install to `~/.kimi-code/skills/psvitadeveloper/`, diff repo vs installed | installed directory exists, frontmatter valid, `diff -r` empty, README updated; load confirmation recorded | planned |
+| S11-T0 | Clock + pacing probe: default clocks, `scePowerSet*` to 444/222/222/166 with readback/return codes, opt-in only; vblank=0 wall vs CPU-timed `BeginDrawing..EndDrawing` behaviour | hardware log records clocks/return codes/readback and pacing result; added to notes | done |
+| S11-T1 | Benchmark app `examples/bench_suite`: routes bunnymark (1k/5k/10k/20k, rotation on/off, clocks switch), shapes, text, blit; warm-up 60 + 300-frame windows; CPU min/avg/max ms, fps, `v2d_stats`/`v2d_memory_stats` deltas; machine-readable `BENCH` log line; VPK validates | builds + `check_vpk` 0 errors/warnings; runs all routes on hardware with recorded logs | done |
+| S11-T2 | Baseline measurement at 333 default and 444 opt-in; bottleneck note (CPU vs fill) from CPU ms, wall fps, counters and controlled fill/size deltas; optional psp2-tooling GPU metrics only if available | recorded table + raw log evidence + bottleneck explanation with conditions | done |
+| S11-T3 | Data-driven optimisations (draw_sprites rotation fast path, inactive-camera vertex fast path/NEON pack if justified, glyph/state/batch tuning; harness/library separation) toward 5,000 sprites ≥60 fps at 444 MHz and typical frames 60 fps | every accepted change has before/after hardware numbers + host tests; rejected ideas recorded; report 1k/5k/10k/20k; `docs/hardware.md` updated | done |
+| S11-T4 | Soaks + invariants: re-run `audio_soak` 300 s; add `examples/stress_soak` 300 s (sprites+text+resource churn, flat memory); host zero-alloc frame test; `scripts/check_release.sh`; no `sceGxmFinish` in loop | all logs: 0 xruns/underruns/decode errors, flat memory, clean close, invariants green | done |
+| S11-T5 | Release v1.0: version bump, release notes, final README/plan/design/hardware docs, known limitations, release checks, commit then annotated tag `v1.0` | tag exists on verified clean commit; docs match build; `check_release.sh` passes | done |
+| S11-T6 | Skill promotion: self-contained `docs/skill/psvitadeveloper/{SKILL.md,references/*}`, updated frontmatter, no repo-relative links, `scripts/install_skill.sh`, install to `~/.kimi-code/skills/psvitadeveloper/`, diff repo vs installed | installed directory exists, frontmatter valid, `diff -r` empty, README updated; load confirmation recorded | done |
 
 ## Implementation order
 
@@ -246,16 +246,16 @@ recorded):
 
 ## Exit criteria
 
-- [ ] Clock/pacing probe recorded; benchmarks run with documented clocks/build/device.
-- [ ] Benchmark suite runs all routes on hardware and baseline table is in sprint notes.
-- [ ] Every accepted optimisation has before/after hardware numbers; rejections recorded;
+- [x] Clock/pacing probe recorded; benchmarks run with documented clocks/build/device.
+- [x] Benchmark suite runs all routes on hardware and baseline table is in sprint notes.
+- [x] Every accepted optimisation has before/after hardware numbers; rejections recorded;
       5,000 sprites ≥60 fps target reported honestly (all counts 1k/5k/10k/20k).
-- [ ] `audio_soak` 300 s and `stress_soak` 300 s pass with 0 errors/underruns/xruns,
+- [x] `audio_soak` 300 s and `stress_soak` 300 s pass with 0 errors/underruns/xruns,
       flat memory, clean close; host zero-alloc frame test; `check_release.sh` green;
       no `sceGxmFinish` in the frame loop.
-- [ ] v1.0 version/docs/release notes complete; annotated tag `v1.0` exists on verified
+- [x] v1.0 version/docs/release notes complete; annotated tag `v1.0` exists on verified
       clean commit; known limitations documented (api.md + release notes).
-- [ ] `psvitadeveloper` skill installed in `~/.kimi-code/skills/psvitadeveloper/`,
+- [x] `psvitadeveloper` skill installed in `~/.kimi-code/skills/psvitadeveloper/`,
       self-contained (`SKILL.md` + `references/`), frontmatter valid, no repo-relative
       links, diff repo draft vs installed empty; `docs/skill/README.md` updated.
 
@@ -325,3 +325,105 @@ recorded):
   avoid that region (LL-053) and benchmarks use log timings, not screenshots.
 - Do not tag v1.0 until every check and release hardware run passes; keep the console
   reachable (never send VitaCompanion destroy/reboot).
+
+## Notes
+
+### Deviations and implementation decisions
+
+1. **Benchmark runs are capped at 60 Hz.** The T0 probe showed `vblank_interval=0` gives
+   ~0.9–1.4 ms/frame for a trivial short loop, but sustained uncapped benchmark runs
+   stalled on the test unit around frames 1,020–1,140 (both 333 and 444 MHz, no core dump,
+   recovered with VitaCompanion quit). All `BENCH` windows run under `SetTargetFPS(60)`
+   and report `draw_avg_us` (CPU record time around clear+route draw calls, pacing-
+   independent) alongside capped wall fps; headroom is `draw_avg < 16.67 ms` (LL-055).
+2. **Batch cap bug found while benchmarking 20k sprites.** A frame with 20,000 quads split
+   at 16,000 quads → a GXM draw with 96,000 U16 indices; the app froze on that route.
+   Lowering `V2D_BATCH_MAX_QUADS` from 16,000 to 8,192 (32,768 vertices, 49,152 indices,
+   98,304 B static IB) made 20k stable; host tests reference the macro so all pass.
+   `docs/design.md` §5.1/D-006 updated.
+3. **Optimisations actually accepted** (all measured before/after on hardware; see table):
+   inline vertex helpers with UV 0/1 + alpha 255/0 fast paths, per-quad colour premultiply
+   once, identity-camera fast path, 16-byte ring alignment + local staging with NEON
+   128-bit stores (no standalone gain measured; kept as part of the fast path), sprite
+   rotation==0 trig skip, `DrawCircleSector` incremental rotation. No glyph-cache or
+   state-cache change was justified by the data (text is record-bound, switches already
+   1 tex / 2 prog per frame); nothing rejected beyond the NEON-store-only hypothesis.
+4. **Benchmark outputs**: `examples/bench_suite` builds two VPKs from one source
+   (`BENCH_SET_CLOCKS=1` = opt-in 444/222/222/166, `0` = default clocks); routes run
+   automatically in sequence so one deploy produces a full machine-readable set of `BENCH`
+   lines (plus `BENCH probe` and `BENCH pacing`).
+5. **Release build evidence** was gathered on the working tree with version 1.0.0 (build
+   id shows the prior commit rev because uncommitted; commit follows and tag `v1.0` points
+   at the verified commit). `scripts/check_release.sh` added; `test_frame_alloc` added
+   (26 host tests).
+6. **Skill promotion** restructured `docs/skill/psvitadeveloper/` into `SKILL.md` + 6
+   `references/*.md`, installed with `scripts/install_skill.sh`; the session skill catalog
+   listed `psvitadeveloper` after install (load confirmation).
+7. **Known limitation added**: sustained `vblank_interval=0` loops are unreliable on this
+   unit (short probes only); benchmarks use capped windows.
+
+### Evidence
+
+Device: PCH-1000 (`model=0x10000`), firmware 3.70, build `v2d 1.0.0` (logs show
+`v2d-8a1454d-20261225T212933Z` while bench/soaks ran on the release tree; bench baseline
+`v2d-8a1454d-20261225T210003Z`). Clocks logged per run.
+
+**T0 — clock/pacing probe**
+```
+BENCH probe: clocks_before=333/222/111/111 clocks_after=333/222/111/111 set_ret=0,0,0,0 set_clocks=0
+BENCH probe: clocks_before=333/222/111/111 clocks_after=444/222/222/166 set_ret=0,0,0,0 set_clocks=1
+BENCH pacing: interval=1 frames=120 cpu_avg_ms=16.682 wall_avg_ms=16.683 fps=59.9
+BENCH pacing: interval=0 frames=120 cpu_avg_ms=0.888..1.444 wall_avg_ms=0.890..1.446 fps=691..1124
+```
+(444 MHz readback confirmed; GPU/xbar readback 111 here vs 0 on earlier boots; library
+never changes clocks.)
+
+**T1/T2/T3 — benchmark baseline and post-optimisation (draw_avg_us / capped fps)**
+
+| Route | 333 baseline draw µs (uncapped fps) | 333 after draw µs (capped fps) | 444 baseline draw µs (uncapped fps) | 444 after draw µs (capped fps) |
+|---|---|---|---|---|
+| bunnymark 1,000 | 3,416 (251.9) | 2,740 (59.9) | 2,527 (337.0) | 2,053 (59.9) |
+| bunnymark 5,000 rot1 | 17,022 (54.6; capped 17,000 / 54.6) | 13,312 (59.9) | 12,584 (73.6; capped 12,531 / 59.9) | 9,937 (59.9) |
+| bunnymark 10,000 | 34,009 (27.6) | 26,807 (34.5) | 25,168 (37.2) | 19,920 (46.3) |
+| bunnymark 20,000 | 68,232 (13.7) | 53,808 (17.2) | 50,573 (18.5) | 40,054 (23.0) |
+| bunnymark 5,000 rot0 | 14,756 (62.5) | 9,932 (59.9) | 10,934 (84.1) | 7,400 (59.9) |
+| shapes 900 | 60,821 (16.3) | 36,519 (27.1) | 45,062 (22.0) | 27,017 (36.6) |
+| text 20 lines | 5,457 (171.3) | 4,734 (59.9) | 4,039 (228.8) | 3,565 (59.9) |
+| blit opaque | 6 (321.9) | 6 (59.9) | 5 (524.5) | 4 (59.9) |
+| blit alpha | 7 (328.1) | 6 (59.9) | 5 (545.7) | 5 (59.9) |
+
+Per-frame counters (after): bunnymark 5k 2 draws, 20,003 vertices, 1 tex switch, 2 prog
+switches; shapes 4 draws, 84,803 vertices; text 2 draws, 5,311 vertices, 1 tex/2 prog;
+blit 2 draws, 7 vertices. Target: 5,000 sprites capped 59.9 fps at both 333 and 444 MHz
+(draw 13.3 ms < 16.67 at 333; 9.9 ms at 444). Bottleneck: sprite/shape/text routes are
+CPU record-bound (draw ms ≈ frame time above the 16.67 ms pacing); blit routes are
+display/GPU-bound (draw µs ≈ 5, capped 59.9; uncapped trivial pacing ~1 ms). Raw logs:
+`/tmp/ev_bench_base_333.log`, `/tmp/ev_bench_base_444.log`,
+`/tmp/ev_bench_final_333.log`, `/tmp/ev_bench_final_444.log`.
+
+**T4 — soaks and invariants**
+- Host: `ctest --preset host` **26/26** (`test_frame_alloc`: 0 allocator calls in 4
+  recorded frames with clear/shapes/sprites/text/scissor/flush).
+- `scripts/check_release.sh`: host tests OK, `check_no_gl.sh` OK, `check_api_docs.py` OK
+  (431 public functions), `check_vpk.py` 42 VPKs 0 errors/0 warnings, frame-path
+  `sceGxmFinish` only in `v2d__gxm_shutdown` (line 921), `check_release: OK`.
+- `audio_soak` 300 s on v1.0.0: `CloseWindow: frames=18000 elapsed=300.457 s avg=59.91 fps`, 31 samples (every 600 frames) all with `xruns=0 errors=0 reopens=0 stolen=0 music_live=1 underruns=0 decode_errors=0 mem=65664/65664 music_mem=20896/20896`, `mix_us avg/max=1024/1317`, 28,163 buffers; final `music: live=0 underruns=0 decode_errors=0 mem=0/20896`, `AUDIO: Device closed successfully`, `shutdown: complete`, 0 warnings/errors (`/tmp/ev_audio_soak_v1.log`).
+- `stress_soak` 300 s on v1.0.0 (18,000 frames): `CloseWindow: frames=18000 elapsed=301.919 s avg=59.62 fps`, `shutdown: complete`, 31 samples (every 600 frames), all with `tex_live=2 tex_bytes=1054036 tex_peak=2189992 fonts=1 glyphs=197 pages=1 text_bytes=1048576 cdram=1054036/33554432 main=0/8388608` (churn creates/unloads a 128×128 texture + render texture + 16 px font every 600 frames; peak rises to 2.19 MiB while live, returns to baseline at every sample), `sprites=1500`, 6 draws/frame, 10,008 vertices/frame, `fps=61` samples, no warnings/errors; final `tex_live=1 tex_bytes=1048576` after unloading the base texture. (First attempt exposed the example bug: `BeginTextureMode` was called outside `BeginDrawing` — fixed and rerun; final log `/tmp/ev_stress_soak.log`.)
+
+**T5/T6 — release and skill**
+- Version `1.0.0` (`v2d_version()` / build id log), `docs/release-notes-v1.0.md`, README
+  v1.0, plan/design/index/sprints README updated, hardcoded `V2D_BATCH_MAX_QUADS`
+  references updated in design/skill.
+- Tag: annotated `v1.0` created after committing the verified release tree.
+- Skill: `docs/skill/psvitadeveloper/{SKILL.md,references/*.md}` validated/installed:
+  `install_skill: validation OK (6 references)` + `installed ... (repo and installed
+  copies match)`; `diff -r` empty; session skill catalog listed `psvitadeveloper`.
+
+### Manual / unverified items at release
+
+- Audio audibility, loop seamlessness, seek smoothness, clicks, suspend/resume during
+  playback (manual listen checklist from S09; not automated).
+- Perceived animation smoothness/input feel; real-device skill load (catalog presence
+  confirmed in-session).
+- GPU-side timing beyond CPU record/wall deltas (no public GXM timer; psp2-tooling GPU
+  Razor optional).

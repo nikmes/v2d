@@ -468,16 +468,20 @@ void DrawCircleSector(Vector2 center, float radius, float startAngle, float endA
     normalize_ring_angles(&startAngle, &endAngle, NULL);
     segments = circle_segments(radius, startAngle, endAngle, segments);
     float step = (endAngle - startAngle) / (float)segments;
-    float angle = startAngle;
+    float stepRad = step * DEG2RAD;
+    float cs = cosf(stepRad);
+    float sn = sinf(stepRad);
+    float a0 = startAngle * DEG2RAD;
+    float rx = cosf(a0) * radius;
+    float ry = sinf(a0) * radius;
     V2dBatch *b = v2d__draw_batch();
     for (int i = 0; i < segments; i++) {
-        float next = angle + step;
-        Vector2 p1 = { center.x + cosf(angle * DEG2RAD) * radius,
-                       center.y + sinf(angle * DEG2RAD) * radius };
-        Vector2 p2 = { center.x + cosf(next * DEG2RAD) * radius,
-                       center.y + sinf(next * DEG2RAD) * radius };
-        emit_tri(b, center.x, center.y, p1.x, p1.y, p2.x, p2.y, color, color, color);
-        angle = next;
+        float nrx = rx * cs - ry * sn;
+        float nry = ry * cs + rx * sn;
+        emit_tri(b, center.x, center.y, center.x + rx, center.y + ry, center.x + nrx,
+                 center.y + nry, color, color, color);
+        rx = nrx;
+        ry = nry;
     }
 }
 
