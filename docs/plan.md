@@ -99,7 +99,7 @@ open and the reason is written down.
 
 | Sprint | Status |
 |---|---|
-| S00 | Planned |
+| S00 | Ready |
 | S01 | Planned |
 | S02 | Planned |
 | S03 | Planned |

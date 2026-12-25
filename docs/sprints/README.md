@@ -8,7 +8,7 @@ Status values: `planned` · `doing` · `done` · `dropped` · `blocked`.
 
 | Sprint | Title | Depends on | Status |
 |---|---|---|---|
-| [S00](sprint-00-kickoff.md) | Kickoff and hello GXM | — | planned |
+| [S00](sprint-00-kickoff.md) | Kickoff and hello GXM | — | ready |
 | [S01](sprint-01-platform-frame.md) | Platform services and frame loop | S00 | planned |
 | [S02](sprint-02-gxm-pipeline-batcher.md) | GXM pipeline and batcher | S01 | planned |
 | [S03](sprint-03-shapes-camera.md) | Shapes and camera | S02 | planned |
