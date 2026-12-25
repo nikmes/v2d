@@ -49,6 +49,20 @@ static struct {
     MockVP vps[8];
     int vp_count;
     int program_count;
+    int cull_calls;
+    int two_sided_calls;
+    int depth_write_calls;
+    int depth_func_calls;
+    int stencil_ref_calls;
+    unsigned int stencil_ref;
+    int stencil_event_count;
+    struct {
+        SceGxmStencilFunc func;
+        SceGxmStencilOp sfail;
+        SceGxmStencilOp dfail;
+        SceGxmStencilOp dpass;
+        unsigned int ref;
+    } stencil_events[16];
 } m;
 
 static void mock_error(const char *fmt, ...)
@@ -438,6 +452,121 @@ void sceGxmSetViewport(SceGxmContext *context, float xOffset, float xScale, floa
     (void)zScale;
     m.viewport_calls++;
 }
+
+void sceGxmSetCullMode(SceGxmContext *context, SceGxmCullMode mode)
+{
+    (void)context;
+    m.cull_calls++;
+    if (mode != SCE_GXM_CULL_NONE && mode != SCE_GXM_CULL_CW && mode != SCE_GXM_CULL_CCW)
+        mock_error("SetCullMode bad mode");
+}
+
+void sceGxmSetTwoSidedEnable(SceGxmContext *context, SceGxmTwoSidedMode enable)
+{
+    (void)context;
+    m.two_sided_calls++;
+    if (enable != SCE_GXM_TWO_SIDED_DISABLED && enable != SCE_GXM_TWO_SIDED_ENABLED)
+        mock_error("SetTwoSidedEnable bad mode");
+}
+
+void sceGxmSetFrontDepthWriteEnable(SceGxmContext *context, SceGxmDepthWriteMode enable)
+{
+    (void)context;
+    m.depth_write_calls++;
+    if (enable != SCE_GXM_DEPTH_WRITE_DISABLED && enable != SCE_GXM_DEPTH_WRITE_ENABLED)
+        mock_error("SetFrontDepthWriteEnable bad mode");
+}
+
+void sceGxmSetBackDepthWriteEnable(SceGxmContext *context, SceGxmDepthWriteMode enable)
+{
+    (void)context;
+    m.depth_write_calls++;
+    if (enable != SCE_GXM_DEPTH_WRITE_DISABLED && enable != SCE_GXM_DEPTH_WRITE_ENABLED)
+        mock_error("SetBackDepthWriteEnable bad mode");
+}
+
+void sceGxmSetFrontDepthFunc(SceGxmContext *context, SceGxmDepthFunc depthFunc)
+{
+    (void)context;
+    m.depth_func_calls++;
+    if (depthFunc > SCE_GXM_DEPTH_FUNC_ALWAYS) mock_error("SetFrontDepthFunc bad mode");
+}
+
+void sceGxmSetBackDepthFunc(SceGxmContext *context, SceGxmDepthFunc depthFunc)
+{
+    (void)context;
+    m.depth_func_calls++;
+    if (depthFunc > SCE_GXM_DEPTH_FUNC_ALWAYS) mock_error("SetBackDepthFunc bad mode");
+}
+
+void sceGxmSetFrontStencilFunc(SceGxmContext *context, SceGxmStencilFunc func,
+                               SceGxmStencilOp stencilFail, SceGxmStencilOp depthFail,
+                               SceGxmStencilOp depthPass, unsigned char compareMask,
+                               unsigned char writeMask)
+{
+    (void)context;
+    (void)compareMask;
+    (void)writeMask;
+    if (m.stencil_event_count < 16) {
+        int i = m.stencil_event_count++;
+        m.stencil_events[i].func = func;
+        m.stencil_events[i].sfail = stencilFail;
+        m.stencil_events[i].dfail = depthFail;
+        m.stencil_events[i].dpass = depthPass;
+        m.stencil_events[i].ref = m.stencil_ref;
+    } else {
+        m.stencil_event_count++;
+    }
+    if (func > SCE_GXM_STENCIL_FUNC_ALWAYS) mock_error("SetFrontStencilFunc bad func");
+}
+
+void sceGxmSetBackStencilFunc(SceGxmContext *context, SceGxmStencilFunc func,
+                              SceGxmStencilOp stencilFail, SceGxmStencilOp depthFail,
+                              SceGxmStencilOp depthPass, unsigned char compareMask,
+                              unsigned char writeMask)
+{
+    (void)context;
+    (void)compareMask;
+    (void)writeMask;
+    if (func > SCE_GXM_STENCIL_FUNC_ALWAYS) mock_error("SetBackStencilFunc bad func");
+    (void)stencilFail;
+    (void)depthFail;
+    (void)depthPass;
+}
+
+void sceGxmSetFrontStencilRef(SceGxmContext *context, unsigned int sref)
+{
+    (void)context;
+    m.stencil_ref_calls++;
+    m.stencil_ref = sref;
+}
+
+void sceGxmSetBackStencilRef(SceGxmContext *context, unsigned int sref)
+{
+    (void)context;
+    (void)sref;
+}
+
+int gxm_mock_stencil_event_count(void) { return m.stencil_event_count; }
+int gxm_mock_stencil_event(int index, int *func, int *sfail, int *dfail, int *dpass)
+{
+    if (index < 0 || index >= m.stencil_event_count || index >= 16) return 0;
+    if (func) *func = (int)m.stencil_events[index].func;
+    if (sfail) *sfail = (int)m.stencil_events[index].sfail;
+    if (dfail) *dfail = (int)m.stencil_events[index].dfail;
+    if (dpass) *dpass = (int)m.stencil_events[index].dpass;
+    return 1;
+}
+int gxm_mock_stencil_event_ref(int index)
+{
+    if (index < 0 || index >= m.stencil_event_count || index >= 16) return -1;
+    return (int)m.stencil_events[index].ref;
+}
+int gxm_mock_stencil_ref_calls(void) { return m.stencil_ref_calls; }
+int gxm_mock_cull_calls(void) { return m.cull_calls; }
+int gxm_mock_depth_write_calls(void) { return m.depth_write_calls; }
+int gxm_mock_depth_func_calls(void) { return m.depth_func_calls; }
+unsigned int gxm_mock_stencil_ref_value(void) { return m.stencil_ref; }
 
 void v2d__gfx_log(const char *fmt, ...)
 {

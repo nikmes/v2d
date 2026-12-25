@@ -119,6 +119,55 @@ typedef enum SceGxmViewportMode {
     SCE_GXM_VIEWPORT_ENABLED = 0x00000000u
 } SceGxmViewportMode;
 
+typedef enum SceGxmCullMode {
+    SCE_GXM_CULL_NONE = 0x00000000u,
+    SCE_GXM_CULL_CW = 0x00000001u,
+    SCE_GXM_CULL_CCW = 0x00000002u
+} SceGxmCullMode;
+
+typedef enum SceGxmTwoSidedMode {
+    SCE_GXM_TWO_SIDED_DISABLED = 0x00000000u,
+    SCE_GXM_TWO_SIDED_ENABLED = 0x00000800u
+} SceGxmTwoSidedMode;
+
+typedef enum SceGxmDepthWriteMode {
+    SCE_GXM_DEPTH_WRITE_DISABLED = 0x00100000u,
+    SCE_GXM_DEPTH_WRITE_ENABLED = 0x00000000u
+} SceGxmDepthWriteMode;
+
+typedef enum SceGxmDepthFunc {
+    SCE_GXM_DEPTH_FUNC_NEVER = 0x00000000u,
+    SCE_GXM_DEPTH_FUNC_LESS = 0x00400000u,
+    SCE_GXM_DEPTH_FUNC_EQUAL = 0x00800000u,
+    SCE_GXM_DEPTH_FUNC_LESS_EQUAL = 0x00C00000u,
+    SCE_GXM_DEPTH_FUNC_GREATER = 0x01000000u,
+    SCE_GXM_DEPTH_FUNC_NOT_EQUAL = 0x01400000u,
+    SCE_GXM_DEPTH_FUNC_GREATER_EQUAL = 0x01800000u,
+    SCE_GXM_DEPTH_FUNC_ALWAYS = 0x01C00000u
+} SceGxmDepthFunc;
+
+typedef enum SceGxmStencilFunc {
+    SCE_GXM_STENCIL_FUNC_NEVER = 0x00000000u,
+    SCE_GXM_STENCIL_FUNC_LESS = 0x02000000u,
+    SCE_GXM_STENCIL_FUNC_EQUAL = 0x04000000u,
+    SCE_GXM_STENCIL_FUNC_LESS_EQUAL = 0x06000000u,
+    SCE_GXM_STENCIL_FUNC_GREATER = 0x08000000u,
+    SCE_GXM_STENCIL_FUNC_NOT_EQUAL = 0x0A000000u,
+    SCE_GXM_STENCIL_FUNC_GREATER_EQUAL = 0x0C000000u,
+    SCE_GXM_STENCIL_FUNC_ALWAYS = 0x0E000000u
+} SceGxmStencilFunc;
+
+typedef enum SceGxmStencilOp {
+    SCE_GXM_STENCIL_OP_KEEP = 0x00000000u,
+    SCE_GXM_STENCIL_OP_ZERO = 0x00000001u,
+    SCE_GXM_STENCIL_OP_REPLACE = 0x00000002u,
+    SCE_GXM_STENCIL_OP_INCR = 0x00000003u,
+    SCE_GXM_STENCIL_OP_DECR = 0x00000004u,
+    SCE_GXM_STENCIL_OP_INVERT = 0x00000005u,
+    SCE_GXM_STENCIL_OP_INCR_WRAP = 0x00000006u,
+    SCE_GXM_STENCIL_OP_DECR_WRAP = 0x00000007u
+} SceGxmStencilOp;
+
 typedef struct SceGxmVertexAttribute {
     uint16_t streamIndex;
     uint16_t offset;
@@ -183,6 +232,22 @@ int sceGxmDraw(SceGxmContext *context, SceGxmPrimitiveType primType, SceGxmIndex
 void sceGxmSetViewportEnable(SceGxmContext *context, SceGxmViewportMode enable);
 void sceGxmSetViewport(SceGxmContext *context, float xOffset, float xScale, float yOffset,
                        float yScale, float zOffset, float zScale);
+void sceGxmSetCullMode(SceGxmContext *context, SceGxmCullMode mode);
+void sceGxmSetTwoSidedEnable(SceGxmContext *context, SceGxmTwoSidedMode enable);
+void sceGxmSetFrontDepthWriteEnable(SceGxmContext *context, SceGxmDepthWriteMode enable);
+void sceGxmSetBackDepthWriteEnable(SceGxmContext *context, SceGxmDepthWriteMode enable);
+void sceGxmSetFrontDepthFunc(SceGxmContext *context, SceGxmDepthFunc depthFunc);
+void sceGxmSetBackDepthFunc(SceGxmContext *context, SceGxmDepthFunc depthFunc);
+void sceGxmSetFrontStencilFunc(SceGxmContext *context, SceGxmStencilFunc func,
+                               SceGxmStencilOp stencilFail, SceGxmStencilOp depthFail,
+                               SceGxmStencilOp depthPass, unsigned char compareMask,
+                               unsigned char writeMask);
+void sceGxmSetBackStencilFunc(SceGxmContext *context, SceGxmStencilFunc func,
+                              SceGxmStencilOp stencilFail, SceGxmStencilOp depthFail,
+                              SceGxmStencilOp depthPass, unsigned char compareMask,
+                              unsigned char writeMask);
+void sceGxmSetFrontStencilRef(SceGxmContext *context, unsigned int sref);
+void sceGxmSetBackStencilRef(SceGxmContext *context, unsigned int sref);
 
 #ifdef __cplusplus
 }

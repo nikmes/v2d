@@ -13,6 +13,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-tracelog-and-file-io.md](vita-tracelog-and-file-io.md) | TraceLog, file helpers, path policy, weak heap defaults and clean exit |
 | [gxm-2d-quad-pipeline.md](gxm-2d-quad-pipeline.md) | Packed 12-byte vertices, static quad IB, command/vertex rings and submit order |
 | [gxm-host-mock-test.md](gxm-host-mock-test.md) | Compile the real GXM-only gfx files on the host against a shadow `psp2/gxm.h` |
+| [gxm-stencil-scissor.md](gxm-stencil-scissor.md) | Pixel-exact scissor clipping via the stencil buffer |
+| [gxm-shapes-and-camera.md](gxm-shapes-and-camera.md) | Raylib-style 2D shapes and Camera2D on the batcher |
 
 ## Recipe format
 

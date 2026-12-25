@@ -19,8 +19,19 @@ static uint8_t s_big_cmem[4096];
         }                                                                    \
     } while (0)
 
+static void test_quad_ib(void)
+{
+    uint16_t ib[12];
+    v2d_batch_build_quad_ib(ib, 2u);
+    CHECK(ib[0] == 0 && ib[1] == 1 && ib[2] == 2);
+    CHECK(ib[3] == 1 && ib[4] == 3 && ib[5] == 2);
+    CHECK(ib[6] == 4 && ib[7] == 5 && ib[8] == 6);
+    CHECK(ib[9] == 5 && ib[10] == 7 && ib[11] == 6);
+}
+
 int main(void)
 {
+    test_quad_ib();
     V2dBatch b;
     v2d_batch_init(&b, s_vmem, sizeof(s_vmem), s_cmem, sizeof(s_cmem), 960, 544);
     CHECK(v2d_batch_command_count(&b) == 0u);
@@ -82,10 +93,10 @@ int main(void)
     CHECK(cmd[1].kind == V2D_CMD_CLEAR);
     CHECK(cmd[1].program == V2D_PROG_CLEAR);
     CHECK(cmd[1].blend == V2D_BLEND_NONE);
-    CHECK(cmd[1].clear_color[0] == 0.25f);
-    CHECK(cmd[1].clear_color[1] == 0.5f);
-    CHECK(cmd[1].clear_color[2] == 0.75f);
-    CHECK(cmd[1].clear_color[3] == 1.0f);
+    CHECK(cmd[1].u.clear_color[0] == 0.25f);
+    CHECK(cmd[1].u.clear_color[1] == 0.5f);
+    CHECK(cmd[1].u.clear_color[2] == 0.75f);
+    CHECK(cmd[1].u.clear_color[3] == 1.0f);
     CHECK(cmd[2].kind == V2D_CMD_RUN);
 
     /* Empty batch produces no commands. */

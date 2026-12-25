@@ -5,10 +5,11 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** Sprints 00–02 complete — native SceGxm bring-up, runtime shader compilation
-with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, and the recorded
-2D pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
-quad submit verified on hardware). The design and sprint plans are in
+**Status:** Sprints 00–03 complete — native SceGxm bring-up, runtime shader compilation
+with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
+pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
+quad submit), and the raylib 2D shapes, Camera2D, math/colour helpers and pixel-exact
+stencil scissor verified on hardware. The design and sprint plans are in
 [`docs/`](docs/index.md).
 
 ## Documentation
@@ -38,6 +39,13 @@ Examples:
 - `build/vita/examples/hello_pipeline/v2d_pipeline.vpk` — clear + solid red quad through
   the batcher; framebuffer check shows `pixel0=0xFFA06020`, `center=0xFF0000FF`, and
   `stats: draws=1200 vertices=4200 commands=1200 frames=600`.
+- `build/vita/examples/hello_scissor/v2d_scissor.vpk` — red screen with a blue
+  `BeginScissorMode(200,100,300,200)` region; probes `pixel0=0xFF0000FF`,
+  `probe_100_100=0xFF0000FF`, `center=0xFFFF0000`, `probe_700_400=0xFF0000FF`.
+- `build/vita/examples/shapes_basic_shapes/v2d_shapes.vpk` — circle/ellipse/rect/
+  triangle/poly/line/gradient demo (`center` probe and 60 fps).
+- `build/vita/examples/shapes_camera_2d/v2d_camera.vpk` — Camera2D grid + rotating,
+  zooming red quad (`center=0xFF0000FF`).
 
 Both use title id `VITD00001` (installing one replaces the other) and write
 `ux0:data/VITD00001/log.txt` (GXM init, shader compile/cache, frame timing, framebuffer

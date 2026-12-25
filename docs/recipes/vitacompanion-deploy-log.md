@@ -44,3 +44,11 @@ matches the console network (`VITA_IFACE`, default `wlo1`).
 ## Code
 
 `scripts/deploy.sh`, `src/platform/vita/v2d_vita_log.c`.
+
+## Diagnosing pixel failures
+
+When a hardware probe disagrees with the expectation, add a temporary coarse dump of
+the front display buffer (e.g. rows every 60 px, or a column every 20 px, reading
+`U32` words as `A8B8G8R8`) after `sceGxmFinish` + `sceKernelSyncVMDomain`, deploy once,
+then remove the dump. This shows the actual shape/boundary (e.g. an uncovered wedge from
+a bad quad index pattern) instead of guessing from four fixed probes (LL-021).

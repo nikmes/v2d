@@ -103,7 +103,7 @@ int main(void)
     CHECK(v2d_batch_command_count(&batch) == 2u);
 
     v2d__gfx_state_reset(&st);
-    v2d__gfx_state_set_viewport(&st, ctx, 960, 544);
+    v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
     V2dGfxStats stats;
     memset(&stats, 0, sizeof(stats));
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&batch),
@@ -157,6 +157,62 @@ int main(void)
     CHECK(gxm_mock_vp_set_calls() == vp0 + 1);
     CHECK(gxm_mock_fp_set_calls() == fp0 + 1);
     CHECK(gxm_mock_draw_count() == draws0 + 2);
+
+    /* Scissor command sequence through submit: two helper draws + stencil state. */
+    gxm_mock_reset();
+    gxm_mock_register_buffer(g_vmem, sizeof(g_vmem));
+    gxm_mock_register_buffer(g_ib, sizeof(g_ib));
+    gxm_mock_register_buffer(g_clear_geom, sizeof(g_clear_geom));
+
+    V2dBatch sbatch;
+    v2d_batch_init(&sbatch, g_vmem, sizeof(g_vmem), g_cmem, sizeof(g_cmem), 960, 544);
+    CHECK(v2d_batch_add_quad(&sbatch, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_set_scissor(&sbatch, 200, 100, 300, 200);
+    CHECK(v2d_batch_add_quad(&sbatch, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_clear_scissor(&sbatch);
+    CHECK(v2d_batch_add_quad(&sbatch, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_flush(&sbatch);
+    CHECK(v2d_batch_command_count(&sbatch) == 5u);
+    const V2dDrawCmd *scmds = v2d_batch_commands(&sbatch);
+    CHECK(scmds[0].kind == V2D_CMD_RUN);
+    CHECK(scmds[1].kind == V2D_CMD_SCISSOR_SET);
+    CHECK(scmds[1].u.scissor[0] == 200 && scmds[1].u.scissor[1] == 100);
+    CHECK(scmds[1].u.scissor[2] == 300 && scmds[1].u.scissor[3] == 200);
+    CHECK(scmds[1].first_vertex == 4u && scmds[1].vertex_count == 8u);
+    CHECK(scmds[2].kind == V2D_CMD_RUN);
+    CHECK(scmds[3].kind == V2D_CMD_SCISSOR_OFF);
+    CHECK(scmds[4].kind == V2D_CMD_RUN);
+
+    v2d__gfx_state_reset(&st);
+    v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+    V2dGfxStats sstats;
+    memset(&sstats, 0, sizeof(sstats));
+    v2d__gfx_submit(ctx, &st, g_vmem, scmds, 5, g_ib, g_clear_geom, g_clear_geom + 64,
+                    960, 544, &sstats);
+    CHECK(gxm_mock_error_count() == 0);
+    CHECK(sstats.commands == 5u);
+    CHECK(sstats.draw_calls == 5u);
+    CHECK(sstats.vertices == 20u);
+    CHECK(gxm_mock_draw_count() == 5);
+    CHECK(gxm_mock_stencil_event_count() == 4);
+    int efunc = 0, esf = 0, edf = 0, edp = 0;
+    CHECK(gxm_mock_stencil_event(0, &efunc, &esf, &edf, &edp));
+    CHECK(efunc == SCE_GXM_STENCIL_FUNC_ALWAYS && esf == SCE_GXM_STENCIL_OP_KEEP);
+    CHECK(gxm_mock_stencil_event_ref(0) == 0);
+    CHECK(gxm_mock_stencil_event(1, &efunc, &esf, &edf, &edp));
+    CHECK(efunc == SCE_GXM_STENCIL_FUNC_ALWAYS && edp == SCE_GXM_STENCIL_OP_REPLACE);
+    CHECK(gxm_mock_stencil_event_ref(1) == 0);
+    CHECK(gxm_mock_stencil_event(2, &efunc, &esf, &edf, &edp));
+    CHECK(efunc == SCE_GXM_STENCIL_FUNC_EQUAL && esf == SCE_GXM_STENCIL_OP_KEEP);
+    CHECK(gxm_mock_stencil_event_ref(2) == 1);
+    CHECK(gxm_mock_stencil_event(3, &efunc, &esf, &edf, &edp));
+    CHECK(efunc == SCE_GXM_STENCIL_FUNC_ALWAYS && esf == SCE_GXM_STENCIL_OP_KEEP);
+    CHECK(gxm_mock_stencil_event_ref(3) == 1);
+    CHECK(gxm_mock_stencil_ref_calls() == 2);
+    CHECK(gxm_mock_stencil_ref_value() == 1u);
+    CHECK(gxm_mock_cull_calls() == 1);
+    CHECK(gxm_mock_depth_write_calls() == 2);
+    CHECK(gxm_mock_depth_func_calls() == 2);
 
     v2d__gfx_programs_shutdown(patcher);
     CHECK(gxm_mock_error_count() == 0);

@@ -5,7 +5,7 @@ description: >-
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
   sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprints 00–02) — grows with the v2d project.
+  Draft (Sprints 00–03) — grows with the v2d project.
 ---
 
 # PS Vita developer (native SceGxm)
@@ -82,9 +82,12 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 ## Recording, batching and 2D pipeline
 
 - Fixed 12-byte vertex: S16×2 position (1/16 px, unnormalised), F16×2 uv, U8N×4
-  premultiplied colour; stride 12; quad index pattern `(4i,4i+1,4i+2, 4i+2,4i+3,4i)`.
-  GXM's 16-bit index source is capped at 64,000 vertices → **16,000 quads per run**
-  (max index 63,999); the static IB is 192,000 B.
+  premultiplied colour; stride 12; quad order TL,TR,BL,BR and index pattern
+  `(4i,4i+1,4i+2, 4i+1,4i+3,4i+2)` (shared TR–BL diagonal). `[measured: Vita 0x10000 fw
+  3.70, 2026-12-25]` `(4i,4i+1,4i+2, 4i+2,4i+3,4i)` is a bowtie that leaves the
+  right-middle wedge of every quad uncovered — four fixed probes happened to hit covered
+  pixels and hid it. GXM's 16-bit index source is capped at 64,000 vertices → **16,000
+  quads per run** (max index 63,999); the static IB is 192,000 B.
 - Per-frame rings in uncached MAIN: 3 segments × (1 MiB vertex + 64 KiB command), segment
   `(frame-1) % 3`; a full run is 16,000 × 48 B = 768,000 B.
 - Record during the frame (`v2d_draw_quad`, clear), submit once in `EndDrawing` before
@@ -96,6 +99,28 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 - `[measured: Vita 0x10000 fw 3.70, 2026-12-25]` the layout, `uScreen`, quad/solid
   programs and submit order draw correctly (red 200×150 quad at screen centre; 60 fps;
   2 draws / 7 vertices / 2 commands per frame).
+- **Scene state for 2D:** set explicitly at scene start (never rely on GXM defaults):
+  viewport enabled, cull NONE, `TWO_SIDED_ENABLED`, front **and** back depth write off,
+  depth func ALWAYS, front and back stencil `ALWAYS/KEEP` (compare 0xFF, write 0xFF),
+  stencil ref 0. Every later depth/stencil change updates both faces identically. A
+  depth/stencil surface (S8D24 tiled) must be bound to `sceGxmBeginScene`.
+- **Pixel-exact scissor without a scissor rect** (`[measured: Vita fw 3.70]`,
+  `sceGxmSetRegionClip` only clips 32×32 tiles): use the stencil buffer. Record two
+  helper quads (full screen + clipped rect) as transparent `(0,0,0,0)` vertices on the
+  normal premultiplied solid program: ref 0 + `ALWAYS,KEEP,KEEP,REPLACE` draw full
+  screen; ref 1 + same draw the rect; then `EQUAL,KEEP,KEEP,KEEP` compare 0xFF write
+  0x00 for scissored draws; restore `ALWAYS,KEEP,KEEP,KEEP` when off. Do **not** use a
+  `colorMask = NONE` fragment variant for helpers: it painted opaque black on hardware.
+  Helper quads belong in the same per-frame vertex ring as other geometry.
+- **2D shapes/camera:** shapes rasterize to quads/triangles on the batcher (a triangle is
+  a 4-vertex quad with vertex 3 duplicated; the second triangle is degenerate). Camera2D
+  transforms vertices on the CPU at record time:
+  `screen = offset + rotate((world - target) * zoom, rotation)` (degrees, zoom≤0→1);
+  inverse for `GetScreenToWorld2D`. All shapes with the same state merge into one run
+  (a full shapes demo: 839 vertices/frame, 60 fps; camera demo: 327 vertices/frame).
+- **Debugging pixels:** four fixed probes can miss a wedge/shape bug; when a pixel
+  expectation fails, dump a coarse row/column of the front buffer after
+  `sceGxmFinish` + `sceKernelSyncVMDomain` (A8B8G8R8 words) before changing code.
 
 ## Testing the GXM layer on the host
 
@@ -145,6 +170,11 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 - Vertex index limit: 16-bit indices must be < 64,000 → 16,000 quads per run, not 16,383.
 - Shutdown must poll frame fences, drain deferred frees after `sceGxmFinish`, and log the
   stats line; verify it in the log, not just in unit tests.
+- Quad IB: wrong diagonal = bowtie with a missing wedge; fixed probes may not catch it.
+- `SceGxmBlendInfo.colorMask = NONE` did not prevent colour writes on hardware; use
+  transparent premultiplied vertices for stencil/helper quads instead.
+- Always set front and back depth/stencil state (two-sided enabled) so winding cannot
+  select an unset back-face state.
 
 ## Where the full material lives during v2d development
 

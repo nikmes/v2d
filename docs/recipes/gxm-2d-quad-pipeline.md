@@ -9,9 +9,10 @@
    and clamps); uv is IEEE f16 (`v2d_f16_from_float`); colour is straight RGBA converted
    to premultiplied (`(c*a+127)/255`). `v2d_vertex_set` packs one vertex.
 2. **Static quad index buffer:** `V2D_BATCH_MAX_QUADS = 16000` (max index 63,999 < GXM's
-   64,000 16-bit limit), pattern `(4i, 4i+1, 4i+2, 4i+2, 4i+3, 4i)`, 192,000 B allocated
-   once in uncached MAIN. Every run reuses the same IB from index 0 because the vertex
-   stream pointer is advanced to the run's first vertex.
+   64,000 16-bit limit), vertices TL,TR,BL,BR and triangles `(4i, 4i+1, 4i+2)` +
+   `(4i+1, 4i+3, 4i+2)` sharing the TR–BL diagonal, 192,000 B allocated once in uncached
+   MAIN, built by `v2d_batch_build_quad_ib`. Every run reuses the same IB from index 0
+   because the vertex stream pointer is advanced to the run's first vertex.
 3. **Per-frame rings:** one uncached-MAIN block with 3 segments × (1 MiB vertex + 64 KiB
    command); segment `(frame-1) % 3` matches the `begin_frame` wait on frame `f-3`. Reset
    the segment arena at `BeginDrawing` after the wait.
@@ -49,6 +50,11 @@
 - `ClearBackground` is a recorded command; it clears in sequence, so a clear after draws
   erases them (matches immediate semantics).
 - Keep `src/gfx/vita/*` free of Vita-only headers so the mock test can compile the real code.
+- Never use `(0,1,2, 2,3,0)` for TL,TR,BL,BR quads: the triangles use different diagonals
+  (bowtie) and leave the right-middle wedge uncovered (LL-018). `test_batch` asserts the
+  pattern.
+- Fixed 4-point framebuffer probes can miss a wedge; dump a row/column when a pixel
+  expectation disagrees (LL-021).
 
 ## Code
 

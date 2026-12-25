@@ -15,6 +15,8 @@ v2d_add_test(test_log test_log.c)
 v2d_add_test(test_vertex test_vertex.c)
 v2d_add_test(test_ring test_ring.c)
 v2d_add_test(test_batch test_batch.c)
+v2d_add_test(test_math_color test_math_color.c)
+v2d_add_test(test_shapes test_shapes.c)
 
 add_executable(test_gxm_mock
     test_gxm_mock.c

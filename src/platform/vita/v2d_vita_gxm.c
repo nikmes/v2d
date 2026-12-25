@@ -5,6 +5,7 @@
 #include "v2d_vita_internal.h"
 #include "v2d_batch.h"
 #include "v2d_defer.h"
+#include "v2d_draw.h"
 #include "v2d_frame_sync.h"
 #include "v2d_gfx.h"
 
@@ -299,18 +300,7 @@ int v2d__gxm_init(void)
     g.quad_ib = v2d__gpu_alloc("v2d_quad_ib", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
                                V2D_QUAD_IB_BYTES, &g.quad_ib_uid, 1);
     if (!g.quad_ib) goto fail;
-    {
-        uint16_t *idx = (uint16_t *)g.quad_ib;
-        for (uint32_t i = 0; i < V2D_BATCH_MAX_QUADS; i++) {
-            uint16_t base = (uint16_t)(i * 4u);
-            idx[i * 6u + 0u] = base;
-            idx[i * 6u + 1u] = (uint16_t)(base + 1u);
-            idx[i * 6u + 2u] = (uint16_t)(base + 2u);
-            idx[i * 6u + 3u] = (uint16_t)(base + 2u);
-            idx[i * 6u + 4u] = (uint16_t)(base + 3u);
-            idx[i * 6u + 5u] = base;
-        }
-    }
+    v2d_batch_build_quad_ib((uint16_t *)g.quad_ib, V2D_BATCH_MAX_QUADS);
 
     g.frame_rings = v2d__gpu_alloc("v2d_frame_rings", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
                                    V2D_RING_SEG_BYTES * V2D_FRAMES_IN_FLIGHT, &g.frame_rings_uid, 1);
@@ -464,14 +454,6 @@ int v2d__gxm_record_clear(float red, float green, float blue, float alpha)
     return v2d_batch_error(&g.batch) ? -1 : 0;
 }
 
-int v2d__gxm_record_quad(float x, float y, float w, float h, uint32_t rgba)
-{
-    if (!g.initialized || !g.in_scene) return -1;
-    v2d_batch_set_state(&g.batch, V2D_PROG_SOLID, V2D_BLEND_NORMAL);
-    if (v2d_batch_add_quad(&g.batch, x, y, w, h, rgba) < 0) return -1;
-    return 0;
-}
-
 void v2d__gxm_flush(void)
 {
     if (g.initialized && g.in_scene) v2d_batch_flush(&g.batch);
@@ -535,9 +517,10 @@ int v2d__gxm_begin(void)
                    seg_base + V2D_RING_VERTEX_BYTES, V2D_RING_CMD_BYTES,
                    V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
     g.batch_error_logged = 0;
+    v2d__draw_set_batch(&g.batch);
 
     v2d__gfx_state_reset(&g.gfx_state);
-    v2d__gfx_state_set_viewport(&g.gfx_state, g.context, V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
+    v2d__gfx_state_apply_scene(&g.gfx_state, g.context, V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
     return 0;
 }
 
@@ -559,6 +542,7 @@ int v2d__gxm_end(void)
                         g.clear_geom, (unsigned char *)g.clear_geom + 64,
                         V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT, &g.gfx_stats);
     }
+    v2d__draw_set_batch(NULL);
 
     SceGxmNotification note;
     note.address = g.notify ? &g.notify[v2d_frame_sync_slot(frame)] : NULL;
@@ -590,6 +574,7 @@ int v2d__gxm_end(void)
 
 void v2d__gxm_shutdown(void)
 {
+    v2d__draw_set_batch(NULL);
     if (g.in_scene && g.context) {
         sceGxmEndScene(g.context, NULL, NULL);
         g.in_scene = 0;
@@ -605,9 +590,11 @@ void v2d__gxm_shutdown(void)
             V2dDisplayBuffer *b = &g.display[g.front];
             int se = sceKernelSyncVMDomain(b->uid, b->data, (SceSize)b->size);
             unsigned int *px = (unsigned int *)b->data;
+            unsigned int *p100 = px + (100u * V2D_SCREEN_STRIDE + 100u);
             unsigned int *pc = px + (272u * V2D_SCREEN_STRIDE + 480u);
-            v2d__log("framebuffer check: front=%d sync=0x%08X pixel0=0x%08X center=0x%08X",
-                     g.front, (unsigned int)se, px[0], *pc);
+            unsigned int *p700 = px + (400u * V2D_SCREEN_STRIDE + 700u);
+            v2d__log("framebuffer check: front=%d sync=0x%08X pixel0=0x%08X probe_100_100=0x%08X center=0x%08X probe_700_400=0x%08X",
+                     g.front, (unsigned int)se, px[0], *p100, *pc, *p700);
         }
         v2d_frame_sync_poll(&g.frame_sync);
         uint32_t pending = v2d_defer_pending(&g.defer);

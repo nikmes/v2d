@@ -181,3 +181,81 @@ S01's platform integration did not actually call `v2d_frame_sync_poll` /
 `shutdown: complete`.
 **Action:** `v2d__gxm_shutdown` in `v2d_vita_gxm.c`; future sprints that add deferred
 frees must re-check this path.
+
+## Sprint 03 — Shapes, camera and scissor (2026-12-25)
+
+### LL-018 — Quad triangulation must share one diagonal; `(0,1,2, 2,3,0)` is a bowtie
+
+With quad vertices TL,TR,BL,BR, indices `(0,1,2)` and `(2,3,0)` use different diagonals
+(TR–BL and TL–BR), so the two triangles overlap on the left and leave the right-middle
+wedge of every quad uncovered. The correct pattern is `(0,1,2)` and `(1,3,2)` (shared
+TR–BL diagonal). The S02 static IB had the bowtie; the four fixed probes (`pixel0`,
+`100,100`, `center`, `700,400`) all happened to lie in the covered area of a 960×544
+quad, so the bug went unnoticed until S03's scissor and band tests.
+**Evidence:** hardware row dump at `y=150`/`y=250` showed blue only from x=240..420 for a
+(200,100,300,200) mask (bowtie edge at x=425); after fixing the pattern, `hello_scissor`
+probes became `pixel0=0xFF0000FF probe_100_100=0xFF0000FF center=0xFFFF0000
+probe_700_400=0xFF0000FF`; `test_batch` now asserts the IB pattern via
+`v2d_batch_build_quad_ib`.
+**Action:** `src/core/v2d_batch.c`, `src/platform/vita/v2d_vita_gxm.c`, `tests/test_batch.c`;
+recipes `gxm-2d-quad-pipeline.md`, `gxm-stencil-scissor.md`.
+
+### LL-019 — Pixel-exact scissor on GXM: stencil `ALWAYS`/`REPLACE` with ref toggle, transparent helper quads
+
+GXM has no pixel-rect scissor (`sceGxmSetRegionClip` is 32×32 tiles). The working
+sequence over an S8D24 tiled depth/stencil surface: stencil ref 0 + front/back
+`ALWAYS,KEEP,KEEP,REPLACE` (compare 0xFF, write 0xFF) draw a full-screen helper quad;
+ref 1 + same state draw the scissor-rect helper quad; then `EQUAL,KEEP,KEEP,KEEP`
+(compare 0xFF, write 0x00) while the scissor is active; `SCISSOR_OFF` restores
+`ALWAYS,KEEP,KEEP,KEEP`. Helper quads are the normal premultiplied solid program with
+vertex colour `(0,0,0,0)` — blending `(ONE, ONE_MINUS_SRC_ALPHA)` leaves colour
+untouched while depth/stencil still update.
+**Evidence:** `hello_scissor` hardware probes above; stats increase by 2 draws / 8
+vertices per scissor set (`draws=3000 vertices=11400 commands=3000 frames=600`).
+A fragment-program variant with `SceGxmBlendInfo.colorMask = SCE_GXM_COLOR_MASK_NONE`
+was tried for helper draws and painted opaque black in the covered region on hardware
+(`0xFF000000`); it was removed. `NEVER` + stencil-fail ops was not relied on.
+**Action:** `src/gfx/vita/v2d_gfx_submit.c`, `src/gfx/vita/v2d_gfx_state.c`,
+`src/core/v2d_batch.c` (helper vertices appended to the per-frame vertex ring);
+recipe `recipes/gxm-stencil-scissor.md`.
+
+### LL-020 — Set both front and back depth/stencil state at `BeginDrawing`
+
+S02 relied on GXM defaults. S03 explicitly sets at scene start: viewport, cull NONE,
+two-sided ENABLED, front+back depth write DISABLED, front+back depth func ALWAYS,
+front+back stencil `ALWAYS/KEEP` compare 0xFF write 0xFF, front+back stencil ref 0.
+Every subsequent stencil change (`set_stencil`, `set_stencil_ref`) updates both faces
+identically through the state cache, so quad winding never selects an unset back state
+(this matches vitaGL, which enables two-sided globally, and OpenSK-Vita, which sets both
+front/back stencil state for its stencil passes). The cache stores func/ops/masks and
+ref separately.
+**Evidence:** host `test_gxm_mock` asserts the call order (`ALWAYS/KEEP` ref 0 →
+`ALWAYS/REPLACE` ref 0 → ref 1 → `EQUAL/KEEP` ref 1 → `ALWAYS/KEEP` ref 1) and
+front+back depth write/func counts (2 each); hardware examples run with no errors.
+**Action:** `src/gfx/vita/v2d_gfx_state.c`, `tests/gxm_mock/`, `tests/test_gxm_mock.c`.
+
+### LL-021 — Fixed probes can hide rasterisation bugs; dump a row/column when pixels disagree
+
+Four fixed shutdown probes only sample four points; a full-screen quad rendered as a
+bowtie still passed every pre-existing probe. When a pixel expectation fails, log a
+coarse row/column (e.g. every 40–60 px) from the same front buffer before changing the
+renderer; it immediately shows the shape/boundary of the problem.
+**Evidence:** the `fb row y=150` dump exposed the exact uncovered wedge (blue stopped at
+x≈425 instead of 500); the fix was a one-line index-pattern correction.
+**Action:** keep the 4-probe line for regressions; use temporary row/column dumps (not
+committed) for diagnosis; recipe `vitacompanion-deploy-log.md` updated.
+
+### LL-022 — Shapes and Camera2D: CPU transform at record time, triangle = degenerate quad
+
+All S03 shapes (`src/core/v2d_shapes.c`) rasterise to quads/triangles on the existing
+batcher; a triangle appends 4 vertices with the 4th duplicating the 3rd (the static IB's
+second triangle is degenerate). Camera2D transforms vertices on the CPU at record time
+(`offset + rotate((world-target)*zoom, rotation)`, zoom≤0→1); `GetScreenToWorld2D` is
+the exact inverse. Host tests (`test_shapes`, `test_math_color`) cover counts, bounds,
+gradients, tessellation and camera transforms.
+**Evidence:** `shapes_camera_2d` hardware `center=0xFF0000FF` with 60.02 fps, 327
+vertices/frame batched into one run (`draws=1200 vertices=196200 commands=1200`);
+`shapes_basic_shapes` 60.09 fps, 839 vertices/frame (`draws=1200 vertices=503400
+commands=1200`), clean shutdown.
+**Action:** `src/core/v2d_shapes.c`, `v2d_camera.c`, `v2d_math.c`, `v2d_color.c`,
+`v2d_draw.c`; recipe `recipes/gxm-shapes-and-camera.md`.

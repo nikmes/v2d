@@ -52,7 +52,6 @@ const unsigned char *v2d__shader_blob(const char *name, unsigned int *size);
 
 /* Recorded frame drawing (v2d_vita_gxm.c) */
 int v2d__gxm_record_clear(float red, float green, float blue, float alpha);
-int v2d__gxm_record_quad(float x, float y, float w, float h, uint32_t rgba);
 void v2d__gxm_flush(void);
 
 #endif /* V2D_VITA_INTERNAL_H */

@@ -26,6 +26,20 @@ void v2d_batch_reset(V2dBatch *b)
     b->run_first_vertex = 0;
     b->run_quads = 0;
     b->error = 0;
+    memset(&b->camera, 0, sizeof(b->camera));
+    b->scissor_active = 0;
+    b->scissor_x = b->scissor_y = b->scissor_w = b->scissor_h = 0;
+}
+
+static V2dDrawCmd *batch_append_cmd(V2dBatch *b)
+{
+    V2dDrawCmd *cmd = (V2dDrawCmd *)v2d_ring_alloc(&b->cmd_ring, sizeof(V2dDrawCmd), 4);
+    if (!cmd) {
+        b->error = 1;
+        return NULL;
+    }
+    memset(cmd, 0, sizeof(*cmd));
+    return cmd;
 }
 
 static void batch_close_run(V2dBatch *b)
@@ -36,14 +50,12 @@ static void batch_close_run(V2dBatch *b)
         return;
     }
 
-    V2dDrawCmd *cmd = (V2dDrawCmd *)v2d_ring_alloc(&b->cmd_ring, sizeof(V2dDrawCmd), 4);
+    V2dDrawCmd *cmd = batch_append_cmd(b);
     if (!cmd) {
-        b->error = 1;
         b->run_open = 0;
         b->run_quads = 0;
         return;
     }
-    memset(cmd, 0, sizeof(*cmd));
     cmd->kind = V2D_CMD_RUN;
     cmd->program = b->program;
     cmd->blend = b->blend;
@@ -71,30 +83,30 @@ void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
     b->blend = blend;
 }
 
-int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba)
+int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4])
 {
-    if (b->error) return -1;
+    if (!b || !v || b->error) return -1;
     if (b->run_open && b->run_quads >= V2D_BATCH_MAX_QUADS) {
         batch_close_run(b);
         if (b->error) return -1;
     }
 
     uint32_t first_vertex = v2d_ring_used(&b->vertex_ring) / V2D_VERTEX_STRIDE;
-    V2dVertex *v = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 4);
-    if (!v) {
+    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 4);
+    if (!out) {
         b->error = 1;
         return -1;
     }
 
-    uint8_t r = (uint8_t)((rgba >> 24) & 0xFFu);
-    uint8_t g = (uint8_t)((rgba >> 16) & 0xFFu);
-    uint8_t bl = (uint8_t)((rgba >> 8) & 0xFFu);
-    uint8_t a = (uint8_t)(rgba & 0xFFu);
-
-    v2d_vertex_set(&v[0], x, y, 0.0f, 0.0f, r, g, bl, a);
-    v2d_vertex_set(&v[1], x + w, y, 1.0f, 0.0f, r, g, bl, a);
-    v2d_vertex_set(&v[2], x, y + h, 0.0f, 1.0f, r, g, bl, a);
-    v2d_vertex_set(&v[3], x + w, y + h, 1.0f, 1.0f, r, g, bl, a);
+    for (unsigned int i = 0; i < 4u; i++) {
+        float sx, sy;
+        v2d_camera_transform(&b->camera, v[i].x, v[i].y, &sx, &sy);
+        uint8_t r = (uint8_t)((v[i].rgba >> 24) & 0xFFu);
+        uint8_t g = (uint8_t)((v[i].rgba >> 16) & 0xFFu);
+        uint8_t bl = (uint8_t)((v[i].rgba >> 8) & 0xFFu);
+        uint8_t a = (uint8_t)(v[i].rgba & 0xFFu);
+        v2d_vertex_set(&out[i], sx, sy, v[i].u, v[i].v, r, g, bl, a);
+    }
 
     if (!b->run_open) {
         b->run_open = 1;
@@ -105,25 +117,128 @@ int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t
     return 0;
 }
 
+int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3])
+{
+    if (!v) return -1;
+    V2dBatchVert quad[4] = { v[0], v[1], v[2], v[2] };
+    return v2d_batch_add_quad_verts(b, quad);
+}
+
+int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba)
+{
+    V2dBatchVert v[4] = {
+        { x, y, 0.0f, 0.0f, rgba },
+        { x + w, y, 1.0f, 0.0f, rgba },
+        { x, y + h, 0.0f, 1.0f, rgba },
+        { x + w, y + h, 1.0f, 1.0f, rgba },
+    };
+    return v2d_batch_add_quad_verts(b, v);
+}
+
+static int batch_append_raw_quad(V2dBatch *b, float x, float y, float w, float h)
+{
+    V2dVertex *out = (V2dVertex *)v2d_ring_alloc(&b->vertex_ring, 4u * V2D_VERTEX_STRIDE, 4);
+    if (!out) {
+        b->error = 1;
+        return -1;
+    }
+    v2d_vertex_set(&out[0], x, y, 0.0f, 0.0f, 0, 0, 0, 0);
+    v2d_vertex_set(&out[1], x + w, y, 1.0f, 0.0f, 0, 0, 0, 0);
+    v2d_vertex_set(&out[2], x, y + h, 0.0f, 1.0f, 0, 0, 0, 0);
+    v2d_vertex_set(&out[3], x + w, y + h, 1.0f, 1.0f, 0, 0, 0, 0);
+    return 0;
+}
+
+void v2d_batch_set_camera(V2dBatch *b, float offset_x, float offset_y,
+                          float target_x, float target_y, float rotation_deg, float zoom)
+{
+    if (!b) return;
+    b->camera.offset_x = offset_x;
+    b->camera.offset_y = offset_y;
+    b->camera.target_x = target_x;
+    b->camera.target_y = target_y;
+    b->camera.rotation_deg = rotation_deg;
+    b->camera.zoom = zoom;
+    b->camera.active = 1;
+}
+
+void v2d_batch_clear_camera(V2dBatch *b)
+{
+    if (!b) return;
+    memset(&b->camera, 0, sizeof(b->camera));
+}
+
+void v2d_batch_set_scissor(V2dBatch *b, int x, int y, int w, int h)
+{
+    if (!b || b->error) return;
+
+    int x0 = x;
+    int y0 = y;
+    int x1 = x + w;
+    int y1 = y + h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > b->width) x1 = b->width;
+    if (y1 > b->height) y1 = b->height;
+    int cw = x1 - x0;
+    int ch = y1 - y0;
+    if (cw < 0) cw = 0;
+    if (ch < 0) ch = 0;
+
+    if (b->scissor_active && b->scissor_x == x0 && b->scissor_y == y0 &&
+        b->scissor_w == cw && b->scissor_h == ch) {
+        return;
+    }
+
+    batch_close_run(b);
+    if (b->error) return;
+    uint32_t first_vertex = v2d_ring_used(&b->vertex_ring) / V2D_VERTEX_STRIDE;
+    if (batch_append_raw_quad(b, 0.0f, 0.0f, (float)b->width, (float)b->height) < 0) return;
+    if (batch_append_raw_quad(b, (float)x0, (float)y0, (float)cw, (float)ch) < 0) return;
+    V2dDrawCmd *cmd = batch_append_cmd(b);
+    if (!cmd) return;
+    cmd->kind = V2D_CMD_SCISSOR_SET;
+    cmd->first_vertex = first_vertex;
+    cmd->vertex_count = 8u;
+    cmd->u.scissor[0] = x0;
+    cmd->u.scissor[1] = y0;
+    cmd->u.scissor[2] = cw;
+    cmd->u.scissor[3] = ch;
+
+    b->scissor_active = 1;
+    b->scissor_x = x0;
+    b->scissor_y = y0;
+    b->scissor_w = cw;
+    b->scissor_h = ch;
+}
+
+void v2d_batch_clear_scissor(V2dBatch *b)
+{
+    if (!b || b->error || !b->scissor_active) return;
+    batch_close_run(b);
+    if (b->error) return;
+    V2dDrawCmd *cmd = batch_append_cmd(b);
+    if (!cmd) return;
+    cmd->kind = V2D_CMD_SCISSOR_OFF;
+    b->scissor_active = 0;
+    b->scissor_x = b->scissor_y = b->scissor_w = b->scissor_h = 0;
+}
+
 void v2d_batch_clear(V2dBatch *b, float r, float g, float b_comp, float a)
 {
-    if (b->error) return;
+    if (!b || b->error) return;
     batch_close_run(b);
     if (b->error) return;
 
-    V2dDrawCmd *cmd = (V2dDrawCmd *)v2d_ring_alloc(&b->cmd_ring, sizeof(V2dDrawCmd), 4);
-    if (!cmd) {
-        b->error = 1;
-        return;
-    }
-    memset(cmd, 0, sizeof(*cmd));
+    V2dDrawCmd *cmd = batch_append_cmd(b);
+    if (!cmd) return;
     cmd->kind = V2D_CMD_CLEAR;
     cmd->program = V2D_PROG_CLEAR;
     cmd->blend = V2D_BLEND_NONE;
-    cmd->clear_color[0] = r;
-    cmd->clear_color[1] = g;
-    cmd->clear_color[2] = b_comp;
-    cmd->clear_color[3] = a;
+    cmd->u.clear_color[0] = r;
+    cmd->u.clear_color[1] = g;
+    cmd->u.clear_color[2] = b_comp;
+    cmd->u.clear_color[3] = a;
 }
 
 uint32_t v2d_batch_command_count(const V2dBatch *b)
@@ -139,4 +254,18 @@ const V2dDrawCmd *v2d_batch_commands(const V2dBatch *b)
 int v2d_batch_error(const V2dBatch *b)
 {
     return b->error;
+}
+
+void v2d_batch_build_quad_ib(uint16_t *indices, uint32_t quad_count)
+{
+    if (!indices) return;
+    for (uint32_t i = 0; i < quad_count; i++) {
+        uint16_t base = (uint16_t)(i * 4u);
+        indices[i * 6u + 0u] = base;
+        indices[i * 6u + 1u] = (uint16_t)(base + 1u);
+        indices[i * 6u + 2u] = (uint16_t)(base + 2u);
+        indices[i * 6u + 3u] = (uint16_t)(base + 1u);
+        indices[i * 6u + 4u] = (uint16_t)(base + 3u);
+        indices[i * 6u + 5u] = (uint16_t)(base + 2u);
+    }
 }

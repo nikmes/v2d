@@ -9,6 +9,11 @@ add_library(v2d STATIC
     core/v2d_vertex.c
     core/v2d_ring.c
     core/v2d_batch.c
+    core/v2d_math.c
+    core/v2d_color.c
+    core/v2d_camera.c
+    core/v2d_draw.c
+    core/v2d_shapes.c
 )
 
 target_include_directories(v2d PUBLIC
@@ -17,6 +22,7 @@ target_include_directories(v2d PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/core
 )
+target_link_libraries(v2d PUBLIC m)
 
 if(VITA)
     set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)

@@ -4,6 +4,27 @@
 
 #include "v2d_vertex.h"
 
+static void submit_solid_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxProgram *p,
+                              const float u_screen[4], const void *stream, const void *index_data,
+                              uint32_t index_count, uint32_t vertices, V2dGfxStats *stats)
+{
+    if (!p) return;
+    if (v2d__gfx_state_set_program(st, ctx, p) < 0) return;
+
+    void *ub = NULL;
+    if (sceGxmReserveVertexDefaultUniformBuffer(ctx, &ub) >= 0 && ub && p->u_screen) {
+        sceGxmSetUniformDataF(ub, p->u_screen, 0, 4, u_screen);
+    }
+    if (v2d__gfx_state_set_stream(st, ctx, stream) < 0) return;
+
+    int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
+                       index_data, index_count);
+    if (e >= 0 && stats) {
+        stats->draw_calls++;
+        stats->vertices += vertices;
+    }
+}
+
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
                      const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
                      const void *clear_verts, const void *clear_indices,
@@ -32,7 +53,7 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
 
             void *ub = NULL;
             if (sceGxmReserveFragmentDefaultUniformBuffer(ctx, &ub) >= 0 && ub && p->u_clear_color) {
-                sceGxmSetUniformDataF(ub, p->u_clear_color, 0, 4, c->clear_color);
+                sceGxmSetUniformDataF(ub, p->u_clear_color, 0, 4, c->u.clear_color);
             }
             if (v2d__gfx_state_set_stream(st, ctx, clear_verts) < 0) continue;
             int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
@@ -43,26 +64,30 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
             }
         } else if (c->kind == V2D_CMD_RUN) {
             const V2dGfxProgram *p = v2d__gfx_program_get(c->program, c->blend);
-            if (!p) continue;
-            if (v2d__gfx_state_set_program(st, ctx, p) < 0) continue;
-
-            if (c->program == V2D_PROG_SOLID) {
-                void *ub = NULL;
-                if (sceGxmReserveVertexDefaultUniformBuffer(ctx, &ub) >= 0 && ub && p->u_screen) {
-                    sceGxmSetUniformDataF(ub, p->u_screen, 0, 4, u_screen);
-                }
-            }
-
             const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
-            if (v2d__gfx_state_set_stream(st, ctx, v) < 0) continue;
+            submit_solid_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
+                              c->vertex_count, stats);
+        } else if (c->kind == V2D_CMD_SCISSOR_SET) {
+            const V2dGfxProgram *solid = v2d__gfx_program_get(V2D_PROG_SOLID, V2D_BLEND_NORMAL);
+            if (!solid) continue;
+            const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
 
-            uint32_t index_count = c->quad_count * 6u;
-            int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
-                               static_ib, index_count);
-            if (e >= 0 && stats) {
-                stats->draw_calls++;
-                stats->vertices += c->vertex_count;
-            }
+            v2d__gfx_state_set_stencil_ref(st, ctx, 0u);
+            v2d__gfx_state_set_stencil(st, ctx, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                                       SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                                       SCE_GXM_STENCIL_OP_REPLACE, 0xFF, 0xFF);
+            submit_solid_draw(ctx, st, solid, u_screen, v, static_ib, 6u, 4u, stats);
+
+            v2d__gfx_state_set_stencil_ref(st, ctx, 1u);
+            submit_solid_draw(ctx, st, solid, u_screen, v + 4, static_ib, 6u, 4u, stats);
+
+            v2d__gfx_state_set_stencil(st, ctx, SCE_GXM_STENCIL_FUNC_EQUAL,
+                                       SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                                       SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0x00);
+        } else if (c->kind == V2D_CMD_SCISSOR_OFF) {
+            v2d__gfx_state_set_stencil(st, ctx, SCE_GXM_STENCIL_FUNC_ALWAYS,
+                                       SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                                       SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0xFF);
         }
     }
 }

@@ -2,7 +2,7 @@
 #define V2D_RAYLIB_H
 
 /*
- * raylib-compatible 2D API (Sprint 01 subset).
+ * raylib-compatible 2D API (Sprint 03 subset).
  * The public names follow raylib; the implementation is native SceGxm.
  */
 
@@ -13,6 +13,41 @@
 extern "C" {
 #endif
 
+#ifndef PI
+    #define PI 3.14159265358979323846f
+#endif
+#ifndef DEG2RAD
+    #define DEG2RAD (PI/180.0f)
+#endif
+#ifndef RAD2DEG
+    #define RAD2DEG (180.0f/PI)
+#endif
+
+typedef struct Vector2 {
+    float x;
+    float y;
+} Vector2;
+
+typedef struct Vector3 {
+    float x;
+    float y;
+    float z;
+} Vector3;
+
+typedef struct Rectangle {
+    float x;
+    float y;
+    float width;
+    float height;
+} Rectangle;
+
+typedef struct Camera2D {
+    Vector2 offset;
+    Vector2 target;
+    float rotation;
+    float zoom;
+} Camera2D;
+
 typedef struct Color {
     unsigned char r;
     unsigned char g;
@@ -20,8 +55,33 @@ typedef struct Color {
     unsigned char a;
 } Color;
 
-#define RAYWHITE (Color){ 245, 245, 245, 255 }
-#define BLACK   (Color){ 0, 0, 0, 255 }
+/* Standard raylib palette */
+#define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
+#define GRAY       (Color){ 130, 130, 130, 255 }
+#define DARKGRAY   (Color){ 80, 80, 80, 255 }
+#define YELLOW     (Color){ 253, 249, 0, 255 }
+#define GOLD       (Color){ 255, 203, 0, 255 }
+#define ORANGE     (Color){ 255, 161, 0, 255 }
+#define PINK       (Color){ 255, 109, 194, 255 }
+#define RED        (Color){ 230, 41, 55, 255 }
+#define MAROON     (Color){ 190, 33, 55, 255 }
+#define GREEN      (Color){ 0, 228, 48, 255 }
+#define LIME       (Color){ 0, 158, 47, 255 }
+#define DARKGREEN  (Color){ 0, 117, 44, 255 }
+#define SKYBLUE    (Color){ 102, 191, 255, 255 }
+#define BLUE       (Color){ 0, 121, 241, 255 }
+#define DARKBLUE   (Color){ 0, 82, 172, 255 }
+#define PURPLE     (Color){ 200, 122, 255, 255 }
+#define VIOLET     (Color){ 135, 60, 190, 255 }
+#define DARKPURPLE (Color){ 112, 31, 126, 255 }
+#define BEIGE      (Color){ 211, 176, 131, 255 }
+#define BROWN      (Color){ 127, 106, 79, 255 }
+#define DARKBROWN  (Color){ 76, 63, 47, 255 }
+#define WHITE      (Color){ 255, 255, 255, 255 }
+#define BLACK      (Color){ 0, 0, 0, 255 }
+#define BLANK      (Color){ 0, 0, 0, 0 }
+#define MAGENTA    (Color){ 255, 0, 255, 255 }
+#define RAYWHITE   (Color){ 245, 245, 245, 255 }
 
 /* Config flags (raylib values) */
 typedef enum {
@@ -85,6 +145,93 @@ bool SaveFileData(const char *fileName, const void *data, int dataSize);
 bool FileExists(const char *fileName);
 bool DirectoryExists(const char *dirPath);
 int GetFileLength(const char *fileName);
+
+/* Math and colour helpers */
+float Clamp(float value, float min, float max);
+float Lerp(float start, float end, float amount);
+Vector2 Vector2Add(Vector2 v1, Vector2 v2);
+Vector2 Vector2AddValue(Vector2 v, float add);
+Vector2 Vector2Subtract(Vector2 v1, Vector2 v2);
+Vector2 Vector2SubtractValue(Vector2 v, float sub);
+float Vector2Length(Vector2 v);
+float Vector2LengthSqr(Vector2 v);
+float Vector2DotProduct(Vector2 v1, Vector2 v2);
+float Vector2Distance(Vector2 v1, Vector2 v2);
+float Vector2DistanceSqr(Vector2 v1, Vector2 v2);
+Vector2 Vector2Scale(Vector2 v, float scale);
+Vector2 Vector2Multiply(Vector2 v1, Vector2 v2);
+Vector2 Vector2Negate(Vector2 v);
+Vector2 Vector2Divide(Vector2 v1, Vector2 v2);
+Vector2 Vector2Normalize(Vector2 v);
+Vector2 Vector2Rotate(Vector2 v, float angle);
+Vector2 Vector2Lerp(Vector2 v1, Vector2 v2, float amount);
+Vector2 Vector2Min(Vector2 v1, Vector2 v2);
+Vector2 Vector2Max(Vector2 v1, Vector2 v2);
+Vector2 Vector2Invert(Vector2 v);
+Vector2 Vector2MoveTowards(Vector2 v, Vector2 target, float maxDistance);
+
+Color Fade(Color color, float alpha);
+Color ColorAlpha(Color color, float alpha);
+Color ColorBrightness(Color color, float factor);
+Color ColorFromHSV(float hue, float saturation, float value);
+Vector3 ColorToHSV(Color color);
+
+/* Shapes */
+void DrawPixel(int posX, int posY, Color color);
+void DrawPixelV(Vector2 position, Color color);
+void DrawLine(int startPosX, int startPosY, int endPosX, int endPosY, Color color);
+void DrawLineV(Vector2 startPos, Vector2 endPos, Color color);
+void DrawLineEx(Vector2 startPos, Vector2 endPos, float thick, Color color);
+void DrawLineStrip(const Vector2 *points, int pointCount, Color color);
+
+void DrawRectangle(int posX, int posY, int width, int height, Color color);
+void DrawRectangleV(Vector2 position, Vector2 size, Color color);
+void DrawRectangleRec(Rectangle rec, Color color);
+void DrawRectanglePro(Rectangle rec, Vector2 origin, float rotation, Color color);
+void DrawRectangleGradientV(int posX, int posY, int width, int height, Color top, Color bottom);
+void DrawRectangleGradientH(int posX, int posY, int width, int height, Color left, Color right);
+void DrawRectangleGradientEx(Rectangle rec, Color col1, Color col2, Color col3, Color col4);
+void DrawRectangleLines(int posX, int posY, int width, int height, Color color);
+void DrawRectangleLinesEx(Rectangle rec, float thick, Color color);
+
+void DrawTriangle(Vector2 v1, Vector2 v2, Vector2 v3, Color color);
+void DrawTriangleGradient(Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);
+void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color);
+void DrawTriangleLinesEx(Vector2 v1, Vector2 v2, Vector2 v3, float thick, Color color);
+void DrawTriangleFan(const Vector2 *points, int pointCount, Color color);
+void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color);
+
+void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color color);
+void DrawPolyLines(Vector2 center, int sides, float radius, float rotation, Color color);
+void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, float thick, Color color);
+
+void DrawCircle(int centerX, int centerY, float radius, Color color);
+void DrawCircleV(Vector2 center, float radius, Color color);
+void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer);
+void DrawCircleSector(Vector2 center, float radius, float startAngle, float endAngle, int segments, Color color);
+void DrawCircleSectorLines(Vector2 center, float radius, float startAngle, float endAngle, int segments, Color color);
+void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, float endAngle, int segments, float thick, Color color);
+void DrawCircleLines(int centerX, int centerY, float radius, Color color);
+void DrawCircleLinesV(Vector2 center, float radius, Color color);
+void DrawCircleLinesEx(Vector2 center, float radius, float thick, Color color);
+
+void DrawEllipse(int centerX, int centerY, float radiusH, float radiusV, Color color);
+void DrawEllipseV(Vector2 center, float radiusH, float radiusV, Color color);
+void DrawEllipseLines(int centerX, int centerY, float radiusH, float radiusV, Color color);
+void DrawEllipseLinesV(Vector2 center, float radiusH, float radiusV, Color color);
+void DrawEllipseLinesEx(Vector2 center, float radiusH, float radiusV, float thick, Color color);
+
+void DrawRing(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, Color color);
+void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, Color color);
+void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float startAngle, float endAngle, int segments, float thick, Color color);
+
+/* Scissor and camera */
+void BeginScissorMode(int x, int y, int width, int height);
+void EndScissorMode(void);
+void BeginMode2D(Camera2D camera);
+void EndMode2D(void);
+Vector2 GetWorldToScreen2D(Vector2 position, Camera2D camera);
+Vector2 GetScreenToWorld2D(Vector2 position, Camera2D camera);
 
 #ifdef __cplusplus
 }

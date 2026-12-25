@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "v2d_camera.h"
 #include "v2d_ring.h"
 #include "v2d_vertex.h"
 
@@ -23,8 +24,18 @@ typedef enum V2dBlendMode {
 
 typedef enum V2dCmdKind {
     V2D_CMD_RUN = 0,
-    V2D_CMD_CLEAR = 1
+    V2D_CMD_CLEAR = 1,
+    V2D_CMD_SCISSOR_SET = 2,
+    V2D_CMD_SCISSOR_OFF = 3
 } V2dCmdKind;
+
+typedef struct V2dBatchVert {
+    float x;
+    float y;
+    float u;
+    float v;
+    uint32_t rgba;
+} V2dBatchVert;
 
 typedef struct V2dDrawCmd {
     uint8_t kind;
@@ -34,7 +45,10 @@ typedef struct V2dDrawCmd {
     uint32_t first_vertex;
     uint32_t vertex_count;
     uint32_t quad_count;
-    float clear_color[4];
+    union {
+        float clear_color[4];
+        int32_t scissor[4];
+    } u;
 } V2dDrawCmd;
 
 typedef struct V2dBatch {
@@ -48,6 +62,12 @@ typedef struct V2dBatch {
     uint32_t run_first_vertex;
     uint32_t run_quads;
     int error;
+    V2dCamera camera;
+    int scissor_active;
+    int scissor_x;
+    int scissor_y;
+    int scissor_w;
+    int scissor_h;
 } V2dBatch;
 
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
@@ -55,10 +75,18 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
 void v2d_batch_reset(V2dBatch *b);
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);
+int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4]);
+int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3]);
+void v2d_batch_set_camera(V2dBatch *b, float offset_x, float offset_y,
+                          float target_x, float target_y, float rotation_deg, float zoom);
+void v2d_batch_clear_camera(V2dBatch *b);
+void v2d_batch_set_scissor(V2dBatch *b, int x, int y, int w, int h);
+void v2d_batch_clear_scissor(V2dBatch *b);
 void v2d_batch_flush(V2dBatch *b);
 void v2d_batch_clear(V2dBatch *b, float r, float g, float b_comp, float a);
 uint32_t v2d_batch_command_count(const V2dBatch *b);
 const V2dDrawCmd *v2d_batch_commands(const V2dBatch *b);
 int v2d_batch_error(const V2dBatch *b);
+void v2d_batch_build_quad_ib(uint16_t *indices, uint32_t quad_count);
 
 #endif /* V2D_BATCH_H */

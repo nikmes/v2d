@@ -43,6 +43,15 @@ typedef struct V2dGfxState {
     int scissor_y;
     int scissor_w;
     int scissor_h;
+    int scene_set;
+    int stencil_set;
+    unsigned int stencil_ref;
+    SceGxmStencilFunc stencil_func;
+    SceGxmStencilOp stencil_sfail;
+    SceGxmStencilOp stencil_dfail;
+    SceGxmStencilOp stencil_dpass;
+    unsigned char stencil_compare_mask;
+    unsigned char stencil_write_mask;
 } V2dGfxState;
 
 /* Program cache (v2d_gfx_program.c) */
@@ -52,6 +61,12 @@ const V2dGfxProgram *v2d__gfx_program_get(uint8_t program, uint8_t blend);
 
 /* State cache (v2d_gfx_state.c) */
 void v2d__gfx_state_reset(V2dGfxState *st);
+void v2d__gfx_state_apply_scene(V2dGfxState *st, SceGxmContext *ctx, int width, int height);
+int v2d__gfx_state_set_stencil_ref(V2dGfxState *st, SceGxmContext *ctx, unsigned int ref);
+int v2d__gfx_state_set_stencil(V2dGfxState *st, SceGxmContext *ctx,
+                               SceGxmStencilFunc func, SceGxmStencilOp sfail,
+                               SceGxmStencilOp dfail, SceGxmStencilOp dpass,
+                               unsigned char compare_mask, unsigned char write_mask);
 int v2d__gfx_state_set_program(V2dGfxState *st, SceGxmContext *ctx, const V2dGfxProgram *program);
 int v2d__gfx_state_set_stream(V2dGfxState *st, SceGxmContext *ctx, const void *stream);
 int v2d__gfx_state_set_viewport(V2dGfxState *st, SceGxmContext *ctx, int width, int height);

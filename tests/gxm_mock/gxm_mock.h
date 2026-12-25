@@ -27,4 +27,13 @@ int gxm_mock_vp_attr(int vp, int index, uint16_t *offset, uint8_t *format, uint8
 int gxm_mock_last_screen_uniform(float out[4]);
 int gxm_mock_last_clear_uniform(float out[4]);
 
+int gxm_mock_stencil_event_count(void);
+int gxm_mock_stencil_event(int index, int *func, int *sfail, int *dfail, int *dpass);
+int gxm_mock_stencil_event_ref(int index);
+int gxm_mock_stencil_ref_calls(void);
+int gxm_mock_cull_calls(void);
+int gxm_mock_depth_write_calls(void);
+int gxm_mock_depth_func_calls(void);
+unsigned int gxm_mock_stencil_ref_value(void);
+
 #endif /* V2D_GXM_MOCK_API_H */
