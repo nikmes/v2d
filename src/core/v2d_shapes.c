@@ -82,6 +82,71 @@ static void normalize_ring_angles(float *startAngle, float *endAngle, int *show_
     }
 }
 
+static void normalize_arc_angles(float *startAngle, float *endAngle, int *show_caps,
+                                 int caps_on_full_circle)
+{
+    if (*endAngle < *startAngle) {
+        float tmp = *startAngle;
+        *startAngle = *endAngle;
+        *endAngle = tmp;
+    }
+    if (show_caps) *show_caps = 1;
+    if (*endAngle - *startAngle >= 360.0f) {
+        *endAngle = *startAngle + 360.0f;
+        if (show_caps) *show_caps = caps_on_full_circle;
+    }
+}
+
+static Vector2 polar_vec(Vector2 center, float radius, float angle_deg)
+{
+    float a = angle_deg * DEG2RAD;
+    return (Vector2){ center.x + cosf(a) * radius, center.y + sinf(a) * radius };
+}
+
+static void arc_band(V2dBatch *b, Vector2 center, float inner, float outer, float start_deg,
+                     float end_deg, int segments, Color color)
+{
+    float step = (end_deg - start_deg) / (float)segments;
+    float angle = start_deg;
+    for (int i = 0; i < segments; i++) {
+        float next = angle + step;
+        Vector2 o0 = polar_vec(center, outer, angle);
+        Vector2 o1 = polar_vec(center, outer, next);
+        Vector2 i0 = polar_vec(center, inner, angle);
+        Vector2 i1 = polar_vec(center, inner, next);
+        V2dBatchVert v[4] = {
+            vert_xy_color(o0.x, o0.y, color),
+            vert_xy_color(o1.x, o1.y, color),
+            vert_xy_color(i0.x, i0.y, color),
+            vert_xy_color(i1.x, i1.y, color),
+        };
+        emit_quad4(b, v);
+        angle = next;
+    }
+}
+
+/* Radial cap quad at `angle`, spanning radii r0..r1, `thick` wide along the arc.
+ * dir +1 extends toward increasing angle, -1 toward decreasing angle. */
+static void cap_quad(V2dBatch *b, Vector2 center, float r0, float r1, float angle, int dir,
+                     float thick, float max_delta, Color color)
+{
+    float d0 = RAD2DEG * thick / (r0 > 1e-6f ? r0 : 1e-6f);
+    float d1 = RAD2DEG * thick / (r1 > 1e-6f ? r1 : 1e-6f);
+    if (d0 > max_delta) d0 = max_delta;
+    if (d1 > max_delta) d1 = max_delta;
+    Vector2 p0 = polar_vec(center, r0, angle);
+    Vector2 p1 = polar_vec(center, r1, angle);
+    Vector2 p2 = polar_vec(center, r0, angle + (float)dir * d0);
+    Vector2 p3 = polar_vec(center, r1, angle + (float)dir * d1);
+    V2dBatchVert v[4] = {
+        vert_xy_color(p0.x, p0.y, color),
+        vert_xy_color(p1.x, p1.y, color),
+        vert_xy_color(p2.x, p2.y, color),
+        vert_xy_color(p3.x, p3.y, color),
+    };
+    emit_quad4(b, v);
+}
+
 /* ---- pixels and lines ---- */
 
 void DrawPixel(int posX, int posY, Color color)
@@ -251,9 +316,64 @@ void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color)
 
 void DrawTriangleLinesEx(Vector2 v1, Vector2 v2, Vector2 v3, float thick, Color color)
 {
-    DrawLineEx(v1, v2, thick, color);
-    DrawLineEx(v2, v3, thick, color);
-    DrawLineEx(v3, v1, thick, color);
+    Vector2 e1 = { v2.x - v3.x, v2.y - v3.y };
+    Vector2 e2 = { v3.x - v1.x, v3.y - v1.y };
+    Vector2 e3 = { v1.x - v2.x, v1.y - v2.y };
+    float e1Len = sqrtf(e1.x * e1.x + e1.y * e1.y);
+    float e2Len = sqrtf(e2.x * e2.x + e2.y * e2.y);
+    float e3Len = sqrtf(e3.x * e3.x + e3.y * e3.y);
+    float perimeter = e1Len + e2Len + e3Len;
+    if (perimeter <= 0.0f) return;
+    float semi = perimeter / 2.0f;
+
+    Vector2 incenter = {
+        (e1Len * v1.x + e2Len * v2.x + e3Len * v3.x) / perimeter,
+        (e1Len * v1.y + e2Len * v2.y + e3Len * v3.y) / perimeter
+    };
+    float inradius = sqrtf(((semi - e1Len) * (semi - e2Len) * (semi - e3Len)) / semi);
+    if (inradius <= 0.0f) return;
+
+    float scale = 1.0f - thick / inradius;
+    if (scale <= 0.0f) {
+        DrawTriangle(v1, v2, v3, color);
+        return;
+    }
+
+    Vector2 v4 = { incenter.x + (v1.x - incenter.x) * scale,
+                   incenter.y + (v1.y - incenter.y) * scale };
+    Vector2 v5 = { incenter.x + (v2.x - incenter.x) * scale,
+                   incenter.y + (v2.y - incenter.y) * scale };
+    Vector2 v6 = { incenter.x + (v3.x - incenter.x) * scale,
+                   incenter.y + (v3.y - incenter.y) * scale };
+
+    if (thick < 0.0f) {
+        Vector2 tmp = v1;
+        v1 = v4;
+        v4 = tmp;
+        tmp = v2;
+        v2 = v5;
+        v5 = tmp;
+        tmp = v3;
+        v3 = v6;
+        v6 = tmp;
+    }
+
+    V2dBatch *b = v2d__draw_batch();
+    V2dBatchVert q0[4] = {
+        vert_xy_color(v1.x, v1.y, color), vert_xy_color(v2.x, v2.y, color),
+        vert_xy_color(v4.x, v4.y, color), vert_xy_color(v5.x, v5.y, color),
+    };
+    emit_quad4(b, q0);
+    V2dBatchVert q1[4] = {
+        vert_xy_color(v2.x, v2.y, color), vert_xy_color(v3.x, v3.y, color),
+        vert_xy_color(v5.x, v5.y, color), vert_xy_color(v6.x, v6.y, color),
+    };
+    emit_quad4(b, q1);
+    V2dBatchVert q2[4] = {
+        vert_xy_color(v3.x, v3.y, color), vert_xy_color(v1.x, v1.y, color),
+        vert_xy_color(v6.x, v6.y, color), vert_xy_color(v4.x, v4.y, color),
+    };
+    emit_quad4(b, q2);
 }
 
 void DrawTriangleFan(const Vector2 *points, int pointCount, Color color)
@@ -278,7 +398,6 @@ void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color)
 void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color color)
 {
     if (sides < 3) sides = 3;
-    if (radius <= 0.0f) return;
     float centralAngle = rotation * DEG2RAD;
     float angleStep = 360.0f / (float)sides * DEG2RAD;
     for (int i = 0; i < sides; i++) {
@@ -293,7 +412,6 @@ void DrawPoly(Vector2 center, int sides, float radius, float rotation, Color col
 void DrawPolyLines(Vector2 center, int sides, float radius, float rotation, Color color)
 {
     if (sides < 3) sides = 3;
-    if (radius <= 0.0f) return;
     float centralAngle = rotation * DEG2RAD;
     float angleStep = 360.0f / (float)sides * DEG2RAD;
     for (int i = 0; i < sides; i++) {
@@ -309,15 +427,13 @@ void DrawPolyLinesEx(Vector2 center, int sides, float radius, float rotation, fl
                      Color color)
 {
     if (sides < 3) sides = 3;
-    if (radius <= 0.0f || thick == 0.0f) return;
     float centralAngle = rotation * DEG2RAD;
     float exteriorAngle = 360.0f / (float)sides * DEG2RAD;
     float apothem = radius * cosf(DEG2RAD * 180.0f / (float)sides);
     float outerRadius, innerRadius;
     if (thick >= 0.0f) {
         outerRadius = radius;
-        innerRadius = radius - thick * (radius / apothem);
-        if (innerRadius < 0.0f) innerRadius = 0.0f;
+        innerRadius = fmaxf(0.0f, radius - thick * (radius / apothem));
     } else {
         thick = -thick;
         outerRadius = radius + thick * (radius / apothem);
@@ -377,7 +493,6 @@ void DrawCircle(int centerX, int centerY, float radius, Color color)
 
 void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer)
 {
-    if (radius <= 0.0f) return;
     V2dBatch *b = v2d__draw_batch();
     for (int i = 0; i < 360; i += 10) {
         float a0 = (float)i * DEG2RAD;
@@ -417,15 +532,77 @@ void DrawCircleSectorLines(Vector2 center, float radius, float startAngle, float
 void DrawCircleSectorLinesEx(Vector2 center, float radius, float startAngle, float endAngle,
                              int segments, float thick, Color color)
 {
-    if (thick <= 0.0f || radius <= 0.0f) return;
-    float inner = radius - thick;
-    if (inner < 0.0f) inner = 0.0f;
-    DrawRing(center, inner, radius, startAngle, endAngle, segments, color);
+    if (startAngle == endAngle || radius <= 0.0f) return;
+    int showCaps = 1;
+    normalize_arc_angles(&startAngle, &endAngle, &showCaps, thick >= 0.0f);
+
+    segments = circle_segments(radius, startAngle, endAngle, segments);
+    float span = endAngle - startAngle;
+    float apothem = radius * cosf(DEG2RAD * (span / 2.0f) / (float)segments);
+    float radiusThick = thick * (radius / apothem);
+    float outer = radius;
+    float inner = radius - radiusThick;
+
+    if (thick >= 0.0f) {
+        if (thick >= inner) {
+            DrawCircleSector(center, radius, startAngle, endAngle, segments, color);
+            return;
+        }
+    } else {
+        float tmp = outer;
+        outer = inner;
+        inner = tmp;
+    }
+
+    V2dBatch *b = v2d__draw_batch();
+    arc_band(b, center, inner, outer, startAngle, endAngle, segments, color);
+
+    if (showCaps) {
+        if (thick >= 0.0f) {
+            for (int e = 0; e < 2; e++) {
+                float angle = e == 0 ? startAngle : endAngle;
+                float a = angle * DEG2RAD;
+                float px = -sinf(a);
+                float py = cosf(a);
+                if (e == 1) {
+                    px = -px;
+                    py = -py;
+                }
+                Vector2 edge = polar_vec(center, inner, angle);
+                V2dBatchVert v[4] = {
+                    vert_xy_color(center.x, center.y, color),
+                    vert_xy_color(edge.x, edge.y, color),
+                    vert_xy_color(center.x + px * thick, center.y + py * thick, color),
+                    vert_xy_color(edge.x + px * thick, edge.y + py * thick, color),
+                };
+                emit_quad4(b, v);
+            }
+        } else {
+            float t = -thick;
+            for (int e = 0; e < 2; e++) {
+                float angle = e == 0 ? startAngle : endAngle;
+                float a = angle * DEG2RAD;
+                float px = -sinf(a);
+                float py = cosf(a);
+                if (e == 0) {
+                    px = -px;
+                    py = -py;
+                }
+                Vector2 edge = polar_vec(center, outer, angle);
+                V2dBatchVert v[4] = {
+                    vert_xy_color(center.x, center.y, color),
+                    vert_xy_color(edge.x, edge.y, color),
+                    vert_xy_color(center.x + px * t, center.y + py * t, color),
+                    vert_xy_color(edge.x + px * t, edge.y + py * t, color),
+                };
+                emit_quad4(b, v);
+            }
+        }
+    }
 }
 
 void DrawCircleLinesV(Vector2 center, float radius, Color color)
 {
-    if (radius <= 0.0f) return;
     Vector2 prev = { center.x + radius, center.y };
     for (int i = 10; i <= 360; i += 10) {
         Vector2 p = { center.x + cosf((float)i * DEG2RAD) * radius,
@@ -442,17 +619,13 @@ void DrawCircleLines(int centerX, int centerY, float radius, Color color)
 
 void DrawCircleLinesEx(Vector2 center, float radius, float thick, Color color)
 {
-    if (thick <= 0.0f) return;
-    float inner = radius - thick;
-    if (inner < 0.0f) inner = 0.0f;
-    DrawRing(center, inner, radius, 0.0f, 360.0f, 36, color);
+    DrawRing(center, radius - thick, radius, 0.0f, 360.0f, 36, color);
 }
 
 /* ---- ellipses ---- */
 
 void DrawEllipseV(Vector2 center, float radiusH, float radiusV, Color color)
 {
-    if (radiusH <= 0.0f || radiusV <= 0.0f) return;
     V2dBatch *b = v2d__draw_batch();
     for (int i = 0; i < 360; i += 10) {
         float a0 = (float)i * DEG2RAD;
@@ -470,7 +643,6 @@ void DrawEllipse(int centerX, int centerY, float radiusH, float radiusV, Color c
 
 void DrawEllipseLinesV(Vector2 center, float radiusH, float radiusV, Color color)
 {
-    if (radiusH <= 0.0f || radiusV <= 0.0f) return;
     for (int i = 0; i < 360; i += 10) {
         float a0 = (float)i * DEG2RAD;
         float a1 = (float)(i + 10) * DEG2RAD;
@@ -487,27 +659,38 @@ void DrawEllipseLines(int centerX, int centerY, float radiusH, float radiusV, Co
 
 void DrawEllipseLinesEx(Vector2 center, float radiusH, float radiusV, float thick, Color color)
 {
-    if (thick <= 0.0f) return;
-    if (radiusH <= 0.0f || radiusV <= 0.0f) return;
-    float outerH = radiusH, outerV = radiusV;
-    float innerH = radiusH - thick, innerV = radiusV - thick;
-    if (innerH <= 0.0f || innerV <= 0.0f) {
-        DrawEllipseV(center, outerH, outerV, color);
-        return;
+    float outerH = radiusH;
+    float innerH = radiusH - thick;
+    float outerV = radiusV;
+    float innerV = radiusV - thick;
+
+    if (thick >= 0.0f) {
+        if (innerH <= 0.0f || innerV <= 0.0f) {
+            DrawEllipseV(center, radiusH, radiusV, color);
+            return;
+        }
+    } else {
+        float tmp = outerH;
+        outerH = innerH;
+        innerH = tmp;
+        tmp = outerV;
+        outerV = innerV;
+        innerV = tmp;
     }
+
     V2dBatch *b = v2d__draw_batch();
     for (int i = 0; i < 360; i += 10) {
         float a0 = (float)i * DEG2RAD;
         float a1 = (float)(i + 10) * DEG2RAD;
-        Vector2 o0 = { center.x + cosf(a0) * outerH, center.y + sinf(a0) * outerV };
-        Vector2 o1 = { center.x + cosf(a1) * outerH, center.y + sinf(a1) * outerV };
         Vector2 i0 = { center.x + cosf(a0) * innerH, center.y + sinf(a0) * innerV };
         Vector2 i1 = { center.x + cosf(a1) * innerH, center.y + sinf(a1) * innerV };
+        Vector2 o0 = { center.x + cosf(a0) * outerH, center.y + sinf(a0) * outerV };
+        Vector2 o1 = { center.x + cosf(a1) * outerH, center.y + sinf(a1) * outerV };
         V2dBatchVert v[4] = {
-            vert_xy_color(o0.x, o0.y, color),
-            vert_xy_color(o1.x, o1.y, color),
             vert_xy_color(i0.x, i0.y, color),
             vert_xy_color(i1.x, i1.y, color),
+            vert_xy_color(o0.x, o0.y, color),
+            vert_xy_color(o1.x, o1.y, color),
         };
         emit_quad4(b, v);
     }
@@ -524,7 +707,6 @@ void DrawRing(Vector2 center, float innerRadius, float outerRadius, float startA
         outerRadius = innerRadius;
         innerRadius = tmp;
     }
-    if (innerRadius < 0.0f) innerRadius = 0.0f;
     if (outerRadius <= 0.0f) return;
     normalize_ring_angles(&startAngle, &endAngle, NULL);
     segments = circle_segments(outerRadius, startAngle, endAngle, segments);
@@ -559,11 +741,14 @@ void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float s
         outerRadius = innerRadius;
         innerRadius = tmp;
     }
-    if (innerRadius < 0.0f) innerRadius = 0.0f;
     if (outerRadius <= 0.0f) return;
     int showCaps = 1;
     normalize_ring_angles(&startAngle, &endAngle, &showCaps);
     segments = circle_segments(outerRadius, startAngle, endAngle, segments);
+    if (innerRadius <= 0.0f) {
+        DrawCircleSectorLines(center, outerRadius, startAngle, endAngle, segments, color);
+        return;
+    }
     float step = (endAngle - startAngle) / (float)segments;
     float angle = startAngle;
     Vector2 prevOuter = { center.x + cosf(angle * DEG2RAD) * outerRadius,
@@ -592,29 +777,60 @@ void DrawRingLines(Vector2 center, float innerRadius, float outerRadius, float s
 void DrawRingLinesEx(Vector2 center, float innerRadius, float outerRadius, float startAngle,
                      float endAngle, int segments, float thick, Color color)
 {
-    if (thick <= 0.0f) return;
+    if (startAngle == endAngle) return;
     if (outerRadius < innerRadius) {
         float tmp = outerRadius;
         outerRadius = innerRadius;
         innerRadius = tmp;
     }
-    if (innerRadius < 0.0f) innerRadius = 0.0f;
     if (outerRadius <= 0.0f) return;
-    int showCaps = 1;
-    float s = startAngle;
-    float e = endAngle;
-    normalize_ring_angles(&s, &e, &showCaps);
 
-    DrawRing(center, innerRadius, innerRadius + thick, s, e, segments, color);
-    DrawRing(center, outerRadius - thick, outerRadius, s, e, segments, color);
+    int showCaps = 1;
+    normalize_arc_angles(&startAngle, &endAngle, &showCaps, thick >= 0.0f);
+
+    segments = circle_segments(outerRadius, startAngle, endAngle, segments);
+    float span = endAngle - startAngle;
+    float apothem = outerRadius * cosf(DEG2RAD * (span / 2.0f) / (float)segments);
+    float radiusThick = thick * (outerRadius / apothem);
+
+    float innerInner, outerInner, innerOuter, outerOuter;
+    if (thick >= 0.0f) {
+        if (innerRadius < 0.0f) innerRadius = 0.0f;
+        if (radiusThick > (outerRadius - innerRadius) / 2.0f) {
+            DrawRing(center, innerRadius, outerRadius, startAngle, endAngle, segments, color);
+            return;
+        }
+        innerInner = innerRadius;
+        outerInner = innerRadius + radiusThick;
+        outerOuter = outerRadius;
+        innerOuter = outerRadius - radiusThick;
+    } else {
+        if (innerRadius <= 0.0f) {
+            DrawCircleSectorLinesEx(center, outerRadius, startAngle, endAngle, segments, thick, color);
+            return;
+        }
+        outerInner = innerRadius;
+        innerInner = outerInner + radiusThick;
+        if (innerInner < 0.0f) innerInner = 0.0f;
+        innerOuter = outerRadius;
+        outerOuter = innerOuter - radiusThick;
+    }
+
+    V2dBatch *b = v2d__draw_batch();
+    arc_band(b, center, innerInner, outerInner, startAngle, endAngle, segments, color);
+    arc_band(b, center, innerOuter, outerOuter, startAngle, endAngle, segments, color);
+
     if (showCaps) {
-        float a0 = s * DEG2RAD;
-        float a1 = e * DEG2RAD;
-        DrawLineEx((Vector2){ center.x + cosf(a0) * innerRadius, center.y + sinf(a0) * innerRadius },
-                   (Vector2){ center.x + cosf(a0) * outerRadius, center.y + sinf(a0) * outerRadius },
-                   thick, color);
-        DrawLineEx((Vector2){ center.x + cosf(a1) * innerRadius, center.y + sinf(a1) * innerRadius },
-                   (Vector2){ center.x + cosf(a1) * outerRadius, center.y + sinf(a1) * outerRadius },
-                   thick, color);
+        float t = thick >= 0.0f ? thick : -thick;
+        float half = span / 2.0f;
+        if (thick >= 0.0f) {
+            /* Caps close the gap between the inner and outer stroke bands, inside the arc. */
+            cap_quad(b, center, outerInner, innerOuter, startAngle, 1, t, half, color);
+            cap_quad(b, center, outerInner, innerOuter, endAngle, -1, t, half, color);
+        } else {
+            /* Caps sit outside the arc and connect the inner and outer stroke bands. */
+            cap_quad(b, center, innerInner, outerOuter, startAngle, -1, t, half, color);
+            cap_quad(b, center, innerInner, outerOuter, endAngle, 1, t, half, color);
+        }
     }
 }

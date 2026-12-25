@@ -89,6 +89,12 @@ int main(void)
     Vector3 hsv2 = ColorToHSV(ColorFromHSV(90.0f, 0.5f, 0.8f));
     CHECK(nearf(hsv2.x, 90.0f) && nearf(hsv2.y, 0.5f) && nearf(hsv2.z, 0.8f));
 
+    /* raylib 6.2 truncates HSV channels (no rounding); black maps to hue 0. */
+    Color hsvc = ColorFromHSV(30.0f, 0.3f, 0.7f);
+    CHECK(hsvc.r == 178 && hsvc.g == 151 && hsvc.b == 124 && hsvc.a == 255);
+    Vector3 black = ColorToHSV((Color){ 0, 0, 0, 255 });
+    CHECK(black.x == 0.0f && black.y == 0.0f && black.z == 0.0f);
+
     if (s_failures) {
         fprintf(stderr, "test_math_color: %d failure(s)\n", s_failures);
         return 1;

@@ -71,7 +71,7 @@ Vector3 ColorToHSV(Color color)
         hsv.y = delta / max;
     } else {
         hsv.y = 0.0f;
-        hsv.x = 0.0f;
+        hsv.x = NAN;
         return hsv;
     }
 
@@ -93,21 +93,21 @@ Color ColorFromHSV(float hue, float saturation, float value)
     k = t < k ? t : k;
     k = k < 1.0f ? k : 1.0f;
     k = k > 0.0f ? k : 0.0f;
-    color.r = clamp_color((value - value * saturation * k) * 255.0f + 0.5f);
+    color.r = (unsigned char)((value - value * saturation * k) * 255.0f);
 
     k = fmodf((3.0f + hue / 60.0f), 6.0f);
     t = 4.0f - k;
     k = t < k ? t : k;
     k = k < 1.0f ? k : 1.0f;
     k = k > 0.0f ? k : 0.0f;
-    color.g = clamp_color((value - value * saturation * k) * 255.0f + 0.5f);
+    color.g = (unsigned char)((value - value * saturation * k) * 255.0f);
 
     k = fmodf((1.0f + hue / 60.0f), 6.0f);
     t = 4.0f - k;
     k = t < k ? t : k;
     k = k < 1.0f ? k : 1.0f;
     k = k > 0.0f ? k : 0.0f;
-    color.b = clamp_color((value - value * saturation * k) * 255.0f + 0.5f);
+    color.b = (unsigned char)((value - value * saturation * k) * 255.0f);
 
     return color;
 }

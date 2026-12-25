@@ -453,3 +453,40 @@ shifts `.data` to the next 64 KiB page when the symbol is defined. Adding
 **Evidence:** before: velf overlap; after: `readelf -l` LOAD RW at `0x81020000`, all 10
 examples build, `core_render_texture` runs 600 frames at 59.76 fps.
 **Action:** root `CMakeLists.txt` `add_link_options`; recipe `vita-linker-headroom.md`.
+
+### LL-034 — raylib 6.2 compatibility audit: the 5.5 baseline was stale
+
+The design named raylib 5.5, but the latest release is 6.2 (2026-10-15; 6.0 in
+2026-04). A scripted comparison of `include/raylib.h` against raylib 6.2 showed that the
+implemented subset was already 6.2-shaped: all 7 enums (`PixelFormat` 24, `BlendMode` 8,
+`TextureFilter` 6, `TextureWrap` 4, `NPatchLayout` 3, `ConfigFlags` 16, `TraceLogLevel` 8),
+all 26 colour macros, the struct field lists and all 99 shared signatures match 6.2.
+`Vector2*`/`Clamp`/`Lerp` live in `raymath.h` in 6.2 and `GetTextureWidth/Height` were
+removed; v2d keeps them in `raylib.h` as a 5.5 superset. The audit did find behaviour
+deltas, fixed here:
+- `Draw*LinesEx` outline shapes support **negative `thick`** (expands outward) and fall
+  back to filled shapes when the stroke covers the shape: `DrawTriangleLinesEx` uses the
+  incenter scale `1 - thick/inradius`, `DrawEllipseLinesEx` swaps inner/outer radii,
+  `DrawRingLinesEx` delegates to `DrawCircleSectorLinesEx` when `innerRadius <= 0`,
+  `DrawCircleLinesEx` just calls `DrawRing(radius-thick, radius)`. `DrawRingLines` with
+  `innerRadius <= 0` draws sector lines. `DrawRing` no longer clamps negative inner radius.
+- `ColorFromHSV` truncates `(value - value*saturation*k)*255` (no `+0.5` rounding);
+  `ColorToHSV` matches 6.2 (black is hue 0 via the `delta < 1e-5` branch).
+- `SetConfigFlags` ORs flags and warns if called after `InitWindow`.
+- `GetFPS` is 6.2's 30-sample rolling average of frame times (one sample per ~16.67 ms,
+  `fps = round(captured/(average*30))`, zero frame time → 0) instead of a 1-second frame
+  counter; `v2d_fps_tick(c, now_us, frame_time)`.
+- Camera uses raw `zoom` (0 collapses to offset, matching the 6.2 matrix).
+- raylib 6.2 `LoadFontData` stores only codepoints present in the font (`glyphCount` =
+  found glyphs) and takes `const int *codepoints`; `LoadRenderTexture` wraps
+  `LoadRenderTextureEx(width, height, RGBA8)`.
+**Evidence:** `test_time` (60/30 fps, zero frame time → 0, long frame dips, clock reset),
+`test_math_color` (`ColorFromHSV(30,0.3,0.7) = {178,151,124}`), `test_shapes` (10 new
+assertions for outline thickness/fill fallbacks/raw zoom), `ctest` 17/17; Vita build,
+`check_no_gl.sh`; hardware `shapes_basic_shapes` probes unchanged
+(`0xFFF5F5F5/0xFFF5F5F5/0xFF1B76DF/0xFF4F6A7F`) and `shapes_blend_modes` probes unchanged
+(`0xFF98B1E3/0xFF98B1E3/0xFF7D96C8/0xFF193264/0xFFAAA096/0xFF1E5A96`), both 600 frames
+~60 fps.
+**Action:** `src/core/v2d_shapes.c`, `v2d_color.c`, `v2d_camera.c`, `v2d_time.c/.h`,
+`src/platform/vita/v2d_vita_window.c`; tests `test_time.c`, `test_math_color.c`,
+`test_shapes.c`; design D-031/D-034; recipe `raylib-62-compatibility-audit.md`.

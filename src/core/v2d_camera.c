@@ -5,11 +5,6 @@
 
 #include <math.h>
 
-static float camera_zoom(const V2dCamera *cam)
-{
-    return (cam->zoom <= 0.0f) ? 1.0f : cam->zoom;
-}
-
 void v2d_camera_transform(const V2dCamera *cam, float x, float y, float *sx, float *sy)
 {
     if (!cam || !cam->active) {
@@ -17,7 +12,7 @@ void v2d_camera_transform(const V2dCamera *cam, float x, float y, float *sx, flo
         if (sy) *sy = y;
         return;
     }
-    float zoom = camera_zoom(cam);
+    float zoom = cam->zoom;
     float dx = (x - cam->target_x) * zoom;
     float dy = (y - cam->target_y) * zoom;
     float angle = cam->rotation_deg * DEG2RAD;
@@ -36,7 +31,7 @@ void v2d_camera_inverse(const V2dCamera *cam, float sx, float sy, float *x, floa
         if (y) *y = sy;
         return;
     }
-    float zoom = camera_zoom(cam);
+    float zoom = cam->zoom;
     float dx = sx - cam->offset_x;
     float dy = sy - cam->offset_y;
     float angle = cam->rotation_deg * DEG2RAD;

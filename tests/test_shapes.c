@@ -232,6 +232,87 @@ int main(void)
     CHECK(vertex_total() > 0u);
     CHECK(v2d_batch_command_count(&s_batch) > 0u);
 
+    /* raylib 6.2 outline semantics: negative thick expands, large thick fills. */
+    reset_batch();
+    DrawTriangleLinesEx((Vector2){ 0, 0 }, (Vector2){ 10, 0 }, (Vector2){ 0, 10 }, 2.0f, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 3u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(minx == 0.0f && maxx == 10.0f && maxy == 10.0f);
+
+    reset_batch();
+    DrawTriangleLinesEx((Vector2){ 0, 0 }, (Vector2){ 10, 0 }, (Vector2){ 0, 10 }, 100.0f, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 1u); /* filled triangle fallback */
+
+    reset_batch();
+    DrawTriangleLinesEx((Vector2){ 0, 0 }, (Vector2){ 10, 0 }, (Vector2){ 0, 10 }, -1.0f, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 3u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(minx < 0.0f && maxy > 10.0f); /* negative thick grows outward */
+
+    reset_batch();
+    DrawCircleSectorLinesEx((Vector2){ 50, 50 }, 20, 0, 90, 8, 3, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 10u); /* 8 arc + 2 caps */
+    reset_batch();
+    DrawCircleSectorLinesEx((Vector2){ 50, 50 }, 20, 0, 90, 8, 25, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 8u); /* filled-sector fallback */
+    reset_batch();
+    DrawCircleSectorLinesEx((Vector2){ 50, 50 }, 20, 0, 90, 8, -3, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 10u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(maxx > 70.0f);
+
+    reset_batch();
+    DrawRingLinesEx((Vector2){ 50, 50 }, 10, 20, 0, 90, 8, 2, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 18u); /* 2 bands x 8 + 2 caps */
+    reset_batch();
+    DrawRingLinesEx((Vector2){ 50, 50 }, 10, 20, 0, 90, 8, 6, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 8u); /* filled ring fallback */
+    reset_batch();
+    DrawRingLinesEx((Vector2){ 50, 50 }, 10, 20, 0, 90, 8, -2, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 18u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(maxx > 70.0f);
+    reset_batch();
+    DrawRingLinesEx((Vector2){ 50, 50 }, 0, 20, 0, 90, 8, -2, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 10u); /* sector outline fallback */
+
+    reset_batch();
+    DrawEllipseLinesEx((Vector2){ 50, 50 }, 20, 10, 3, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 36u);
+    reset_batch();
+    DrawEllipseLinesEx((Vector2){ 50, 50 }, 20, 10, 50, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 36u); /* filled ellipse fallback */
+    reset_batch();
+    DrawEllipseLinesEx((Vector2){ 50, 50 }, 20, 10, -3, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 36u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(maxx > 70.0f && maxy > 60.0f);
+
+    reset_batch();
+    DrawCircleLinesEx((Vector2){ 50, 50 }, 20, -3, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 36u);
+    bounds(verts(), vertex_total(), &minx, &miny, &maxx, &maxy);
+    CHECK(maxx > 70.0f);
+
+    reset_batch();
+    DrawRingLines((Vector2){ 50, 50 }, 0, 20, 0, 90, 8, WHITE);
+    flush_commands();
+    CHECK(v2d_batch_commands(&s_batch)[0].quad_count == 10u); /* sector lines fallback */
+
     /* Camera transform applied at record time. */
     reset_batch();
     v2d_batch_set_camera(&s_batch, 100.0f, 200.0f, 0.0f, 0.0f, 0.0f, 2.0f);
@@ -246,6 +327,9 @@ int main(void)
     Vector2 sw = GetScreenToWorld2D(ws, (Camera2D){
         .offset = { 480, 272 }, .target = { 10, 20 }, .rotation = 90.0f, .zoom = 2.0f });
     CHECK(fabsf(sw.x - 20.0f) < 0.01f && fabsf(sw.y - 30.0f) < 0.01f);
+    Vector2 z0 = GetWorldToScreen2D((Vector2){ 20, 30 }, (Camera2D){
+        .offset = { 480, 272 }, .target = { 10, 20 }, .rotation = 0.0f, .zoom = 0.0f });
+    CHECK(z0.x == 480.0f && z0.y == 272.0f); /* raw zoom, no clamp */
 
     reset_batch();
     Camera2D cam = { .offset = { 480, 272 }, .target = { 10, 20 }, .rotation = 90.0f, .zoom = 2.0f };

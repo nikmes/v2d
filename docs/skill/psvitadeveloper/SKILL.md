@@ -222,6 +222,27 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   Drive `WindowShouldClose` from your own request flag/exit key; `CloseWindow` cleans up,
   closes logs, then calls `sceKernelExitProcess(0)`.
 
+## API compatibility baseline
+
+When a library mirrors another project's API (raylib here), pin the release you target
+and re-check it instead of trusting an old design note. Latest raylib is 6.2 (2026-10-15).
+Compare types programmatically (strip comments, parse enums/values, colour macros, struct
+fields and signatures) and diff the upstream function bodies of what you implement; then
+run one host assertion per behavioural delta. `[measured: v2d audit 2026-12-25]`
+
+Deltas 5.5→6.2 worth knowing: `Draw*LinesEx` outlines accept negative `thick` (grow
+outward) and fall back to filled shapes when the stroke covers the shape;
+`DrawTriangleLinesEx` scales about the incenter (`1 - thick/inradius`); `ColorFromHSV`
+truncates; `SetConfigFlags` ORs flags and warns after init; `GetFPS` is a 30-sample
+rolling frame-time average (one sample per ~16.7 ms); Camera2D uses raw zoom;
+`LoadFontData` stores only glyphs present in the font; `Vector2*` math moved to
+`raymath.h`; `GetTextureWidth/Height` were removed. Keep removed/moved helpers in your
+header as a superset if old code uses them. `[public: raylib 6.2 src, 2026-12-25]`
+
+GXM single-channel texture formats use A,B,G,R suffix order: `A8 = U8_R000`,
+`R8 = U8_000R`, `U8_R111` samples `(1,1,1,coverage)` (byte in alpha) — the format a glyph
+atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
+
 ## Pitfalls (seeded from v2d)
 
 - Aligned buffer helper must reserve room for its bookkeeping word — writing at `p[-1]` of a
@@ -257,6 +278,12 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   transparent premultiplied vertices for stencil/helper quads instead.
 - Always set front and back depth/stencil state (two-sided enabled) so winding cannot
   select an unset back-face state.
+- An old compatibility baseline in the design doc is a bug waiting to happen: check the
+  upstream release list and audit behaviour, not just signatures (LL-034).
+- A 1-second frame counter for `GetFPS` diverges from raylib's 30-sample rolling average;
+  `DrawFPS` numbers differ between the two algorithms.
+- `DrawTextureNPatch`/`DrawRectangleLinesEx` edge rules changed between raylib versions;
+  re-read the current body before calling a port "compatible".
 
 ## Where the full material lives during v2d development
 

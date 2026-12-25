@@ -1,5 +1,7 @@
 #include "v2d_time.h"
 
+#include <math.h>
+
 int v2d_vblank_interval_for_fps(int fps)
 {
     if (fps <= 0) return 0;
@@ -15,31 +17,39 @@ double v2d_us_to_seconds(uint64_t us)
 
 void v2d_fps_init(V2dFpsCounter *c, uint64_t now_us)
 {
-    c->window_start_us = now_us;
-    c->window_frames = 0u;
+    c->index = 0;
+    c->captured = 0;
+    c->average = 0.0f;
+    c->last_us = now_us;
     c->fps = 0;
+    for (int i = 0; i < V2D_FPS_SAMPLES; i++) c->history[i] = 0.0f;
 }
 
-void v2d_fps_tick(V2dFpsCounter *c, uint64_t now_us)
+void v2d_fps_tick(V2dFpsCounter *c, uint64_t now_us, float frame_time)
 {
-    if (now_us < c->window_start_us) {
-        c->window_start_us = now_us;
-        c->window_frames = 0u;
+    if (now_us < c->last_us) {
+        v2d_fps_init(c, now_us);
+        return;
+    }
+    if (frame_time <= 0.0f) {
         c->fps = 0;
         return;
     }
 
-    c->window_frames++;
-    uint64_t elapsed = now_us - c->window_start_us;
-    if (elapsed >= 1000000ull) {
-        if (elapsed > 2000000ull) {
-            c->fps = 0;
-        } else {
-            uint64_t fps = ((uint64_t)c->window_frames * 1000000ull + elapsed / 2ull) / elapsed;
-            c->fps = (int)fps;
-        }
-        c->window_start_us = now_us;
-        c->window_frames = 0u;
+    /* 0.5 s window over 30 samples: one sample per 0.5/30 s of elapsed time. */
+    if ((now_us - c->last_us) * (uint64_t)V2D_FPS_SAMPLES > 500000ull) {
+        c->last_us = now_us;
+        c->index = (c->index + 1) % V2D_FPS_SAMPLES;
+        c->average -= c->history[c->index];
+        c->history[c->index] = frame_time / (float)V2D_FPS_SAMPLES;
+        c->average += c->history[c->index];
+        if (c->captured < V2D_FPS_SAMPLES) c->captured++;
+    }
+
+    if (c->captured > 0 && c->average > 0.0f) {
+        c->fps = (int)roundf((float)c->captured / (c->average * (float)V2D_FPS_SAMPLES));
+    } else {
+        c->fps = 0;
     }
 }
 

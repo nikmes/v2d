@@ -18,6 +18,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-texture-upload-and-sprites.md](gxm-texture-upload-and-sprites.md) | Image decode, GXM texture layout/pool/handles, textured program and sprites |
 | [gxm-render-targets-and-blend-modes.md](gxm-render-targets-and-blend-modes.md) | Offscreen RTs, multi-scene frames and raylib blend mode factors |
 | [vita-linker-headroom.md](vita-linker-headroom.md) | Fix `vita-elf-create` text/data segment overlap when text passes 64 KiB |
+| [raylib-62-compatibility-audit.md](raylib-62-compatibility-audit.md) | Check/align our API and behaviour against a raylib release (6.2 baseline, outline/colour/FPS deltas) |
 
 ## Recipe format
 

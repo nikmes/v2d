@@ -34,24 +34,31 @@ int main(void)
     v2d_fps_init(&c, 0ull);
     CHECK(v2d_fps_get(&c) == 0);
 
-    for (uint64_t i = 1; i <= 60; i++) {
-        v2d_fps_tick(&c, i * 16667ull);
+    /* raylib 6.2 GetFPS(): 30-sample rolling average of frame times. */
+    uint64_t t = 0;
+    for (int i = 0; i < 60; i++) {
+        t += 16667ull;
+        v2d_fps_tick(&c, t, 0.016667f);
     }
     CHECK(v2d_fps_get(&c) == 60);
 
-    uint64_t t = 60ull * 16667ull;
-    for (int i = 0; i < 31; i++) {
-        t += 33333ull;
-        v2d_fps_tick(&c, t);
+    for (int i = 0; i < 60; i++) {
+        t += 33334ull;
+        v2d_fps_tick(&c, t, 0.033334f);
     }
     CHECK(v2d_fps_get(&c) == 30);
 
-    /* A long clock gap resets the window instead of reporting a bogus rate. */
-    v2d_fps_tick(&c, t + 3000000ull);
+    /* A zero frame time reports 0 fps (raylib behaviour). */
+    v2d_fps_tick(&c, t + 16667ull, 0.0f);
     CHECK(v2d_fps_get(&c) == 0);
 
+    /* One long frame dips the average instead of reporting a bogus peak. */
+    t += 3000000ull;
+    v2d_fps_tick(&c, t, 3.0f);
+    CHECK(v2d_fps_get(&c) > 0 && v2d_fps_get(&c) < 20);
+
     /* Clock going backwards resets cleanly. */
-    v2d_fps_tick(&c, 0ull);
+    v2d_fps_tick(&c, 0ull, 0.02f);
     CHECK(v2d_fps_get(&c) == 0);
 
     if (s_failures) {

@@ -117,7 +117,11 @@ bool IsWindowReady(void)
 
 void SetConfigFlags(unsigned int flags)
 {
-    s_config_flags = flags;
+    if (s_ready) {
+        TraceLog(LOG_WARNING, "WINDOW: SetConfigFlags called after window initialization, Use "
+                              "\"SetWindowState\" to set flags instead");
+    }
+    s_config_flags |= flags;
 }
 
 void BeginDrawing(void)
@@ -139,7 +143,7 @@ void EndDrawing(void)
     SceUInt64 now = sceKernelGetProcessTimeWide();
     float dt = (float)v2d_us_to_seconds(now - s_frame_start_us);
     if (dt > 0.0f) s_frame_time = dt;
-    v2d_fps_tick(&s_fps, now);
+    v2d_fps_tick(&s_fps, now, dt);
 
     s_frames_logged++;
     if ((s_frames_logged % 60u) == 0u) {
