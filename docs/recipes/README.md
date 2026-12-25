@@ -11,6 +11,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vitacompanion-deploy-log.md](vitacompanion-deploy-log.md) | Building, deploying to a real Vita and collecting log/pixel evidence |
 | [frame-fences-and-deferred-frees.md](frame-fences-and-deferred-frees.md) | Reusing per-frame GPU memory and freeing GPU blocks without `sceGxmFinish` |
 | [vita-tracelog-and-file-io.md](vita-tracelog-and-file-io.md) | TraceLog, file helpers, path policy, weak heap defaults and clean exit |
+| [gxm-2d-quad-pipeline.md](gxm-2d-quad-pipeline.md) | Packed 12-byte vertices, static quad IB, command/vertex rings and submit order |
+| [gxm-host-mock-test.md](gxm-host-mock-test.md) | Compile the real GXM-only gfx files on the host against a shadow `psp2/gxm.h` |
 
 ## Recipe format
 

@@ -1,0 +1,67 @@
+#ifndef V2D_GFX_H
+#define V2D_GFX_H
+
+#include <stdint.h>
+
+#include <psp2/gxm.h>
+
+#include "v2d_batch.h"
+
+/* Logging hook: platform implements this (Vita log sink; host mock prints). */
+void v2d__gfx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+typedef struct V2dGfxShaderSet {
+    const SceGxmProgram *quad_v;
+    const SceGxmProgram *solid_f;
+    const SceGxmProgram *clear_v;
+    const SceGxmProgram *clear_f;
+} V2dGfxShaderSet;
+
+typedef struct V2dGfxProgram {
+    SceGxmVertexProgram *vp;
+    SceGxmFragmentProgram *fp;
+    const SceGxmProgramParameter *u_screen;
+    const SceGxmProgramParameter *u_clear_color;
+} V2dGfxProgram;
+
+typedef struct V2dGfxStats {
+    uint32_t draw_calls;
+    uint32_t vertices;
+    uint32_t commands;
+    uint32_t frames;
+} V2dGfxStats;
+
+typedef struct V2dGfxState {
+    const V2dGfxProgram *program;
+    const void *vertex_stream;
+    const SceGxmTexture *texture;
+    int viewport_set;
+    int viewport_w;
+    int viewport_h;
+    int scissor_set;
+    int scissor_x;
+    int scissor_y;
+    int scissor_w;
+    int scissor_h;
+} V2dGfxState;
+
+/* Program cache (v2d_gfx_program.c) */
+int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *shaders);
+void v2d__gfx_programs_shutdown(SceGxmShaderPatcher *patcher);
+const V2dGfxProgram *v2d__gfx_program_get(uint8_t program, uint8_t blend);
+
+/* State cache (v2d_gfx_state.c) */
+void v2d__gfx_state_reset(V2dGfxState *st);
+int v2d__gfx_state_set_program(V2dGfxState *st, SceGxmContext *ctx, const V2dGfxProgram *program);
+int v2d__gfx_state_set_stream(V2dGfxState *st, SceGxmContext *ctx, const void *stream);
+int v2d__gfx_state_set_viewport(V2dGfxState *st, SceGxmContext *ctx, int width, int height);
+int v2d__gfx_state_set_scissor(V2dGfxState *st, int x, int y, int w, int h);
+int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture);
+
+/* Submit (v2d_gfx_submit.c) */
+void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
+                     const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
+                     const void *clear_verts, const void *clear_indices,
+                     int screen_w, int screen_h, V2dGfxStats *stats);
+
+#endif /* V2D_GFX_H */

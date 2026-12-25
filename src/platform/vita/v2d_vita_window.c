@@ -23,6 +23,7 @@ static float s_frame_time;
 static V2dFpsCounter s_fps;
 static unsigned int s_frames_logged;
 static int s_clear_error_logged;
+static int s_draw_error_logged;
 static unsigned int s_config_flags;
 
 static void log_platform_info(void)
@@ -69,6 +70,7 @@ void InitWindow(int width, int height, const char *title)
     s_frame_time = 0.0f;
     s_frames_logged = 0;
     s_clear_error_logged = 0;
+    s_draw_error_logged = 0;
     v2d_fps_init(&s_fps, s_start_us);
     s_ready = 1;
 
@@ -149,12 +151,25 @@ void EndDrawing(void)
 void ClearBackground(Color color)
 {
     if (!s_ready) return;
-    int e = v2d__shaders_draw_clear(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f,
-                                    color.a / 255.0f);
-    if (e < 0 && !s_clear_error_logged) {
+    if (v2d__gxm_record_clear(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f,
+                              color.a / 255.0f) < 0 && !s_clear_error_logged) {
         s_clear_error_logged = 1;
-        TraceLog(LOG_ERROR, "ClearBackground: draw failed 0x%08X", (unsigned int)e);
+        TraceLog(LOG_ERROR, "ClearBackground: record failed");
     }
+}
+
+void v2d_draw_quad(float x, float y, float w, float h, unsigned int rgba)
+{
+    if (!s_ready) return;
+    if (v2d__gxm_record_quad(x, y, w, h, rgba) < 0 && !s_draw_error_logged) {
+        s_draw_error_logged = 1;
+        TraceLog(LOG_ERROR, "v2d_draw_quad: record failed");
+    }
+}
+
+void v2d_flush(void)
+{
+    if (s_ready) v2d__gxm_flush();
 }
 
 void v2d_set_vblank_interval(int vblanks)

@@ -12,3 +12,24 @@ v2d_add_test(test_time test_time.c)
 v2d_add_test(test_path test_path.c)
 v2d_add_test(test_lifecycle test_lifecycle.c)
 v2d_add_test(test_log test_log.c)
+v2d_add_test(test_vertex test_vertex.c)
+v2d_add_test(test_ring test_ring.c)
+v2d_add_test(test_batch test_batch.c)
+
+add_executable(test_gxm_mock
+    test_gxm_mock.c
+    gxm_mock/gxm_mock.c
+    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_program.c
+    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_state.c
+    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_submit.c
+)
+target_link_libraries(test_gxm_mock PRIVATE v2d)
+target_include_directories(test_gxm_mock PRIVATE
+    ${CMAKE_SOURCE_DIR}/tests/gxm_mock/include
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/core
+    ${CMAKE_SOURCE_DIR}/src/gfx/vita
+    ${CMAKE_SOURCE_DIR}/tests/gxm_mock
+)
+target_compile_definitions(test_gxm_mock PRIVATE V2D_GXM_MOCK=1)
+add_test(NAME test_gxm_mock COMMAND test_gxm_mock)

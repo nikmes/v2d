@@ -133,3 +133,51 @@ with relative = cwd `app0:`; the writable root is created at init.
 `LOG_DEBUG` line was absent at default `LOG_INFO`; host `test_log`/`test_path` pass.
 **Action:** `src/core/v2d_log.c`, `src/core/v2d_path.c`, `v2d_vita_log.c`,
 `v2d_vita_file.c`; recipe `recipes/vita-tracelog-and-file-io.md`.
+
+## Sprint 02 — GXM pipeline and batcher (2026-12-25)
+
+### LL-014 — The 12-byte vertex layout and `quad_v` screen transform work on GXM
+
+`aPos` S16×2 (unnormalised, 1/16 px) at offset 0, `aUV` F16×2 at offset 4, `aColor` U8N×4
+at offset 8, stride 12, stream indexSource U16; the vertex shader divides positions by
+16 and applies `uScreen = (2/w, -2/h, -1, 1)` from the vertex default uniform buffer.
+`quad_v` compiled to 384 B and `solid_f` to 204 B; a red quad at (380,200,200,150) drew
+exactly at the screen centre.
+**Evidence:** `pixel0=0xFFA06020` (clear) and `center=0xFF0000FF` (red) on hardware;
+stats `draws=1200 vertices=4200 commands=1200 frames=600`.
+**Action:** `shaders/quad_v.cg`, `shaders/solid_f.cg`, `src/core/v2d_vertex.c`,
+`src/gfx/vita/v2d_gfx_program.c`; recipe `recipes/gxm-2d-quad-pipeline.md`.
+
+### LL-015 — Record into per-frame rings, submit once in `EndDrawing`
+
+`ClearBackground` and `v2d_draw_quad` append vertices (48 B per quad) and 32-byte
+`V2dDrawCmd`s into the frame segment `(frame-1)%3`; the batcher merges consecutive
+same-state quads (max 16,000/run) and flushes on state change/clear/cap/`v2d_flush`.
+`EndDrawing` walks commands — clear uses `clear_v/clear_f` + fragment default
+`uClearColor`; solid runs use `quad_v/solid_f` + vertex default `uScreen` — then ends the
+scene with the notification. GXM draw calls happen only in `EndDrawing`.
+**Evidence:** same run as LL-014; host `test_batch` covers merge/split/clear/cap/overflow.
+**Action:** `src/core/v2d_batch.c`, `src/core/v2d_ring.c`,
+`src/gfx/vita/v2d_gfx_submit.c`; D-020.
+
+### LL-016 — A shadow `psp2/gxm.h` mock lets the real GXM-only gfx files run on the host
+
+Keep program/state/submit free of Vita-only headers and compile them with
+`tests/gxm_mock/include` first (`V2D_GXM_MOCK=1`). The mock synthesises shader parameters
+by name, validates attribute formats/offsets vs stride, blend presence, duplicate program
+suppression, uniform reserve/set, stream/index pointers inside registered buffers and
+draw counts/order.
+**Evidence:** `test_gxm_mock` passes (11/11 host tests overall); program init creates 2
+vertex programs (clear stride 8, quad stride 12 with 3 attrs) and 3 fragment programs (1
+with blend, 2 without).
+**Action:** `tests/gxm_mock/`, `tests/test_gxm_mock.c`; recipe `recipes/gxm-host-mock-test.md`.
+
+### LL-017 — Shutdown must poll fences, drain deferred frees and log stats
+
+S01's platform integration did not actually call `v2d_frame_sync_poll` /
+`v2d_defer_drain` in shutdown (only the portable queue was tested). S02 added them after
+`sceGxmFinish`, plus the `stats:` line; no pending blocks and correct counters now appear.
+**Evidence:** hardware shutdown log `framebuffer check ...`, `stats: draws=...`, then
+`shutdown: complete`.
+**Action:** `v2d__gxm_shutdown` in `v2d_vita_gxm.c`; future sprints that add deferred
+frees must re-check this path.

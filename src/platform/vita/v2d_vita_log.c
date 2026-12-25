@@ -1,5 +1,6 @@
 #include "v2d_vita_internal.h"
 #include "v2d_log.h"
+#include "v2d_gfx.h"
 
 #include "raylib.h"
 
@@ -71,6 +72,14 @@ void SetTraceLogCallback(TraceLogCallback callback)
 }
 
 void v2d__log(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    log_emit(LOG_INFO, fmt, args);
+    va_end(args);
+}
+
+void v2d__gfx_log(const char *fmt, ...)
 {
     va_list args;
     va_start(args, fmt);

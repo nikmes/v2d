@@ -1,0 +1,191 @@
+#ifndef V2D_GXM_MOCK_H
+#define V2D_GXM_MOCK_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct SceGxmContext SceGxmContext;
+typedef struct SceGxmRenderTarget SceGxmRenderTarget;
+typedef struct SceGxmShaderPatcher SceGxmShaderPatcher;
+typedef struct SceGxmRegisteredProgram SceGxmRegisteredProgram;
+typedef SceGxmRegisteredProgram *SceGxmShaderPatcherId;
+typedef struct SceGxmProgram SceGxmProgram;
+typedef struct SceGxmProgramParameter {
+    const char *name;
+    unsigned int resource;
+    unsigned int container;
+} SceGxmProgramParameter;
+typedef struct SceGxmVertexProgram SceGxmVertexProgram;
+typedef struct SceGxmFragmentProgram SceGxmFragmentProgram;
+typedef struct SceGxmTexture { int mock; } SceGxmTexture;
+
+typedef enum SceGxmProgramType {
+    SCE_GXM_VERTEX_PROGRAM = 0,
+    SCE_GXM_FRAGMENT_PROGRAM = 1
+} SceGxmProgramType;
+
+typedef enum SceGxmAttributeFormat {
+    SCE_GXM_ATTRIBUTE_FORMAT_U8 = 0,
+    SCE_GXM_ATTRIBUTE_FORMAT_S8,
+    SCE_GXM_ATTRIBUTE_FORMAT_U16,
+    SCE_GXM_ATTRIBUTE_FORMAT_S16,
+    SCE_GXM_ATTRIBUTE_FORMAT_U8N,
+    SCE_GXM_ATTRIBUTE_FORMAT_S8N,
+    SCE_GXM_ATTRIBUTE_FORMAT_U16N,
+    SCE_GXM_ATTRIBUTE_FORMAT_S16N,
+    SCE_GXM_ATTRIBUTE_FORMAT_F16,
+    SCE_GXM_ATTRIBUTE_FORMAT_F32,
+    SCE_GXM_ATTRIBUTE_FORMAT_UNTYPED
+} SceGxmAttributeFormat;
+
+typedef enum SceGxmOutputRegisterFormat {
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_DECLARED = 0,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_CHAR4,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_USHORT2,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_SHORT2,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF2,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_FLOAT2,
+    SCE_GXM_OUTPUT_REGISTER_FORMAT_FLOAT
+} SceGxmOutputRegisterFormat;
+
+typedef enum SceGxmMultisampleMode {
+    SCE_GXM_MULTISAMPLE_NONE = 0,
+    SCE_GXM_MULTISAMPLE_2X,
+    SCE_GXM_MULTISAMPLE_4X
+} SceGxmMultisampleMode;
+
+typedef enum SceGxmIndexFormat {
+    SCE_GXM_INDEX_FORMAT_U16 = 0x00000000u,
+    SCE_GXM_INDEX_FORMAT_U32 = 0x01000000u
+} SceGxmIndexFormat;
+
+typedef enum SceGxmPrimitiveType {
+    SCE_GXM_PRIMITIVE_TRIANGLES = 0x00000000u,
+    SCE_GXM_PRIMITIVE_LINES = 0x04000000u,
+    SCE_GXM_PRIMITIVE_POINTS = 0x08000000u,
+    SCE_GXM_PRIMITIVE_TRIANGLE_STRIP = 0x0C000000u,
+    SCE_GXM_PRIMITIVE_TRIANGLE_FAN = 0x10000000u,
+    SCE_GXM_PRIMITIVE_TRIANGLE_EDGES = 0x14000000u
+} SceGxmPrimitiveType;
+
+typedef enum SceGxmIndexSource {
+    SCE_GXM_INDEX_SOURCE_INDEX_16BIT = 0,
+    SCE_GXM_INDEX_SOURCE_INDEX_32BIT = 1,
+    SCE_GXM_INDEX_SOURCE_INSTANCE_16BIT = 2,
+    SCE_GXM_INDEX_SOURCE_INSTANCE_32BIT = 3
+} SceGxmIndexSource;
+
+typedef enum SceGxmBlendFunc {
+    SCE_GXM_BLEND_FUNC_NONE = 0,
+    SCE_GXM_BLEND_FUNC_ADD,
+    SCE_GXM_BLEND_FUNC_SUBTRACT,
+    SCE_GXM_BLEND_FUNC_REVERSE_SUBTRACT,
+    SCE_GXM_BLEND_FUNC_MIN,
+    SCE_GXM_BLEND_FUNC_MAX
+} SceGxmBlendFunc;
+
+typedef enum SceGxmBlendFactor {
+    SCE_GXM_BLEND_FACTOR_ZERO = 0,
+    SCE_GXM_BLEND_FACTOR_ONE,
+    SCE_GXM_BLEND_FACTOR_SRC_COLOR,
+    SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
+    SCE_GXM_BLEND_FACTOR_SRC_ALPHA,
+    SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    SCE_GXM_BLEND_FACTOR_DST_COLOR,
+    SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
+    SCE_GXM_BLEND_FACTOR_DST_ALPHA,
+    SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
+    SCE_GXM_BLEND_FACTOR_SRC_ALPHA_SATURATE,
+    SCE_GXM_BLEND_FACTOR_DST_ALPHA_SATURATE
+} SceGxmBlendFactor;
+
+typedef enum SceGxmColorMask {
+    SCE_GXM_COLOR_MASK_NONE = 0,
+    SCE_GXM_COLOR_MASK_A = (1 << 0),
+    SCE_GXM_COLOR_MASK_R = (1 << 1),
+    SCE_GXM_COLOR_MASK_G = (1 << 2),
+    SCE_GXM_COLOR_MASK_B = (1 << 3),
+    SCE_GXM_COLOR_MASK_ALL = (SCE_GXM_COLOR_MASK_A | SCE_GXM_COLOR_MASK_B |
+                              SCE_GXM_COLOR_MASK_G | SCE_GXM_COLOR_MASK_R)
+} SceGxmColorMask;
+
+typedef enum SceGxmViewportMode {
+    SCE_GXM_VIEWPORT_DISABLED = 0x00010000u,
+    SCE_GXM_VIEWPORT_ENABLED = 0x00000000u
+} SceGxmViewportMode;
+
+typedef struct SceGxmVertexAttribute {
+    uint16_t streamIndex;
+    uint16_t offset;
+    uint8_t format;
+    uint8_t componentCount;
+    uint16_t regIndex;
+} SceGxmVertexAttribute;
+
+typedef struct SceGxmVertexStream {
+    uint16_t stride;
+    uint16_t indexSource;
+} SceGxmVertexStream;
+
+typedef struct SceGxmBlendInfo {
+    uint8_t colorMask;
+    uint8_t colorFunc : 4;
+    uint8_t alphaFunc : 4;
+    uint8_t colorSrc : 4;
+    uint8_t colorDst : 4;
+    uint8_t alphaSrc : 4;
+    uint8_t alphaDst : 4;
+} SceGxmBlendInfo;
+
+int sceGxmProgramCheck(const SceGxmProgram *program);
+const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgram *program,
+                                                              const char *name);
+unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter *parameter);
+unsigned int sceGxmProgramParameterGetContainerIndex(const SceGxmProgramParameter *parameter);
+
+int sceGxmShaderPatcherRegisterProgram(SceGxmShaderPatcher *patcher, const SceGxmProgram *program,
+                                      SceGxmShaderPatcherId *id);
+int sceGxmShaderPatcherUnregisterProgram(SceGxmShaderPatcher *patcher, SceGxmShaderPatcherId id);
+int sceGxmShaderPatcherCreateVertexProgram(SceGxmShaderPatcher *patcher, SceGxmShaderPatcherId id,
+                                           const SceGxmVertexAttribute *attributes,
+                                           unsigned int attributeCount,
+                                           const SceGxmVertexStream *streams,
+                                           unsigned int streamCount,
+                                           SceGxmVertexProgram **vertexProgram);
+int sceGxmShaderPatcherCreateFragmentProgram(SceGxmShaderPatcher *patcher, SceGxmShaderPatcherId id,
+                                             SceGxmOutputRegisterFormat outputFormat,
+                                             SceGxmMultisampleMode multisampleMode,
+                                             const SceGxmBlendInfo *blendInfo,
+                                             const SceGxmProgram *vertexProgram,
+                                             SceGxmFragmentProgram **fragmentProgram);
+int sceGxmShaderPatcherReleaseVertexProgram(SceGxmShaderPatcher *patcher,
+                                            SceGxmVertexProgram *vertexProgram);
+int sceGxmShaderPatcherReleaseFragmentProgram(SceGxmShaderPatcher *patcher,
+                                              SceGxmFragmentProgram *fragmentProgram);
+
+void sceGxmSetVertexProgram(SceGxmContext *context, const SceGxmVertexProgram *vertexProgram);
+void sceGxmSetFragmentProgram(SceGxmContext *context, const SceGxmFragmentProgram *fragmentProgram);
+int sceGxmSetVertexStream(SceGxmContext *context, unsigned int streamIndex, const void *streamData);
+int sceGxmSetFragmentTexture(SceGxmContext *context, unsigned int textureIndex,
+                             const SceGxmTexture *texture);
+int sceGxmReserveVertexDefaultUniformBuffer(SceGxmContext *context, void **uniformBuffer);
+int sceGxmReserveFragmentDefaultUniformBuffer(SceGxmContext *context, void **uniformBuffer);
+int sceGxmSetUniformDataF(void *uniformBuffer, const SceGxmProgramParameter *parameter,
+                          unsigned int componentOffset, unsigned int componentCount,
+                          const float *sourceData);
+int sceGxmDraw(SceGxmContext *context, SceGxmPrimitiveType primType, SceGxmIndexFormat indexType,
+               const void *indexData, unsigned int indexCount);
+void sceGxmSetViewportEnable(SceGxmContext *context, SceGxmViewportMode enable);
+void sceGxmSetViewport(SceGxmContext *context, float xOffset, float xScale, float yOffset,
+                       float yScale, float zOffset, float zScale);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* V2D_GXM_MOCK_H */

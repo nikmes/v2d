@@ -1,0 +1,5 @@
+/* v2d solid fragment program: premultiplied vertex colour. */
+half4 main(half4 vColor : COLOR0) : COLOR
+{
+    return vColor;
+}

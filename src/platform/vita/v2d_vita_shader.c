@@ -1,7 +1,7 @@
 /*
- * v2d Sprint 00 shader path: compile the fixed Cg sources with SceShaccCg
+ * v2d shader provider: compile the fixed Cg sources with SceShaccCg
  * (libshacccg.suprx supplied by the user), cache the resulting GXP blobs under
- * ux0:data/VITD00001/shaders, and create the clear vertex/fragment programs.
+ * ux0:data/VITD00001/shaders, and hand the blobs to the program layer.
  */
 #include "v2d_vita_internal.h"
 #include "v2d_builtin_shaders.h"
@@ -17,6 +17,7 @@
 
 #define V2D_SHADER_CACHE_TAG 0x76326431u /* "v2d1" */
 #define V2D_GXP_MAX_SIZE (64u * 1024u)
+#define V2D_SHADER_COUNT 4u
 
 typedef struct V2dShaderDesc {
     const char *name;
@@ -26,31 +27,17 @@ typedef struct V2dShaderDesc {
     SceGxmProgramType type;
 } V2dShaderDesc;
 
-static const V2dShaderDesc k_shaders[] = {
+static const V2dShaderDesc k_shaders[V2D_SHADER_COUNT] = {
     { "clear_v", "clear_v.cg", v2d_cg_clear_v, v2d_cg_clear_v_size, SCE_GXM_VERTEX_PROGRAM },
     { "clear_f", "clear_f.cg", v2d_cg_clear_f, v2d_cg_clear_f_size, SCE_GXM_FRAGMENT_PROGRAM },
+    { "quad_v", "quad_v.cg", v2d_cg_quad_v, v2d_cg_quad_v_size, SCE_GXM_VERTEX_PROGRAM },
+    { "solid_f", "solid_f.cg", v2d_cg_solid_f, v2d_cg_solid_f_size, SCE_GXM_FRAGMENT_PROGRAM },
 };
 
 static SceUID s_shacccg_mod = -1;
-
-static void *cg_malloc(unsigned int size)
-{
-    return malloc((size_t)size);
-}
-
-static void cg_free(void *ptr)
-{
-    free(ptr);
-}
-static unsigned char *s_blob[2];
-static unsigned int s_blob_size[2];
-static SceGxmShaderPatcherId s_id[2];
-static SceGxmVertexProgram *s_clear_vp;
-static SceGxmFragmentProgram *s_clear_fp;
-static const SceGxmProgramParameter *s_clear_color_param;
-static SceUID s_geom_uid = -1;
-static void *s_clear_verts;
-static void *s_clear_indices;
+static unsigned char *s_blobs[V2D_SHADER_COUNT];
+static unsigned int s_blob_sizes[V2D_SHADER_COUNT];
+static int s_loaded;
 
 static void *alloc_aligned(size_t size, size_t align)
 {
@@ -130,6 +117,9 @@ static int write_file(const char *path, const void *data, unsigned int size)
     return total == (int)size ? 0 : -1;
 }
 
+static void *cg_malloc(unsigned int size);
+static void cg_free(void *ptr);
+
 static int load_shacccg(void)
 {
     if (s_shacccg_mod >= 0) return 0;
@@ -174,6 +164,16 @@ static void cg_release_file(const SceShaccCgSourceFile *file, const SceShaccCgCo
 {
     (void)file;
     (void)options;
+}
+
+static void *cg_malloc(unsigned int size)
+{
+    return malloc((size_t)size);
+}
+
+static void cg_free(void *ptr)
+{
+    free(ptr);
 }
 
 static int validate_gxp(const V2dShaderDesc *d, const unsigned char *blob, unsigned int size)
@@ -312,151 +312,39 @@ static unsigned char *get_shader(const V2dShaderDesc *d, unsigned int *out_size)
 
 int v2d__shaders_init(void)
 {
-    SceGxmShaderPatcher *patcher = v2d__gxm_patcher();
-    if (!patcher) return -1;
+    if (s_loaded) return 0;
 
-    for (int i = 0; i < 2; i++) {
-        s_blob[i] = get_shader(&k_shaders[i], &s_blob_size[i]);
-        if (!s_blob[i]) {
+    for (unsigned int i = 0; i < V2D_SHADER_COUNT; i++) {
+        s_blobs[i] = get_shader(&k_shaders[i], &s_blob_sizes[i]);
+        if (!s_blobs[i]) {
             v2d__log("shaders: failed to obtain %s", k_shaders[i].name);
-            goto fail;
-        }
-        int e = sceGxmShaderPatcherRegisterProgram(patcher, (const SceGxmProgram *)s_blob[i], &s_id[i]);
-        if (e < 0) {
-            v2d__log("shaders: RegisterProgram %s failed 0x%08X", k_shaders[i].name, (unsigned int)e);
-            goto fail;
+            v2d__shaders_shutdown();
+            return -1;
         }
     }
-
-    const SceGxmProgram *vgxp = (const SceGxmProgram *)s_blob[0];
-    const SceGxmProgram *fgxp = (const SceGxmProgram *)s_blob[1];
-
-    const SceGxmProgramParameter *pos_param = sceGxmProgramFindParameterByName(vgxp, "aPosition");
-    if (!pos_param) {
-        v2d__log("shaders: clear_v has no aPosition attribute");
-        goto fail;
-    }
-
-    SceGxmVertexAttribute attr;
-    memset(&attr, 0, sizeof(attr));
-    attr.streamIndex = 0;
-    attr.offset = 0;
-    attr.format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
-    attr.componentCount = 2;
-    attr.regIndex = (uint16_t)sceGxmProgramParameterGetResourceIndex(pos_param);
-
-    SceGxmVertexStream stream;
-    stream.stride = 8;
-    stream.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
-
-    int e = sceGxmShaderPatcherCreateVertexProgram(patcher, s_id[0], &attr, 1, &stream, 1, &s_clear_vp);
-    if (e < 0) {
-        v2d__log("shaders: CreateVertexProgram failed 0x%08X", (unsigned int)e);
-        goto fail;
-    }
-
-    e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_id[1],
-                                                 SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
-                                                 SCE_GXM_MULTISAMPLE_NONE, NULL, vgxp, &s_clear_fp);
-    if (e < 0) {
-        v2d__log("shaders: CreateFragmentProgram failed 0x%08X", (unsigned int)e);
-        goto fail;
-    }
-
-    s_clear_color_param = sceGxmProgramFindParameterByName(fgxp, "uClearColor");
-    if (!s_clear_color_param) {
-        v2d__log("shaders: warning: clear_f has no uClearColor uniform");
-    }
-
-    void *geom = v2d__gpu_alloc("v2d_clear_geom", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
-                                4096, &s_geom_uid, 1);
-    if (!geom) goto fail;
-    memset(geom, 0, 4096);
-
-    float *verts = (float *)geom;
-    verts[0] = -1.0f; verts[1] = -1.0f;
-    verts[2] =  3.0f; verts[3] = -1.0f;
-    verts[4] = -1.0f; verts[5] =  3.0f;
-
-    uint16_t *indices = (uint16_t *)((unsigned char *)geom + 64);
-    indices[0] = 0; indices[1] = 1; indices[2] = 2;
-
-    s_clear_verts = verts;
-    s_clear_indices = indices;
-
-    v2d__log("shaders: ready (clear program)");
+    s_loaded = 1;
+    v2d__log("shaders: ready (%u blobs)", V2D_SHADER_COUNT);
     return 0;
-
-fail:
-    v2d__shaders_shutdown();
-    return -1;
 }
 
 void v2d__shaders_shutdown(void)
 {
-    SceGxmShaderPatcher *patcher = v2d__gxm_patcher();
-    v2d__log("shaders_shutdown: begin (patcher=%p vp=%p fp=%p)", (void *)patcher,
-             (void *)s_clear_vp, (void *)s_clear_fp);
-
-    if (patcher) {
-        if (s_clear_vp) {
-            sceGxmShaderPatcherReleaseVertexProgram(patcher, s_clear_vp);
-            s_clear_vp = NULL;
-        }
-        v2d__log("shaders_shutdown: vertex program released");
-        if (s_clear_fp) {
-            sceGxmShaderPatcherReleaseFragmentProgram(patcher, s_clear_fp);
-            s_clear_fp = NULL;
-        }
-        v2d__log("shaders_shutdown: fragment program released");
-        for (int i = 0; i < 2; i++) {
-            if (s_id[i]) {
-                v2d__log("shaders_shutdown: unregister program %d", i);
-                sceGxmShaderPatcherUnregisterProgram(patcher, s_id[i]);
-                s_id[i] = NULL;
-            }
-        }
-        v2d__log("shaders_shutdown: programs unregistered");
+    for (unsigned int i = 0; i < V2D_SHADER_COUNT; i++) {
+        free_aligned(s_blobs[i]);
+        s_blobs[i] = NULL;
+        s_blob_sizes[i] = 0;
     }
-
-    v2d__log("shaders_shutdown: freeing geometry uid=%d ptr=%p", (int)s_geom_uid, s_clear_verts);
-    v2d__gpu_free(s_geom_uid, s_clear_verts);
-    s_geom_uid = -1;
-    s_clear_verts = NULL;
-    s_clear_indices = NULL;
-    s_clear_color_param = NULL;
-    v2d__log("shaders_shutdown: geometry freed");
-
-    for (int i = 0; i < 2; i++) {
-        free_aligned(s_blob[i]);
-        s_blob[i] = NULL;
-        s_blob_size[i] = 0;
-    }
-    v2d__log("shaders_shutdown: blobs freed");
+    s_loaded = 0;
 }
 
-int v2d__shaders_draw_clear(float r, float g, float b, float a)
+const unsigned char *v2d__shader_blob(const char *name, unsigned int *size)
 {
-    if (!s_clear_vp || !s_clear_fp || !s_clear_verts) return -1;
-    SceGxmContext *ctx = v2d__gxm_context();
-    if (!ctx) return -1;
-
-    sceGxmSetCullMode(ctx, SCE_GXM_CULL_NONE);
-    sceGxmSetTwoSidedEnable(ctx, SCE_GXM_TWO_SIDED_DISABLED);
-    sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
-    sceGxmSetFrontDepthFunc(ctx, SCE_GXM_DEPTH_FUNC_ALWAYS);
-    sceGxmSetFrontStencilFunc(ctx, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP,
-                              SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP, 0xFF, 0xFF);
-    sceGxmSetVertexProgram(ctx, s_clear_vp);
-    sceGxmSetFragmentProgram(ctx, s_clear_fp);
-
-    void *ub = NULL;
-    if (sceGxmReserveFragmentDefaultUniformBuffer(ctx, &ub) >= 0 && ub && s_clear_color_param) {
-        const float color[4] = { r, g, b, a };
-        sceGxmSetUniformDataF(ub, s_clear_color_param, 0, 4, color);
+    if (!name) return NULL;
+    for (unsigned int i = 0; i < V2D_SHADER_COUNT; i++) {
+        if (strcmp(k_shaders[i].name, name) == 0 && s_blobs[i]) {
+            if (size) *size = s_blob_sizes[i];
+            return s_blobs[i];
+        }
     }
-
-    sceGxmSetVertexStream(ctx, 0, s_clear_verts);
-    return sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
-                      s_clear_indices, 3);
+    return NULL;
 }

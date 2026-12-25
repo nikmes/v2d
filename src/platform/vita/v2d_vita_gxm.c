@@ -3,8 +3,10 @@
  * target, shader patcher, frame begin/end and shutdown.
  */
 #include "v2d_vita_internal.h"
+#include "v2d_batch.h"
 #include "v2d_defer.h"
 #include "v2d_frame_sync.h"
+#include "v2d_gfx.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +18,10 @@
 
 #define V2D_DISPLAY_COUNT 3
 #define V2D_MAX_PENDING_SWAPS 2
+#define V2D_RING_VERTEX_BYTES (1024u * 1024u)
+#define V2D_RING_CMD_BYTES (64u * 1024u)
+#define V2D_RING_SEG_BYTES (V2D_RING_VERTEX_BYTES + V2D_RING_CMD_BYTES)
+#define V2D_QUAD_IB_BYTES (V2D_BATCH_MAX_QUADS * 6u * 2u)
 
 typedef struct V2dDisplayData {
     void *address;
@@ -64,6 +70,17 @@ static struct {
     volatile unsigned int *notify;
     uint32_t submitted_frame;
     unsigned int frame_count;
+    void *clear_geom;
+    SceUID clear_geom_uid;
+    void *quad_ib;
+    SceUID quad_ib_uid;
+    void *frame_rings;
+    SceUID frame_rings_uid;
+    void *submit_vertex_base;
+    V2dBatch batch;
+    V2dGfxState gfx_state;
+    V2dGfxStats gfx_stats;
+    int batch_error_logged;
 } g;
 
 static unsigned int v2d__align_up(unsigned int x, unsigned int a)
@@ -195,6 +212,9 @@ int v2d__gxm_init(void)
     g.patcher_vusse_uid = -1;
     g.patcher_fusse_uid = -1;
     g.depth_uid = -1;
+    g.clear_geom_uid = -1;
+    g.quad_ib_uid = -1;
+    g.frame_rings_uid = -1;
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) g.display[i].uid = -1;
     v2d_defer_init(&g.defer);
     s_vblank_interval = 1;
@@ -262,6 +282,39 @@ int v2d__gxm_init(void)
     }
     sceGxmDepthStencilSurfaceSetBackgroundDepth(&g.depth_surface, 1.0f);
     sceGxmDepthStencilSurfaceSetBackgroundStencil(&g.depth_surface, 0);
+
+    g.clear_geom = v2d__gpu_alloc("v2d_clear_geom", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                                  4096, &g.clear_geom_uid, 1);
+    if (!g.clear_geom) goto fail;
+    memset(g.clear_geom, 0, 4096);
+    {
+        float *cv = (float *)g.clear_geom;
+        cv[0] = -1.0f; cv[1] = -1.0f;
+        cv[2] = 3.0f;  cv[3] = -1.0f;
+        cv[4] = -1.0f; cv[5] = 3.0f;
+        uint16_t *ci = (uint16_t *)((unsigned char *)g.clear_geom + 64);
+        ci[0] = 0; ci[1] = 1; ci[2] = 2;
+    }
+
+    g.quad_ib = v2d__gpu_alloc("v2d_quad_ib", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                               V2D_QUAD_IB_BYTES, &g.quad_ib_uid, 1);
+    if (!g.quad_ib) goto fail;
+    {
+        uint16_t *idx = (uint16_t *)g.quad_ib;
+        for (uint32_t i = 0; i < V2D_BATCH_MAX_QUADS; i++) {
+            uint16_t base = (uint16_t)(i * 4u);
+            idx[i * 6u + 0u] = base;
+            idx[i * 6u + 1u] = (uint16_t)(base + 1u);
+            idx[i * 6u + 2u] = (uint16_t)(base + 2u);
+            idx[i * 6u + 3u] = (uint16_t)(base + 2u);
+            idx[i * 6u + 4u] = (uint16_t)(base + 3u);
+            idx[i * 6u + 5u] = base;
+        }
+    }
+
+    g.frame_rings = v2d__gpu_alloc("v2d_frame_rings", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                                   V2D_RING_SEG_BYTES * V2D_FRAMES_IN_FLIGHT, &g.frame_rings_uid, 1);
+    if (!g.frame_rings) goto fail;
 
     const unsigned int vdm_size = SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE;
     const unsigned int vertex_size = SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE;
@@ -348,8 +401,24 @@ int v2d__gxm_init(void)
     }
 
     if (v2d__shaders_init() < 0) {
-        v2d__log("GXM: shader system init failed");
+        v2d__log("GXM: shader provider init failed");
         goto fail;
+    }
+    {
+        unsigned int blob_size = 0;
+        V2dGfxShaderSet shaders;
+        shaders.quad_v = (const SceGxmProgram *)v2d__shader_blob("quad_v", &blob_size);
+        shaders.solid_f = (const SceGxmProgram *)v2d__shader_blob("solid_f", &blob_size);
+        shaders.clear_v = (const SceGxmProgram *)v2d__shader_blob("clear_v", &blob_size);
+        shaders.clear_f = (const SceGxmProgram *)v2d__shader_blob("clear_f", &blob_size);
+        if (!shaders.quad_v || !shaders.solid_f || !shaders.clear_v || !shaders.clear_f) {
+            v2d__log("GXM: missing shader blob");
+            goto fail;
+        }
+        if (v2d__gfx_programs_init(g.patcher, &shaders) < 0) {
+            v2d__log("GXM: shader program init failed");
+            goto fail;
+        }
     }
 
     g.initialized = 1;
@@ -386,6 +455,26 @@ SceGxmShaderPatcher *v2d__gxm_patcher(void)
 unsigned int v2d__gxm_frame_count(void)
 {
     return g.frame_count;
+}
+
+int v2d__gxm_record_clear(float red, float green, float blue, float alpha)
+{
+    if (!g.initialized || !g.in_scene) return -1;
+    v2d_batch_clear(&g.batch, red, green, blue, alpha);
+    return v2d_batch_error(&g.batch) ? -1 : 0;
+}
+
+int v2d__gxm_record_quad(float x, float y, float w, float h, uint32_t rgba)
+{
+    if (!g.initialized || !g.in_scene) return -1;
+    v2d_batch_set_state(&g.batch, V2D_PROG_SOLID, V2D_BLEND_NORMAL);
+    if (v2d_batch_add_quad(&g.batch, x, y, w, h, rgba) < 0) return -1;
+    return 0;
+}
+
+void v2d__gxm_flush(void)
+{
+    if (g.initialized && g.in_scene) v2d_batch_flush(&g.batch);
 }
 
 static void defer_free_cb(void *ptr, uint32_t aux)
@@ -438,9 +527,17 @@ int v2d__gxm_begin(void)
     v2d_frame_sync_begin(&g.frame_sync);
     g.in_scene = 1;
 
-    sceGxmSetViewportEnable(g.context, SCE_GXM_VIEWPORT_ENABLED);
-    sceGxmSetViewport(g.context, V2D_SCREEN_WIDTH * 0.5f, V2D_SCREEN_WIDTH * 0.5f,
-                      V2D_SCREEN_HEIGHT * 0.5f, -(float)V2D_SCREEN_HEIGHT * 0.5f, 0.5f, 0.5f);
+    uint32_t frame_id = v2d_frame_sync_current(&g.frame_sync);
+    uint32_t seg = (frame_id - 1u) % V2D_FRAMES_IN_FLIGHT;
+    unsigned char *seg_base = (unsigned char *)g.frame_rings + (size_t)seg * V2D_RING_SEG_BYTES;
+    g.submit_vertex_base = seg_base;
+    v2d_batch_init(&g.batch, seg_base, V2D_RING_VERTEX_BYTES,
+                   seg_base + V2D_RING_VERTEX_BYTES, V2D_RING_CMD_BYTES,
+                   V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
+    g.batch_error_logged = 0;
+
+    v2d__gfx_state_reset(&g.gfx_state);
+    v2d__gfx_state_set_viewport(&g.gfx_state, g.context, V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
     return 0;
 }
 
@@ -449,6 +546,20 @@ int v2d__gxm_end(void)
     if (!g.initialized || !g.in_scene) return -1;
 
     uint32_t frame = v2d_frame_sync_current(&g.frame_sync);
+
+    v2d_batch_flush(&g.batch);
+    if (v2d_batch_error(&g.batch) && !g.batch_error_logged) {
+        g.batch_error_logged = 1;
+        v2d__log("GXM: frame ring overflow, some draws dropped");
+    }
+    uint32_t cmd_count = v2d_batch_command_count(&g.batch);
+    if (cmd_count > 0u) {
+        v2d__gfx_submit(g.context, &g.gfx_state, g.submit_vertex_base,
+                        v2d_batch_commands(&g.batch), cmd_count, g.quad_ib,
+                        g.clear_geom, (unsigned char *)g.clear_geom + 64,
+                        V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT, &g.gfx_stats);
+    }
+
     SceGxmNotification note;
     note.address = g.notify ? &g.notify[v2d_frame_sync_slot(frame)] : NULL;
     note.value = frame;
@@ -498,8 +609,18 @@ void v2d__gxm_shutdown(void)
             v2d__log("framebuffer check: front=%d sync=0x%08X pixel0=0x%08X center=0x%08X",
                      g.front, (unsigned int)se, px[0], *pc);
         }
+        v2d_frame_sync_poll(&g.frame_sync);
+        uint32_t pending = v2d_defer_pending(&g.defer);
+        if (pending) {
+            v2d__log("shutdown: draining %u deferred block(s)", pending);
+            v2d_defer_drain(&g.defer, defer_free_cb);
+        }
+        v2d__log("stats: draws=%u vertices=%u commands=%u frames=%u",
+                 g.gfx_stats.draw_calls, g.gfx_stats.vertices, g.gfx_stats.commands,
+                 g.gfx_stats.frames);
     }
 
+    v2d__gfx_programs_shutdown(g.patcher);
     v2d__shaders_shutdown();
     v2d__log("shutdown: shaders released");
 
@@ -536,6 +657,16 @@ void v2d__gxm_shutdown(void)
     v2d__usse_free(g.frag_usse_ring_uid, g.frag_usse_ring, 1);
     g.frag_usse_ring_uid = -1;
     g.frag_usse_ring = NULL;
+    v2d__gpu_free(g.clear_geom_uid, g.clear_geom);
+    g.clear_geom_uid = -1;
+    g.clear_geom = NULL;
+    v2d__gpu_free(g.quad_ib_uid, g.quad_ib);
+    g.quad_ib_uid = -1;
+    g.quad_ib = NULL;
+    v2d__gpu_free(g.frame_rings_uid, g.frame_rings);
+    g.frame_rings_uid = -1;
+    g.frame_rings = NULL;
+    g.submit_vertex_base = NULL;
     v2d__gpu_free(g.depth_uid, g.depth_mem);
     g.depth_uid = -1;
     g.depth_mem = NULL;

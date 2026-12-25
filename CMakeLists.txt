@@ -45,6 +45,7 @@ add_subdirectory(src)
 if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/hello_clear)
     add_subdirectory(examples/hello_frame)
+    add_subdirectory(examples/hello_pipeline)
 endif()
 
 if(V2D_BUILD_TESTS AND NOT VITA)

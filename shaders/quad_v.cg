@@ -1,0 +1,16 @@
+/* v2d quad vertex program: pixel positions (s16.4) -> clip space; vertex colour. */
+void main(
+    float2 aPos,
+    float2 aUV,
+    float4 aColor,
+    uniform float4 uScreen,
+    out float4 vPosition : POSITION,
+    out float2 vUV : TEXCOORD0,
+    out half4 vColor : COLOR0)
+{
+    float2 px = aPos * 0.0625;                 /* 1/16 pixel -> pixels */
+    float2 ndc = px * uScreen.xy + uScreen.zw; /* (2/w, -2/h, -1, 1) */
+    vPosition = float4(ndc, 1.0, 1.0);
+    vUV = aUV;
+    vColor = (half4)aColor;
+}

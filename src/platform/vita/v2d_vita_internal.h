@@ -45,9 +45,14 @@ SceGxmContext *v2d__gxm_context(void);
 SceGxmShaderPatcher *v2d__gxm_patcher(void);
 unsigned int v2d__gxm_frame_count(void);
 
-/* Clear shader pipeline (v2d_vita_shader.c) */
+/* Shader blob provider (v2d_vita_shader.c) */
 int v2d__shaders_init(void);
 void v2d__shaders_shutdown(void);
-int v2d__shaders_draw_clear(float r, float g, float b, float a);
+const unsigned char *v2d__shader_blob(const char *name, unsigned int *size);
+
+/* Recorded frame drawing (v2d_vita_gxm.c) */
+int v2d__gxm_record_clear(float red, float green, float blue, float alpha);
+int v2d__gxm_record_quad(float x, float y, float w, float h, uint32_t rgba);
+void v2d__gxm_flush(void);
 
 #endif /* V2D_VITA_INTERNAL_H */

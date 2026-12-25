@@ -5,7 +5,7 @@ description: >-
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
   sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprints 00–01) — grows with the v2d project.
+  Draft (Sprints 00–02) — grows with the v2d project.
 ---
 
 # PS Vita developer (native SceGxm)
@@ -79,6 +79,33 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
    exist), verify pixels after `sceGxmFinish` + `sceKernelSyncVMDomain`. Static checks:
    `check_no_gl.sh`, `check_vpk.py`.
 
+## Recording, batching and 2D pipeline
+
+- Fixed 12-byte vertex: S16×2 position (1/16 px, unnormalised), F16×2 uv, U8N×4
+  premultiplied colour; stride 12; quad index pattern `(4i,4i+1,4i+2, 4i+2,4i+3,4i)`.
+  GXM's 16-bit index source is capped at 64,000 vertices → **16,000 quads per run**
+  (max index 63,999); the static IB is 192,000 B.
+- Per-frame rings in uncached MAIN: 3 segments × (1 MiB vertex + 64 KiB command), segment
+  `(frame-1) % 3`; a full run is 16,000 × 48 B = 768,000 B.
+- Record during the frame (`v2d_draw_quad`, clear), submit once in `EndDrawing` before
+  `sceGxmEndScene` — GXM draw calls belong in the submit phase, not in draw calls.
+- `quad_v` vertex shader takes pixel positions (divide by 16), applies
+  `uScreen = (2/w, -2/h, -1, 1)` from the vertex default uniform (written per run) and
+  passes vertex colour; `solid_f` returns it; blend NORMAL = ADD/ADD, ONE,
+  ONE_MINUS_SRC_ALPHA (premultiplied), NONE passes `blendInfo = NULL`.
+- `[measured: Vita 0x10000 fw 3.70, 2026-12-25]` the layout, `uScreen`, quad/solid
+  programs and submit order draw correctly (red 200×150 quad at screen centre; 60 fps;
+  2 draws / 7 vertices / 2 commands per frame).
+
+## Testing the GXM layer on the host
+
+- Keep program/state/submit free of Vita-only headers; compile the real files with
+  `tests/gxm_mock/include` first and a mock `sceGxm*` implementation (`V2D_GXM_MOCK=1`).
+- A shadow `psp2/gxm.h` avoids needing the real SDK on the host; synthesize shader
+  parameters by name, validate attribute formats/offsets vs stride, blend presence,
+  uniform reserve/set, stream/index pointers inside registered buffers, draw counts and
+  duplicate-state suppression.
+
 ## Memory and threads
 
 - Budgets: MAIN 256 MiB default (365 with `ATTRIBUTE2=12`); CDRAM ~110 MiB; `_newlib_heap_size_user`
@@ -115,6 +142,9 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 - Frame fence: wait only for `f-3`, never `f` (serializes CPU/GPU); drain deferred frees
   after `sceGxmFinish` in shutdown.
 - Weak heap defaults in a static library work, but test the strong-override executable too.
+- Vertex index limit: 16-bit indices must be < 64,000 → 16,000 quads per run, not 16,383.
+- Shutdown must poll frame fences, drain deferred frees after `sceGxmFinish`, and log the
+  stats line; verify it in the log, not just in unit tests.
 
 ## Where the full material lives during v2d development
 
