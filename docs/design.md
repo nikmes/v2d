@@ -145,25 +145,30 @@ Additions that raylib cannot express, all optional for raylib-style code:
 |---|---|---|
 | Display buffers (3x RGBA8) | CDRAM | scanned out every frame |
 | Textures, glyph/atlas pages | CDRAM (overflow → MAIN GPU pool) | GPU read bandwidth |
-| Vertex ring, command ring | uncached MAIN, per frame segment | CPU-written every frame |
+| Vertex ring, command ring | uncached MAIN, per frame segment (3 × (1 MiB + 64 KiB)) | CPU-written every frame |
 | Depth/stencil (optional) | uncached MAIN, tiled, no force load/store | on-chip depth, cleared by background |
 | Shader patcher buffer, USSE code | uncached MAIN | required mappings |
 | Resource tables / handles | cached CPU heap | CPU must not read GPU memory in the loop |
 
 Pools are `sceKernelAllocMemBlock` blocks mapped once with `sceGxmMapMemory`, sub-
 allocated by a best-fit range allocator. Defaults: CDRAM 32 MiB, MAIN GPU 8 MiB,
-vertex ring 3 x 512 KiB, command ring 3 x 64 KiB. All are configurable at init and
+vertex ring 3 x 1 MiB, command ring 3 x 64 KiB. All are configurable at init and
 reported by `v2d_stats()`.
 
 ### 5.3 Vertex format and batching
 
 - Vertex (12 bytes): `s16 x,y` (1/16 pixel), `f16 u,v` (normalised), `u8x4 rgba`
   (premultiplied). One layout for shapes, sprites and glyphs.
-- Static shared U16 index buffer for quads (0,1,2, 2,3,0, ...); each draw covers at most
-  16,383 quads (65,532 vertices, under the 64,000 U16 limit with margin).
+- Static shared U16 index buffer for quads (0,1,2, 2,3,0, ...), 16,000 quads max
+  (max index 63,999, under the 64,000 16-bit index-source limit), 192,000 bytes in
+  uncached MAIN. A full run is 16,000 × 48 B = 768,000 B, so the vertex ring segment is
+  1 MiB.
 - Draw recording: the batcher keeps one open run keyed by (fragment program/blend,
-  texture, scissor rect). A call with the same key appends 4 vertices + 6 indices;
-  a different key or a full run flushes (one `sceGxmDraw`) and starts a new run.
+  texture, scissor rect) and records vertices + a 32-byte `V2dDrawCmd` into the per-frame
+  rings; a call with the same key appends 4 vertices (48 B); a different key, a clear
+  command, a full run (16,000 quads) or `v2d_flush` closes the run. `ClearBackground`
+  records a CLEAR command in order. GXM draw calls happen only in `EndDrawing`,
+  walking the command ring before `sceGxmEndScene`.
 - Draw order is never reordered. CPU transforms (rotation/scale/origin) produce the 4
   corners; NEON is used where it matters (S11).
 
@@ -182,8 +187,16 @@ Fixed program family, all sharing the quad vertex program:
 - Blend state is baked into the GXM fragment program (`SceGxmBlendInfo`), so the program
   cache key is `(fragment kind, blend mode)`. Scissor and viewport are GXM state, not
   variants.
-- Uniforms: a per-frame `V2dShaderFrame` block (screen transform, viewport, clear colour
-  in the default buffer) written once per frame; per-draw data is already in vertices.
+- Uniforms: `quad_v` has a vertex default uniform `uScreen` = (2/width, -2/height, -1,
+  1) written per solid run; `clear_f` has a fragment default uniform `uClearColor`
+  written per clear draw. GXM default uniform buffers are per-draw ring allocations;
+  uniform-buffer blocks (persistent GPU pointers) are deferred until measurements
+  justify them. Per-draw data is already in vertices.
+- Programs in S02: `clear` (clear_v + clear_f, blend none) and `solid` (quad_v +
+  solid_f, blend none/normal). `quad_v` attributes: `aPos` S16×2 offset 0, `aUV` F16×2
+  offset 4, `aColor` U8N×4 offset 8, stride 12, indexSource U16. Blend NONE passes
+  `blendInfo = NULL`; NORMAL uses ADD/ADD, src ONE, dst ONE_MINUS_SRC_ALPHA (alpha same),
+  mask ALL. Textured/mask/blit programs arrive in S04/S05.
 - **Compilation (v1, verified on hardware in S00):** load `libshacccg.suprx`
   (`ur0:data/external/`, then `ur0:data/`) with `sceKernelLoadStartModule`, call
   `sceShaccCgSetDefaultAllocator(malloc, free)`, then compile the fixed Cg sources with
@@ -217,9 +230,11 @@ Fixed program family, all sharing the quad vertex program:
 
 ### 5.6 State cache
 
-A small cache stores the last-set viewport, scissor, program pair, texture unit, and
-blend; setters compare first and emit only on change. Every `sceGxm*` state call goes
-through this cache so the submit path stays cheap (measured switch cost ~2.5 µs).
+A small cache (reset at the start of each scene) stores the last-set viewport, scissor,
+program pair, vertex stream, texture unit and blend; setters compare first and emit only
+on change. Every `sceGxm*` state call goes through this cache so the submit path stays
+cheap (measured switch cost ~2.5 µs). The program/state/submit files live in
+`src/gfx/vita/` and are GXM-only so a host mock can compile the real code.
 
 ## 6. Audio
 
@@ -284,9 +299,13 @@ through this cache so the submit path stays cheap (measured switch cost ~2.5 µs
   vectors, UTF-8 and glyph metrics, mixer golden PCM (fixed input → expected output),
   stream ring/seek math, input edge mapping.
 - **GXM mock** (`tests/gxm_mock`, clean-room): a host implementation of the `sceGxm*`
-  functions the renderer calls that validates call order, formats, attribute/layout
-  matching, uniform buffer sizes/alignment, texture state and bounds. The renderer
-  compiles against the mock (`V2D_GXM_MOCK=1`) for structural tests without a Vita.
+  functions used by the GXM-only renderer files (`src/gfx/vita/v2d_gfx_program.c`,
+  `v2d_gfx_state.c`, `v2d_gfx_submit.c`) with a minimal shadow `<psp2/gxm.h>`; validates
+  call order, attribute/layout match, blend info, uniform reserve/set, stream bounds
+  (registered rings), draw counts and suppressed duplicate state. Device/display code and
+  the `SceShaccCg` provider stay in `src/platform/vita/` and are not mocked in S02; frame
+  fences are host-tested through `v2d_frame_sync`. The gfx files compile against the mock
+  (`V2D_GXM_MOCK=1`) without a Vita.
 - **Vita build**: `scripts/check_no_gl.sh` scans the archive/ELF for GL/GLES/EGL/vitaGL
   symbols; `check_vpk.py` validates title id, SELF and LiveArea files.
 - **Hardware**: every sprint with visible output ends with a VPK run on the console
@@ -323,7 +342,7 @@ through this cache so the submit path stays cheap (measured switch cost ~2.5 µs
 | D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. |
 | D-004 | Shader compilation at runtime via `SceShaccCg` with a GXP cache; provider abstraction allows offline `psp2cgc` blobs later. |
 | D-005 | Painter's order is preserved; only consecutive same-state draws merge. |
-| D-006 | 12-byte vertex (s16.4 pos, f16 uv, premultiplied u8x4 colour); static U16 index buffer; 16,383 quads per run. |
+| D-006 | 12-byte vertex (s16.4 pos, f16 uv, premultiplied u8x4 colour); static U16 index buffer (192,000 B); 16,000 quads per run (max index 63,999). |
 | D-007 | CDRAM holds display/textures/atlases; uncached MAIN holds rings/depth; pools configurable. |
 | D-008 | 3 display buffers, display queue, fragment-notification fences, no `sceGxmFinish` in the loop. |
 | D-009 | Audio is a software mixer on `sceAudioOut` (48 kHz stereo S16, grain 512), mixer thread + lock-free command ring. |
@@ -337,3 +356,5 @@ through this cache so the submit path stays cheap (measured switch cost ~2.5 µs
 | D-017 | No Vita exit callback exists in VitaSDK; `CloseWindow` cleans up then calls `sceKernelExitProcess(0)`, and `WindowShouldClose` is driven by `v2d_request_close()` / init failure (exit key added in S07). |
 | D-018 | Logging and files follow raylib's 2D signatures: `TraceLog`/`SetTraceLogLevel`/`SetTraceLogCallback` (levels `LOG_ALL..LOG_NONE`, default `LOG_INFO`, file + stdout sink), `LoadFileData`/`UnloadFileData`/`SaveFileData`/`FileExists`/`DirectoryExists`/`GetFileLength`; paths pass verbatim to `sceIo*` (relative = cwd `app0:`), writable root `ux0:data/VITD00001/`. |
 | D-019 | Frame fences use 8 u32 GXM notification slots with 1-based frame ids, `slot = id % 8`, `value = id`; `begin_frame(f)` waits for `f-3`; deferred frees retire when `completed >= tag`; both state machines are portable (`src/core/`) and host-tested. |
+| D-020 | Frame recording: `ClearBackground` and draws append vertices/commands to per-frame rings (3 × 1 MiB vertex + 64 KiB command, segment `(frame-1) % 3`); GXM draw calls happen only in `EndDrawing` before `sceGxmEndScene`; `v2d_flush()` closes the open run without submitting. |
+| D-021 | GXM-only program/state/submit code lives in `src/gfx/vita/` and compiles on host against `tests/gxm_mock` (`V2D_GXM_MOCK=1`); device/display/rings and the `SceShaccCg` provider stay in `src/platform/vita/`. The shader cache key is source hash + cache format tag (compiler version logged), so cache hits never load `libshacccg`. |
