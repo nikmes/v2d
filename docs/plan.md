@@ -36,7 +36,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M2 Assets | S04–S05 | Images/textures/sprites, render targets, blend modes |
 | M3 Text | S06 | TrueType fonts, glyph atlas, measure, default font |
 | M4 Input + audio | S07–S09 | Input snapshot; sounds; streaming music |
-| M5 Release | S10–S11 | Extensions, examples, docs, template, benchmark, v1.0 gate |
+| M5 Release | S10–S11 | Extensions, 6.2 2D helper completion, examples, docs, template, benchmark, v1.0 gate |
 
 ## 3. Sprint map
 
@@ -52,7 +52,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S07](sprints/sprint-07-input.md) | Input | S01 | Snapshot, keys/gamepad/touch mapping, edges |
 | [S08](sprints/sprint-08-audio-core.md) | Audio core | S01 | `sceAudioOut` device, mixer thread, WAV sounds |
 | [S09](sprints/sprint-09-music-streaming.md) | Music streaming and decoders | S08 | Stream ring, OGG/MP3/QOA, Music API, soak |
-| [S10](sprints/sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | `v2d.h` extras, examples, template, API docs |
+| [S10](sprints/sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | `v2d.h` extras, 6.2 2D helper completion, examples, template, API docs |
 | [S11](sprints/sprint-11-performance-release.md) | Performance and release gate | S10 | Bunnymark, optimisations, v1.0 checks |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
