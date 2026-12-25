@@ -391,3 +391,45 @@ State: the route (native GXM vs vitaGL/SDL2); what was built and with which Vita
 version; what was never run on a console; memory settings and their basis; what the user
 must supply (`libshacccg.suprx`, any plugins with minimum version/firmware); thread/core
 placement if threads were touched; measured numbers with device/firmware/clocks/build id.
+
+## Music streaming on PS Vita (from v2d Sprint 09)
+
+- Decoder stack with permissive licences: `stb_vorbis` v1.25 (OGG), `dr_mp3` v0.7.5
+  (MP3), `qoa.h` (QOA, own S16 frame reader) and `dr_wav` (WAV), all memory-only
+  (`*_NO_STDIO`); copy the compressed file into memory once (sequential read) and
+  decode on a thread — never do small file reads during playback. `[practice]`
+- dr_mp3 SIMD rounding differs between SSE (round-to-nearest) and NEON (add 0.5):
+  define `DR_MP3_NO_SIMD` for cross-platform bit-identical PCM checksums (host tests
+  can then assert exact FNV values; `-ffp-contract=off` does not fix it).
+  `[measured: host vs fw 3.70]`
+- Measured decode speed on PCH-1000 fw 3.70 at arm 333 MHz (1024-frame chunks, RTF):
+  WAV 0.0004 (~7 µs), OGG 0.029 (~606 µs), MP3 scalar 0.045 (~944 µs), QOA 0.014
+  (~288 µs); all <5% of realtime, decode thread on USER_2 alongside a USER_1 mixer
+  thread leaves the main loop at 60 fps. `[measured: fw 3.70]`
+- Stream ring: 64 KiB per stream (power-of-two frame capacity), 4 streams max from a
+  4 MiB audio block; publish `write_pos`/`read_pos` as atomics and gate underrun
+  counting with a `primed` flag after the first fill. `[practice]`
+- Seek without locks: decode seeks, publishes `seek_pos`/`write_pos` + `epoch++` and
+  waits for `epoch_ack`; mixer switches epoch at buffer start (resets read pos,
+  resampler, `frames_played`) and acks. Store `frames_played = target` synchronously
+  in `SeekMusicStream` so a time query right after seek is correct. `[practice]`
+- Loop in the decoder (`seek(0)` at EOF, seamless ring), let the mixer wrap
+  `frames_played % frameCount`; non-loop EOF stops the voice and resets time to 0.
+  `[practice]`
+- raylib 6.2 has **no `SetMusicLooping`**: `Music.looping` is a public field, default
+  true, synced in `UpdateMusicStream`. `SeekMusicStream` clamps seconds; QOA seek is
+  frame-granular (5120 samples). `[public: raylib 6.2]`
+- Hoist per-buffer invariants out of the mixer sample loop: `cosf`/`sinf` pan gains,
+  resample `step` (double division), and music atomics (`write_pos`, `eof`,
+  `looping`, `frames_played`, `read_pos`) — one music voice dropped from ~1393 µs to
+  ~1019 µs per 512-frame buffer (27%); keep gain multiply order `((cos*vol)*fade)*master`
+  for bit-identical golden tests. `[measured: fw 3.70]`
+- Thread affinity (fw 3.70): `sceKernelChangeThreadCpuAffinityMask` on a **dormant**
+  thread is discarded by `sceKernelStartThread` (readback goes 0x40000 → 0x00000);
+  pass the mask as `sceKernelCreateThread`'s 6th argument instead, then read back
+  with `sceKernelGetThreadCpuAffinityMask` after start (USER_1 0x20000 / USER_2
+  0x40000 persist, including the in-thread self read). Changing a *running* thread's
+  mask works (returns the previous mask). `[measured: fw 3.70]`
+- 300 s music + SFX soak: 18000 frames at 60 fps, log stats every 600 frames; expect
+  0 xruns/underruns/decode errors, constant memory, clean close, and treat audibility
+  / loop seamlessness / suspend-resume as a manual listen checklist. `[measured: fw 3.70]`

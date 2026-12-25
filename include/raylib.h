@@ -193,6 +193,14 @@ typedef struct Sound {
     unsigned int frameCount;
 } Sound;
 
+typedef struct Music {
+    AudioStream stream;
+    unsigned int frameCount;
+    bool looping;
+    int ctxType;
+    void *ctxData;
+} Music;
+
 /* Standard raylib palette */
 #define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
 #define GRAY       (Color){ 130, 130, 130, 255 }
@@ -555,6 +563,22 @@ bool IsSoundPlaying(Sound sound);
 void SetSoundVolume(Sound sound, float volume);
 void SetSoundPitch(Sound sound, float pitch);
 void SetSoundPan(Sound sound, float pan);
+Music LoadMusicStream(const char *fileName);
+Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data, int dataSize);
+bool IsMusicValid(Music music);
+void UnloadMusicStream(Music music);
+void PlayMusicStream(Music music);
+bool IsMusicStreamPlaying(Music music);
+void UpdateMusicStream(Music music);
+void StopMusicStream(Music music);
+void PauseMusicStream(Music music);
+void ResumeMusicStream(Music music);
+void SeekMusicStream(Music music, float position);
+void SetMusicVolume(Music music, float volume);
+void SetMusicPitch(Music music, float pitch);
+void SetMusicPan(Music music, float pan);
+float GetMusicTimeLength(Music music);
+float GetMusicTimePlayed(Music music);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

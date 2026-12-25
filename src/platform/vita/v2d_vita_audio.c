@@ -18,12 +18,25 @@ static struct {
     SceUID block_uid;
     void *block;
     SceUID tid;
+    SceUID dtid;
     volatile int port;
     volatile int state; /* 0 starting/stopped, 1 ready, -1 failed */
     volatile int quit;
-} a = { -1, NULL, -1, -1, 0, 0 };
+} a = { -1, NULL, -1, -1, -1, 0, 0 };
 
 static int16_t s_mix_buf[V2D_AUDIO_BUFFER_FRAMES * V2D_AUDIO_CHANNELS];
+
+static int decode_thread(SceSize args, void *argp)
+{
+    (void)args;
+    (void)argp;
+    while (!v2d__audio_stop_requested() && !a.quit) {
+        v2d__audio_music_service();
+        sceKernelDelayThread(v2d__audio_music_busy() ? 2000u : 10000u);
+    }
+    sceKernelExitThread(0);
+    return 0;
+}
 
 static int audio_thread(SceSize args, void *argp)
 {
@@ -93,6 +106,11 @@ static void platform_stop_thread(void *ctx)
     (void)ctx;
     v2d__audio_request_shutdown();
     a.quit = 1;
+    if (a.dtid >= 0) {
+        sceKernelWaitThreadEnd(a.dtid, NULL, NULL);
+        sceKernelDeleteThread(a.dtid);
+        a.dtid = -1;
+    }
     if (a.tid >= 0) {
         sceKernelWaitThreadEnd(a.tid, NULL, NULL);
         sceKernelDeleteThread(a.tid);
@@ -123,20 +141,20 @@ static int platform_start(void *ctx)
 
     a.state = 0;
     a.quit = 0;
-    a.tid = sceKernelCreateThread("v2d_audio", audio_thread, 0x10000100, 0x10000, 0, 0, NULL);
+    a.tid = sceKernelCreateThread("v2d_audio", audio_thread, 0x10000100, 0x10000, 0,
+                                  SCE_KERNEL_CPU_MASK_USER_1, NULL);
     if (a.tid < 0) {
         TraceLog(LOG_ERROR, "AUDIO: mixer thread create failed 0x%08X", (unsigned)a.tid);
         v2d__audio_core_shutdown();
         platform_free_block(NULL);
         return -1;
     }
-    int cr = sceKernelChangeThreadCpuAffinityMask(a.tid, SCE_KERNEL_CPU_MASK_USER_1);
+    int sr = sceKernelStartThread(a.tid, 0, NULL);
     int mask = sceKernelGetThreadCpuAffinityMask(a.tid);
     TraceLog(LOG_INFO,
-             "AUDIO: mixer thread 0x%08X priority=0x%08X stack=%u KiB affinity ret=0x%08X mask=0x%05X",
-             (unsigned)a.tid, 0x10000100u, 64u, (unsigned)cr, (unsigned)mask);
-
-    int sr = sceKernelStartThread(a.tid, 0, NULL);
+             "AUDIO: mixer thread 0x%08X priority=0x%08X stack=%u KiB create_mask=0x%05X mask=0x%05X start=0x%08X",
+             (unsigned)a.tid, 0x10000100u, 64u, (unsigned)SCE_KERNEL_CPU_MASK_USER_1,
+             (unsigned)mask, (unsigned)sr);
     if (sr < 0) {
         TraceLog(LOG_ERROR, "AUDIO: mixer thread start failed 0x%08X", (unsigned)sr);
         sceKernelDeleteThread(a.tid);
@@ -165,6 +183,31 @@ static int platform_start(void *ctx)
              "AUDIO: port=%d grain=%u rate=%u stereo s16; config len=%d freq=%d mode=%d adopt=%d; block=%u KiB",
              a.port, (unsigned)V2D_AUDIO_BUFFER_FRAMES, (unsigned)V2D_AUDIO_SAMPLE_RATE, len,
              freq, mode, adopt, (unsigned)(V2D_AUDIO_BLOCK_BYTES / 1024u));
+
+    a.dtid = sceKernelCreateThread("v2d_decode", decode_thread, 0x10000100, 0x10000, 0,
+                                   SCE_KERNEL_CPU_MASK_USER_2, NULL);
+    if (a.dtid < 0) {
+        TraceLog(LOG_ERROR, "AUDIO: decode thread create failed 0x%08X", (unsigned)a.dtid);
+        platform_stop_thread(NULL);
+        v2d__audio_core_shutdown();
+        platform_free_block(NULL);
+        return -1;
+    }
+    int dsr = sceKernelStartThread(a.dtid, 0, NULL);
+    int dmask = sceKernelGetThreadCpuAffinityMask(a.dtid);
+    TraceLog(LOG_INFO,
+             "AUDIO: decode thread 0x%08X priority=0x%08X stack=%u KiB create_mask=0x%05X mask=0x%05X start=0x%08X",
+             (unsigned)a.dtid, 0x10000100u, 64u, (unsigned)SCE_KERNEL_CPU_MASK_USER_2,
+             (unsigned)dmask, (unsigned)dsr);
+    if (dsr < 0) {
+        TraceLog(LOG_ERROR, "AUDIO: decode thread start failed 0x%08X", (unsigned)dsr);
+        sceKernelDeleteThread(a.dtid);
+        a.dtid = -1;
+        platform_stop_thread(NULL);
+        v2d__audio_core_shutdown();
+        platform_free_block(NULL);
+        return -1;
+    }
     return 0;
 }
 

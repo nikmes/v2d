@@ -28,6 +28,10 @@ target_include_directories(test_audio PRIVATE ${CMAKE_SOURCE_DIR}/third_party/dr
 target_compile_definitions(test_audio PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_options(test_audio PRIVATE
     -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)
+v2d_add_test(test_music test_music.c)
+target_compile_definitions(test_music PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_link_options(test_music PRIVATE
+    -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)
 target_include_directories(test_font PRIVATE
     ${CMAKE_BINARY_DIR}/src/generated
     ${CMAKE_SOURCE_DIR}/third_party/stb)

@@ -11,10 +11,11 @@ a physical Vita to confirm port/timing (audibility needs a human listener).
 1. Allocate the 4 MiB audio block from MAIN (`sceKernelAllocMemBlock("v2d_audio_buf",
    USER_RW, 4 MiB, NULL)` + `sceKernelGetMemBlockBase`) before starting the thread;
    attach it to the portable audio core (registry/mixer/ring).
-2. Create the mixer thread: `sceKernelCreateThread("v2d_audio", entry, 0x10000100,
-   0x10000, 0, 0, NULL)`, pin with
-   `sceKernelChangeThreadCpuAffinityMask(tid, SCE_KERNEL_CPU_MASK_USER_1)` (mask
-   `0x20000`, second user core) and log `sceKernelGetThreadCpuAffinityMask` readback.
+2. Create the mixer thread with the affinity mask in the 6th argument:
+   `sceKernelCreateThread("v2d_audio", entry, 0x10000100, 0x10000, 0,
+   SCE_KERNEL_CPU_MASK_USER_1, NULL)` (mask `0x20000`, second user core), start it,
+   then log `sceKernelGetThreadCpuAffinityMask(tid)` readback. A pre-start
+   `sceKernelChangeThreadCpuAffinityMask` is discarded at start (LL-047).
 3. Inside the thread: `sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, 512, 48000,
    SCE_AUDIO_OUT_MODE_STEREO)` (returns the port; config reads back len/freq/mode);
    loop: drain command ring → render 512 stereo S16 frames into a static buffer →
@@ -41,3 +42,9 @@ thread mask `0x20000`; `audio_sound_loading`: 948 buffers in 10.15 s, mix avg 36
 the first `sceAudioOutOutput` returns immediately, so don't average it as a period;
 a weak platform-ops reference silently disables audio on device (LL-042); no
 `InitWindow` dependency is needed for `InitAudioDevice`.
+
+**Pitfall (LL-047)** — pass `SCE_KERNEL_CPU_MASK_USER_1` (or USER_2) in
+`sceKernelCreateThread`'s 6th argument and read the mask back **after** start.
+Calling `sceKernelChangeThreadCpuAffinityMask` on a dormant thread looks successful
+(before-start readback returns the mask) but `sceKernelStartThread` resets it to the
+create-time affinity, so a pre-start change silently leaves the thread unpinned.

@@ -410,16 +410,20 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   len 512/1024, freq 48000, mode 1, adopt 1; first buffer call returns immediately
   (0.14–0.18 ms), then ~10.4 ms per 512-frame block / ~20.3 ms per 1024-frame block
   (94/47 blocks ≈ 1001.9/1002.2 ms); `sceKernelGetThreadCpuAffinityMask` readback
-  `0x20000`.
+  `0x20000` (pre-start; a dormant-thread change is discarded at start — the mask must
+  be passed to `sceKernelCreateThread`, see LL-047).
 - **Threads**: one mixer thread `v2d_audio` created in `InitAudioDevice`
   (`sceKernelCreateThread`, priority `0x10000100`, 64 KiB stack) and pinned to
-  `SCE_KERNEL_CPU_MASK_USER_1` (0x20000, second user core; mask logged via
-  `sceKernelGetThreadCpuAffinityMask`). Main thread talks to it through a lock-free
+  `SCE_KERNEL_CPU_MASK_USER_1` (0x20000, second user core) via the create-time
+  affinity argument (a dormant-thread `sceKernelChangeThreadCpuAffinityMask` is
+  discarded at start — LL-047); the mask is read back after start and logged. Main thread talks to it through a lock-free
   SPSC command ring (128 × 16 B: PLAY/STOP/PAUSE/RESUME/SET_VOLUME/SET_PITCH/SET_PAN/
   SET_MASTER/FREE_SOUND/SHUTDOWN; producer = main thread only, ordered drain, ring
   full waits/retries, never dropped). No allocation, locks or logging in the mixer
-  thread; diagnostics go through shared atomics. One optional decode/IO thread (third
-  core) feeds music stream rings in S09.
+  thread; diagnostics go through shared atomics. A second thread `v2d_decode`
+  (USER_2, 0x40000, same priority/stack) feeds the music stream rings and processes
+  decode commands (SEEK/REWIND/UNLOAD); it sleeps 2 ms while work is pending and
+  10 ms when idle. `CloseAudioDevice` joins the decode thread first, then the mixer.
 - **Mixer** (`src/core/v2d_mixer.c`): 32 voices, one active voice per Sound (re-play
   restarts from frame 0); linear-interpolation resampling with combined step
   `source_rate * pitch / 48000` (Hermite deferred until measured); mono→stereo upmix;
@@ -433,8 +437,10 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   at the source sample rate (`LoadWave*`, `LoadSound*`); sounds copy PCM into the
   audio block at load; `Sound.stream.sampleRate/sampleSize=16/channels` and
   `frameCount = source frames` describe the stored data (deviation from raylib, which
-  converts to device f32 stereo at load). `Music` (S09) will decode chunks into stream
-  rings on the decode thread; `UpdateMusicStream` only pumps the ring/commands.
+  converts to device f32 stereo at load). `Music` decodes compressed sources in
+  memory on the decode thread into per-stream rings; `UpdateMusicStream` syncs
+  `Music.looping` and is otherwise optional (the decode thread keeps playing rings
+  topped up).
 - **Handles/lifecycle**: `Sound.stream.buffer` carries an opaque generation handle
   `(gen<<16)|(slot+1)` (64-entry registry; `processor = NULL`); stale handles are
   rejected, `IsSoundValid` checks the handle. `PlaySound` restarts; `StopSound` resets
@@ -474,8 +480,18 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   `[0, length]` and sets `frames_played` (QOA quantized to 5120 samples);
   `GetMusicTimePlayed = frames_played/sampleRate` (mixer-updated, modulo while
   looping); `UpdateMusicStream` syncs `Music.looping` and wakes decode (decode thread
-  keeps rings full while playing). Public `AudioStream` API, FLAC and XM/MOD are out
-  of scope (documented absent).
+  keeps rings full while playing). `SeekMusicStream` also stores `frames_played`
+  synchronously so a time query right after seek is correct. Public `AudioStream`
+  API, FLAC and XM/MOD are out of scope (documented absent). Measured (S09, PCH-1000
+  fw 3.70, arm 333 MHz, build `v2d-ba4ff04-20261225T194704Z`): decode RTF (1024-frame
+  chunks) WAV 0.0004, OGG 0.029, MP3 0.045, QOA 0.014; host and device PCM checksums
+  match for all four formats after defining `DR_MP3_NO_SIMD` (dr_mp3 SIMD rounds
+  differently on SSE vs NEON); decode thread `v2d_decode` mask 0x40000 logged before
+  start; 3 threads keep the main loop at 60 fps with 0 xruns; mixer per-buffer
+  hoisting (pan gains, resample step, music atomics) cut one-voice mix time from
+  1393 to 1019 µs avg per 512-frame buffer; `audio_music_stream` 900 frames: 4
+  streams, 0 underruns/decode errors, mem 0/262272 block + 0/131802 heap after unload;
+  `audio_soak` 300 s results in the sprint notes.
 
 ## 7. Input
 
@@ -628,5 +644,5 @@ Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
 | D-035 | S06 results (2026-12-25): `text_spike` proved linear A8 upload + mask sampling (probes `0xFF000080/0xFF000020/0xFF404040/0xFF808080`) for `U8_R111`/`U8_R000`; default font 197 glyphs = 1 MiB page built at `InitWindow` (every example shows `created/freed` +1, peak ≥ 1 MiB); 60 s soak stable (`fonts=2 glyphs=292 pages=2 bytes=2097152`, after unload `fonts=1`, shutdown all zero, `textures: live=0`); `text_font_loading` proves upright orientation with a 128 px 'F'; remaining detail limits: whitespace has no atlas cell, `glyphs[i].image` zeroed, `recs` page-0 only, only `.ttf`/`.otf`, 8-page cap drops overflow glyphs. |
 | D-036 | Input (S07): portable snapshot core + Vita Ext2/Positive2/Positive polling (ports 0..3, gamepad 0 internal, 1..3 PS TV external), frame-guarded poll/edge model (BeginDrawing + in-frame PollInputEvents preserve edges), deadzone 0.2 per axis (raw 0..255 → -1..1, X right/Y down positive, triggers -1, `v2d_set_input_deadzone`), physical → KEY_/GAMEPAD_ mapping table (CROSS=KEY_SPACE, CIRCLE=KEY_BACKSPACE, SQUARE=KEY_Z, TRIANGLE=KEY_X, D-pad arrows, L/R=KEY_Q/E, SELECT/START=KEY_TAB/KEY_ESCAPE, PS TV L2/R2/L3/R3=shift/ctrl/thumb), touch front-only by default with `sceTouchGetPanelInfo` 960×544 mapping (`v2d_set_rear_touch` appends rear id+16, cap 8), exit key default KEY_ESCAPE / `SetExitKey(KEY_NULL)` disables, `WindowShouldClose` = close flag or exit key; `IsTouchDown` absent (not in raylib 6.2), `IsKeyPressedRepeat`/`GetKeyName`/`GetCharPressed`/`SetGamepadMappings` documented absent; `v2d_input()`/`v2d_set_input_deadzone`/`v2d_set_rear_touch` extensions. S07-T0 hardware facts: ANALOG_WIDE ret 0, Ext2 ret 1, port 0 type 1, sticks rest 128, front panel aa=disp 0..1919×0..1087, rear aa Y 108..889, touch sampling ret 0; init takes one snapshot so queries work before first `BeginDrawing`; stick formula asymmetric (`/128` below 128, `/127` above) for exact ±1; touch inclusive span; all host-tested in `test_input`. Physical button bit patterns (Ext2 L/R vs L1/L2), stick extremes, real touches and START-exit press remain a manual hardware checklist (no input injection). |
 | D-041 | Audio core (S08): device `sceAudioOutOpenPort(MAIN, 512, 48000, STEREO)` opened in mixer thread `v2d_audio` (priority 0x10000100, 64 KiB stack, pinned to USER_1 0x20000, mask logged); blocking `sceAudioOutOutput` pacing, `NULL` drain before release, reopen after ~250 ms on error; SPSC command ring (128×16 B, main producer, PLAY/STOP/PAUSE/RESUME/SET_VOLUME/SET_PITCH/SET_PAN/SET_MASTER/FREE_SOUND/SHUTDOWN), no alloc/lock/log in thread; 32-voice mixer (linear resampling `rate*pitch/48000`, mono→stereo, equal-power pan, 32-frame attack/release ramp, float accumulate → round+saturate S16, loop + oldest-voice steal), `xrun` = render+drain > 10.67 ms or output error; WAV via dr_wav v0.14.7 (commit dfbebc36) stored native S16 mono/stereo at source rate (Sound fields report stored format, frameCount=source frames), 4 MiB MAIN audio block with 16-byte allocator, 64-slot generation handles in `Sound.stream.buffer`; raylib 6.2 semantics (`PlaySound` restarts, `IsSoundPlaying = playing && !paused`, pan clamp, pitch<=0 ignored, defaults 1/1/0) plus v2d clamps (volume 0..1, pitch 0.01..8) and 32-frame ramps; `UnloadSound` kills handle, FREE_SOUND + bounded ack, inline drain when no device; `v2d_audio_stats()`/`V2dAudioStats` added in `v2d.h`; aliases/UpdateSound/wave editing/AudioStream/Music out of scope (S09/S10); Play/Stop/Pause/Resume update the slot flags synchronously so IsSoundPlaying matches raylib while mixer command application is async; `LoadWaveFromMemory` pre-checks the RIFF data chunk to reject truncated WAVs (dr_wav clamps them); measured S08: port 7 config ok, 512-block cadence ~10.4 ms, mix 364 µs avg / 1631 µs max, 0 xruns/errors, thread mask 0x20000; audibility is a manual listen check. |
-| D-042 | Music streaming (S09): WAV/OGG/MP3/QOA decoders pinned (dr_wav 0.14.7, stb_vorbis v1.25, dr_mp3 v0.7.5, qoa.h MIT + own S16 reader; mono/stereo; S16 native rate), compressed source copied once into a heap buffer (32 MiB cap, no file I/O during playback), 64 KiB ring per stream from the 4 MiB block (max 4 streams), `v2d_decode` thread on USER_2 (0x40000, priority 0x10000100, 64 KiB stack, 2/10 ms sleep), lock-free seek epoch handshake (decode seek → `epoch` → mixer ack → write), decoder-side seamless looping, mixer music voice (linear resample, pan, ramps, underrun silence), `Music` fields/opaque handles, looping via `Music.looping` field synced in `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2), Play=restart when stopped/resume when paused, Stop=rewind/time 0, Seek clamps seconds (QOA 5120-frame granularity), `GetMusicTimePlayed = frames_played/sampleRate` (modulo while looping), unload waits mixer+decode acks, stats/`music:` close log extended; AudioStream API/FLAC/XM/MOD absent; 300 s soak + manual listen/suspend checklist. |
+| D-042 | Music streaming (S09): WAV/OGG/MP3/QOA decoders pinned (dr_wav 0.14.7, stb_vorbis v1.25, dr_mp3 v0.7.5, qoa.h MIT + own S16 reader; mono/stereo; S16 native rate), compressed source copied once into a heap buffer (32 MiB cap, no file I/O during playback), 64 KiB ring per stream from the 4 MiB block (max 4 streams), `v2d_decode` thread on USER_2 (0x40000, priority 0x10000100, 64 KiB stack, 2/10 ms sleep), lock-free seek epoch handshake (decode seek → `epoch` → mixer ack → write), decoder-side seamless looping, mixer music voice (linear resample, pan, ramps, underrun silence), `Music` fields/opaque handles, looping via `Music.looping` field synced in `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2), Play=restart when stopped/resume when paused, Stop=rewind/time 0, Seek clamps seconds (QOA 5120-frame granularity), `GetMusicTimePlayed = frames_played/sampleRate` (modulo while looping), unload waits mixer+decode acks, stats/`music:` close log extended; AudioStream API/FLAC/XM/MOD absent; 300 s soak + manual listen/suspend checklist. Refined by S09 measurements: dr_mp3 built with `DR_MP3_NO_SIMD` for host/device-identical PCM (checksums match); mixer hoists pan trig/resample step/music atomics per buffer (1393→1019 µs avg per 512-frame buffer); `SeekMusicStream` stores `frames_played` synchronously; decode RTF WAV 0.0004 / OGG 0.029 / MP3 0.045 / QOA 0.014; thread masks 0x20000 mixer, 0x40000 decode passed at create time and read back after start (dormant-thread changes are discarded at start, LL-047); 300 s soak: 18000 frames/300.44 s, 28162 buffers, 0 xruns/underruns/decode errors, memory flat at 65664 block + 20896 heap, 59.91 avg fps, clean close. |
 | D-034 | raylib 6.2 compatibility pass (2026-12-25): `Draw*LinesEx` outline shapes support negative `thick` and filled fallbacks (incenter-scaled `DrawTriangleLinesEx`, ellipse/ring/sector rules as 6.2), `DrawRing`/`DrawRingLines`/`DrawCircleLinesEx` pass radii through (`DrawRingLines` falls back to sector lines when `innerRadius <= 0`), `ColorFromHSV` truncates, `SetConfigFlags` ORs flags and warns after init, `GetFPS` uses the 30-sample rolling frame-time average, Camera2D uses raw zoom. Implemented subset matches 6.2 types/enums/signatures; documented subset limits: RGBA8-only `LoadTextureFromImage`, 6 image decoders, default mip chain; the remaining 6.2 2D helpers (`CheckCollision*`, rounded rects, splines, image ops, colour/text extras, `LoadRenderTextureEx`, `GetRenderWidth/Height`, `DrawTextPro`, `DrawTextCodepoints`) are folded into S10-T0; 3D collision, BDF/FNT and heavy image filters stay out. |

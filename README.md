@@ -5,7 +5,7 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** Sprints 00–08 complete — native SceGxm bring-up, runtime shader compilation
+**Status:** Sprints 00–09 complete — native SceGxm bring-up, runtime shader compilation
 with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
 pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
 quad submit), raylib 2D shapes, Camera2D, math/colour helpers, pixel-exact stencil
@@ -14,7 +14,7 @@ mips, GPU pool + generation handles, `DrawTexture*`/9-slice), and offscreen rend
 targets with multi-scene frames plus raylib blend modes, and TrueType text (embedded default
 font, load-time A8 glyph atlases, UTF-8, measuring, `DrawFPS`) and PS Vita input (Ext2 pad,
 sticks, touch, key/gamepad queries) and audio (software 32-voice mixer on
-`sceAudioOut`, WAV `Sound` API, lock-free mixer thread) verified on hardware. The design
+`sceAudioOut`, WAV `Sound` API, lock-free mixer thread) and streaming `Music` (OGG/MP3/QOA/WAV decoders, 64 KiB stream rings, lock-free seek epoch handshake, dedicated decode thread on USER_2, 300 s music+SFX soak) verified on hardware. The design
 and sprint plans are in [`docs/`](docs/index.md).
 
 ## Documentation
@@ -62,6 +62,15 @@ Examples:
   (320×180 scaled, 101×63 odd 1:1, 200×120 transparent composite) drawn to screen.
 - `build/vita/examples/shapes_blend_modes/v2d_blendmodes.vpk` — all six raylib blend
   modes in probe cells.
+
+- `build/vita/examples/audio_sound_loading/v2d_audioload.vpk` — WAV sounds, pause/resume,
+  pitch/pan, overlap and master volume (600 frames).
+- `build/vita/examples/audio_music_stream/v2d_musicstream.vpk` — Music API across
+  OGG/MP3/QOA/WAV: seek, pause/resume, pitch/pan, loop toggle, music + SFX (900 frames).
+- `build/vita/examples/audio_soak/v2d_audiosoak.vpk` — 300 s (18000 frames) looped OGG +
+  periodic click SFX, stats every 10 s (use `--log-wait=312`).
+- `build/vita/examples/audio_music_spike/v2d_musicspike.vpk` — decode-thread probe:
+  per-format decode µs/RTF/checksum, 3 threads, 60 fps (300 frames).
 
 Examples with `assets/` need `./scripts/deploy.sh install` once (the fast loop uploads
 only `eboot.bin`).

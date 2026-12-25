@@ -78,6 +78,11 @@ typedef struct V2dAudioStats {
     unsigned int stolen;
     unsigned int mem_used;
     unsigned int mem_peak;
+    unsigned int music_live;
+    unsigned int music_underruns;
+    unsigned int decode_errors;
+    unsigned int music_mem_used;
+    unsigned int music_mem_peak;
 } V2dAudioStats;
 
 void v2d_audio_stats(V2dAudioStats *out);

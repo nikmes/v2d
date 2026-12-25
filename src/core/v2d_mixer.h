@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "v2d_music.h"
+
 #define V2D_MIX_VOICES 32
 #define V2D_MIX_FADE_FRAMES 32
 #define V2D_MIX_SAMPLE_RATE 48000
@@ -16,6 +18,10 @@ typedef struct V2dMixerVoice {
     int paused;
     int slot;
     uint32_t gen;
+    int is_music;
+    V2dMusicShared *music;
+    double frames_accum;
+    uint32_t underrun_seq;
     const int16_t *pcm;
     uint32_t frames;
     uint32_t rate;
@@ -40,6 +46,7 @@ typedef struct V2dMixer {
     uint64_t seq;
     uint32_t stolen;
     uint32_t voices_peak;
+    uint32_t render_seq;
 } V2dMixer;
 
 void v2d__mixer_init(V2dMixer *m);
@@ -57,5 +64,14 @@ void v2d__mixer_set_pitch(V2dMixer *m, int slot, float pitch);
 void v2d__mixer_set_pan(V2dMixer *m, int slot, float pan);
 void v2d__mixer_set_master(V2dMixer *m, float master);
 int v2d__mixer_active_voices(const V2dMixer *m);
+int v2d__mixer_start_music(V2dMixer *m, int music_slot, uint32_t gen, V2dMusicShared *ms,
+                           float volume, float pitch, float pan);
+void v2d__mixer_kill_music(V2dMixer *m, int music_slot);
+void v2d__mixer_pause_music(V2dMixer *m, int music_slot);
+void v2d__mixer_resume_music(V2dMixer *m, int music_slot);
+void v2d__mixer_set_volume_music(V2dMixer *m, int music_slot, float volume);
+void v2d__mixer_set_pitch_music(V2dMixer *m, int music_slot, float pitch);
+void v2d__mixer_set_pan_music(V2dMixer *m, int music_slot, float pan);
+void v2d__mixer_music_epoch(V2dMixer *m, int music_slot, uint64_t seek_pos);
 
 #endif /* V2D_MIXER_H */

@@ -696,3 +696,130 @@ quality is a manual listen checklist.
 **Action:** `src/core/v2d_audio.c`, `src/core/v2d_drwav.c`, `third_party/dr_wav/`,
 `tools/gen_wav_fixtures.py`, `tests/test_audio.c`; recipe
 `audio-sound-registry-and-golden-mixer-tests.md`.
+
+### LL-044 — Decoder determinism and measured decode speed (WAV/OGG/MP3/QOA)
+
+dr_mp3 v0.7.5's SIMD `f32→s16` conversion rounds differently on x86 (SSE
+`_mm_cvtps_epi32`, round-to-nearest-even) and ARM (NEON adds 0.5 before converting),
+so the same MP3 produced a different FNV-1a PCM checksum on the Vita (`0x19823324`)
+than on the host (`0x5BFBD541`) while the first samples and high bytes matched.
+`-ffp-contract=off` on the dr_mp3 TU did not change it; the fix is defining
+**`DR_MP3_NO_SIMD`** in `src/core/v2d_drmp3.c`, which selects the scalar
+"away from zero" conversion on both platforms. New checksums (host + device match):
+`tone48k_s16_mono.mp3` `0x2BD0E548`, `tone44k_s16_stereo.mp3` `0xEA5FDC7D`; WAV, OGG
+and QOA checksums were identical on both platforms already.
+Measured on PCH-1000 (model 0x10000), fw 3.70, arm 333 MHz, build
+`v2d-ba4ff04-20261225T194704Z` (`audio_music_spike`, decode thread pinned USER_2):
+1024-frame chunk decode avg/max µs and RTF (decode time / audio time) over 3 passes:
+WAV 7/15 µs, RTF 0.0004; OGG (`stb_vorbis`) 606/1115 µs, RTF 0.0291; MP3 (`dr_mp3`
+scalar) 944/2265 µs, RTF 0.0453; QOA 288/1271 µs, RTF 0.0138. Full 6 s of audio
+decoded across the four formats in 254.7 ms, all checksums matched (`errors=0`),
+seek-to-half + rewind succeeded, and the main loop stayed 60 fps with the mixer
+thread and decode thread active (3 threads).
+**Evidence:** `/tmp/ev_spike3.log` run: `audio_music_spike: tone… match=1`,
+`decode thread done us=254720 errors=0`; host `test_music` (fixture checksums).
+**Action:** `src/core/v2d_drmp3.c`, `tests/test_music.c`,
+`examples/audio_music_spike`; recipe `audio-music-decoders-and-fixtures.md`.
+
+### LL-045 — Music ring/epoch protocol, Music semantics and stream example
+
+Streaming music uses a 64 KiB ring per stream (power-of-two frame capacity: 16384
+stereo / 32768 mono) from the 4 MiB audio block, max 4 streams (≤256 KiB), and a
+lock-free `epoch`/`epoch_ack` seek handshake: decode seeks, publishes
+`write_pos = seek_pos`, increments `epoch`, waits for the mixer ack before writing;
+the mixer switches epoch at buffer start (resets `read_pos`, resampler and
+`frames_played`). Looping is performed by the decoder (`decoder.seek(0)` at EOF,
+seamless ring); non-loop EOF stops the voice and zeroes time. `primed` gates
+underrun counting until the first fill, so startup silence is not an underrun.
+`SeekMusicStream` stores `frames_played` immediately (seen in the first stream run:
+the log right after seek showed the old 0.463 s while the next 60-frame line showed
+0.250 s; the synchronous store fixes that). `Music.looping` is synced in
+`UpdateMusicStream`; there is no `SetMusicLooping` in raylib 6.2.
+Measured (`audio_music_stream`, same device/build, 900 frames, 15.258 s): four
+streams loaded (OGG/MP3/WAV/QOA; frames 24000/22050/24000/11025, rates
+48000/44100/48000/22050, channels 1/2/1/1, size 16, length 0.5 s each); 1426 buffers;
+mix_us avg/max 1220/1945 µs with up to 3 music voices; 0 xruns, 0 output errors, 0
+stolen, 0 music underruns, 0 decode errors; memory 0/262272 (audio block) and
+0/131802 (music heap) after unload; 58.98 fps overall (60 steady). Transitions
+logged: play OGG → seek 0.25 → pause (playing=0, 0.242) → resume → vol/pan/pitch →
+WAV + click SFX (voices=2) → stop WAV + QOA seek 0.25 → played 0.232 (5120/22050, QOA frame
+quantization) → MP3 `looping=false` plays 0.5 s then `playing=0 played=0` →
+OGG seek 0.49 wraps to 0.0 → restart non-loop MP3 ends `playing=0 played=0` → unload
+all (`valid=0`, `music_live=0`, mem 0).
+**Evidence:** `/tmp/ev_stream.log`; `test_music` host suite; recipe
+`audio-stream-ring-and-decode-thread.md`.
+**Action:** `src/core/v2d_audio.c`, `src/core/v2d_music.h`, `src/core/v2d_mixer.c`,
+`src/platform/vita/v2d_vita_audio.c`, `examples/audio_music_stream`.
+
+### LL-046 — Mixer per-buffer hoisting (measured ~27% cut in music mix time)
+
+The first music spike showed mix_us avg 1393 µs (max 1642 µs) for a single music
+voice per 512-frame buffer. The sample loop was calling `cosf`/`sinf` per sample per
+voice, recomputing the double `step = rate*pitch/48000` per sample, and doing 64-bit
+atomic loads/stores (`write_pos`, `eof`, `looping`, `frames_played`, `read_pos`)
+per sample. Hoisting all of those to per-buffer pre/post loops (pan gains
+`cos*vol`, `sin*vol`; `step`; music state snapshot; publish `frames_played` and
+`read_pos` once after the buffer, `r->write_pos` fixed for the buffer, underrun
+counted once per render buffer) reduced it to avg 1019 µs / max 1201 µs with the
+same 0 xruns and 60 fps; golden host tests stayed bit-identical because the gain
+formula order `((cos*vol)*fade)*master` was preserved. The remaining ~1 ms per
+buffer with one continuous voice is the existing per-sample 32-voice loop + double
+math/`lrintf` (S08 max was 1631 µs with two `Sound` voices), i.e. ~10% of the
+10.67 ms audio period on the dedicated USER_1 core; acceptable for S09, with the
+inner-loop restructure (per-voice outer loop) left as a possible S10 optimization.
+**Evidence:** `/tmp/ev_spike.log` (before: 1393/1642 µs) vs `/tmp/ev_spike3.log`
+(after: 1019/1201 µs), `ctest --preset host` 22/22 after the change.
+**Action:** `src/core/v2d_mixer.c`; recipe `audio-stream-ring-and-decode-thread.md`.
+
+### LL-047 — Thread pinning: pass the mask to `sceKernelCreateThread`, not a pre-start change (fw 3.70)
+
+`sceKernelChangeThreadCpuAffinityMask(tid, mask)` on a **dormant** thread reports
+success and `sceKernelGetThreadCpuAffinityMask(tid)` reads back the new mask before
+start, but **`sceKernelStartThread` discards that change** and resets the thread to
+the affinity passed to `sceKernelCreateThread` (whose 6th argument is
+`cpuAffinityMask`; passing 0 gives the default/inherited mask, which reads back as
+`0x00000`). A controlled probe in `audio_music_spike` (two 0.15 s threads) showed:
+- create_mask=0, change→USER_2 before start: before=`0x40000`, after start=`0x00000`,
+  running=`0x00000`, thread self read=`0x00000`; changing the *running* thread to
+  USER_1 then reads back `0x20000` (change while running works; the change call
+  returns the previous mask).
+- create_mask=USER_2: before=`0x40000`, after start=`0x40000`, running=`0x40000`,
+  thread self read=`0x40000`; change to USER_1 while running reads back `0x20000`.
+
+Consequence: v2d's S08 mixer thread (created with mask 0, changed before start) was
+never actually pinned; the first S09 spike showed the same for the decode thread.
+Fixed by passing the mask in `sceKernelCreateThread` (`USER_1` `0x20000` mixer,
+`USER_2` `0x40000` decode) and logging `mask` read back **after** `sceKernelStartThread`.
+Re-measured: `AUDIO: mixer thread … create_mask=0x20000 mask=0x20000`,
+`AUDIO: decode thread … create_mask=0x40000 mask=0x40000`,
+`audio_music_spike: decode thread running self=0x4001013F self_mask=0x40000 main_read_mask=0x40000`.
+With pinning truly applied, the spike's own decode thread ran 6 s of audio in 249 ms
+(RTF unchanged) and the main loop stayed 60 fps.
+**Evidence:** `/tmp/ev_spike4.log` (probe + unpinned), `/tmp/ev_spike5.log` (fixed);
+`audio_music_stream`/`audio_soak` logs after the fix show the create-mask lines.
+**Action:** `src/platform/vita/v2d_vita_audio.c`, `examples/audio_music_spike`;
+recipes `audio-stream-ring-and-decode-thread.md` and
+`vita-audioout-device-and-mixer-thread.md` (note added).
+
+### LL-048 — 300 s music + SFX soak result (fw 3.70)
+
+`audio_soak` (18000 frames, looped 48 kHz mono OGG + click SFX every 240 frames +
+`UpdateMusicStream` every frame) ran on PCH-1000 (model 0x10000), fw 3.70, arm 333
+MHz, build `v2d-ba4ff04-20261225T194704Z` + the create-mask pinning fix (thread
+lines `create_mask=0x20000 mask=0x20000`, `create_mask=0x40000 mask=0x40000`):
+`CloseWindow: frames=18000 elapsed=300.439 s avg=59.91 fps`; 28162 buffers rendered;
+every one of the 31 periodic samples (600 frames / 10 s) logged `xruns=0 errors=0
+reopens=0 stolen=0 music_live=1 underruns=0 decode_errors=0 mem=65664/65664
+music_mem=20896/20896`, `voices=1`, `mix_us avg/max=1025/1264` (stable; avg within
+0.5% across the run), and
+`GetMusicTimePlayed` wrapped 0.0–0.5 s continuously; `fps=60` in each sample. Final:
+`unloaded (valid music=0 click=0)`, `final … music_live=0 underruns=0 decode_errors=0
+mem=0/65664 music_mem=0/20896`, `audio: … buffers=28162 mix_us avg/max=1025/1264
+xruns=0 errors=0 reopens=0 stolen=0 mem=0/65664`, `music: live=0 underruns=0
+decode_errors=0 mem=0/20896`, `AUDIO: Device closed successfully`, `shutdown:
+complete`, exit 0, no core dump. Memory usage is flat (no allocation in the loop
+path), confirming the 64 KiB ring + 4 MiB block design.
+**Evidence:** `/tmp/ev_soak2.log` (31 samples, final pinned build; an earlier
+`/tmp/ev_soak.log` run on the same audio code before pinning gave 300.460 s, 28163
+buffers, 1029/1251 µs, same zero counters); recipe `audio-five-minute-soak.md`.
+**Action:** `examples/audio_soak`; sprint notes S09-T5.

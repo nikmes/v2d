@@ -1,6 +1,6 @@
 # Sprint 09 — Music streaming and decoders
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S08 · Deliverable: streaming
+> Status: done (2026-12-25) · Depends on: S08 · Deliverable: streaming
 > `Music` API with WAV/OGG/MP3/QOA decoders, decode thread and a 5-minute soak
 
 ## Goal
@@ -165,28 +165,28 @@ Baseline raylib 6.2 (`raylib.h`, `raudio.c`).
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S09-T0 | **Music/decode-thread hardware spike:** `examples/audio_music_spike` (uses the S09-T1 decoders and a pinned thread): create a thread on `SCE_KERNEL_CPU_MASK_USER_2` (mask readback `0x40000`), decode each committed fixture (WAV/OGG/MP3/QOA) through the real decoder interface into a 64 KiB ring loop for ~1 s each, logging decode µs per 1024 frames, real-time factor and a PCM checksum; run the S08 mixer thread on USER_1 simultaneously and log main-loop fps while decoding (three threads); verify `sceKernelGetThreadCpuAffinityMask` and clean exit; optionally `InitAudioDevice` + a short looped OGG to confirm device+decode together | log records affinity `0x40000`, per-format decode speed/RTF and checksums, main loop ~60 fps during decode, no errors; tone/music audible (manual listen) | planned |
-| S09-T1 | **Vendor decoders + fixture generator + decoder interface:** add `third_party/stb/stb_vorbis.c` (v1.25, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7`, public domain; `STB_VORBIS_NO_STDIO`), `third_party/dr_mp3/dr_mp3.h` (v0.7.5, dr_libs commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413`, public domain/MIT-0), `third_party/qoa/qoa.h` (phoboslab/qoa commit `e01e0657aa2759c920c13515b98aec67c712168a`, MIT); update `third_party/NOTICE` + README pins; `tools/gen_music_fixtures.py` + `tools/qoa_encode.c` and committed fixtures/checksums; `src/core/v2d_decoder.c/.h` (+ implementation TUs `v2d_stbvorbis.c`, `v2d_drmp3.c`, `v2d_qoa.c`) with uniform open/info/read/seek/close; WAV via existing dr_wav; mono/stereo only; reject >32 MiB/unknown extension | `tests/test_music.c` (or `test_audio` extension): every good fixture opens with expected rate/channels/frameCount; full decode S16 matches recorded FNV-1a; seek to 50%/tail and read matches the tail of a full decode (QOA within its 5120-frame boundary + logged quantization); EOF returns 0; bad/ext/six-channel rejected; OGG stereo/mono, MP3 mono/stereo, QOA mono/stereo covered | planned |
-| S09-T2 | **Stream ring, epoch handshake and decode service:** `src/core/v2d_music.h/.c` (portable, uses audio block allocator + ring helpers): `V2dMusicShared`, ring write/read/free/underrun helpers, epoch publish/ack protocol, per-stream frames_played/time math, decode command ring (32 entries SEEK/REWIND/UNLOAD), `v2d__audio_music_service()` (drains decode commands, tops up active rings up to 4096 frames/step, loops via decoder seek(0), sets eof, counts decode_errors; no logging/allocation), sleep/idle policy; decode thread host-simulatable (tests call service + `v2d__audio_render`) | `test_music` ring tests: write/read/wrap, free-space backpressure, underrun counter when render outruns service; epoch handshake: seek resets read/write and service waits for mixer ack; loop wraps seamlessly across ring boundary and `frames_played` modulo frameCount; non-loop eof stops voice and resets time; no allocator calls during service/render (malloc wrap) | planned |
-| S09-T3 | **Mixer music voice + Music API + lifecycle:** extend `v2d_mixer.c` with a music voice type reading `V2dMusicShared` (linear interpolation, mono→stereo, pan, ramps, pause, stop fade, underrun silence, epoch reset sync at buffer start), extend mixer command ops with `MUSIC_*`; `src/core/v2d_audio.c`: 4-slot music registry with generation handles in `Music.stream.buffer` (ctxType/ctxData opaque, stream fields = stored format, frameCount = total frames, looping default true), `LoadMusicStream`/`LoadMusicStreamFromMemory` (compressed buffer copy, 32 MiB cap), `IsMusicValid`, `Play/Pause/Resume/Stop/Seek/Unload`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Pan`, `UpdateMusicStream` (syncs looping), `GetMusicTimeLength/Played`, music stats; strong platform ops unchanged (decode thread part of platform start/stop) | `test_music`: load/info/valid/stale handle, 4-stream limit, compressed cap; play → service → render matches decoded PCM with attack ramp; pause freezes output/time; resume continues; stop resets; seek mid-play and while stopped; loop wrap time/position; non-loop natural end (stopped, time 0); pitch changes duration; volume/pan/master; unload during playback frees ring/decoder/mem (acks) and rejects stale handle; disabled/uninitialized device path safe | planned |
-| S09-T4 | **Vita decode thread + stats/robustness:** `src/platform/vita/v2d_vita_audio.c`: create `v2d_decode` thread in `platform_start` (priority `0x10000100`, 64 KiB stack, pinned `SCE_KERNEL_CPU_MASK_USER_2` 0x40000, log create/affinity readback), loop `v2d__audio_music_service()` with 2 ms/10 ms sleeps (no busy spin, no logging/locks), stop/join in `platform_stop_thread`, wake on commands; `CloseAudioDevice` log adds `music: live=… underruns=… decode_errors=… mem=…`; stats extended (`music_live`, `music_underruns`, `decode_errors`, `music_mem_used`, `music_mem_peak`); output-reopen path unchanged; core shutdown frees music | Vita build; hardware logs show both thread identities/masks (`0x20000` mixer, `0x40000` decode), 0 decode errors/underruns in examples/soak; `v2d_audio_stats` fields populated; `check_no_gl`/`check_vpk` pass | planned |
-| S09-T5 | **Examples + hardware evidence (incl. 5-minute soak):** `examples/audio_music_stream` (VPK assets from fixtures: WAV/OGG/MP3/QOA short loops; load each, log format/frames, play OGG, seek to 50% after 2 s, pause/resume, toggle `looping=false` near end for one track and `looping=true` loop for another, pitch/pan, play a WAV music + SFX together; 900 frames ≈15 s; calls `UpdateMusicStream` each frame; logs `v2d_audio_stats()` + `GetMusicTimePlayed/Length` every 60 frames; clean unload/close); `examples/audio_soak` (18000 frames = 300 s: looped OGG music + periodic click SFX + `UpdateMusicStream` each frame; logs music/audio stats every 600 frames (10 s): buffers, mix_us avg/max, xruns=0, music_underruns=0, decode_errors=0, live/mem stable; run with `--log-wait≈310`); `audio_music_spike` from T0; hardware run + manual listen checklist (music audibility, loop seamless, seek, pan/pitch, no clicks) and suspend/resume manual note | examples build, `check_vpk` clean; music stream log shows seek/pause/loop transitions and time played; 300 s soak log: 0 xruns, 0 music underruns, 0 decode errors, 0 output errors, stable memory, 60 fps display; listen + suspend checklist recorded as manual/unverified where not exercised | planned |
-| S09-T6 | **Docs close:** `docs/design.md` §6/§4.1/§4.3 + D-042, `docs/plan.md`/sprint README status, `docs/lessons-learned.md` entries with evidence, recipes (streaming ring/epoch seek/decode thread; decoder fixtures/checksums; 5-minute soak), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 09 section; commit | sprint note + lessons + recipes + skill updated; clean commit | planned |
+| S09-T0 | **Music/decode-thread hardware spike:** `examples/audio_music_spike` (uses the S09-T1 decoders and a pinned thread): create a thread on `SCE_KERNEL_CPU_MASK_USER_2` (mask readback `0x40000`), decode each committed fixture (WAV/OGG/MP3/QOA) through the real decoder interface into a 64 KiB ring loop for ~1 s each, logging decode µs per 1024 frames, real-time factor and a PCM checksum; run the S08 mixer thread on USER_1 simultaneously and log main-loop fps while decoding (three threads); verify `sceKernelGetThreadCpuAffinityMask` and clean exit; optionally `InitAudioDevice` + a short looped OGG to confirm device+decode together | log records affinity `0x40000`, per-format decode speed/RTF and checksums, main loop ~60 fps during decode, no errors; tone/music audible (manual listen) | done |
+| S09-T1 | **Vendor decoders + fixture generator + decoder interface:** add `third_party/stb/stb_vorbis.c` (v1.25, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7`, public domain; `STB_VORBIS_NO_STDIO`), `third_party/dr_mp3/dr_mp3.h` (v0.7.5, dr_libs commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413`, public domain/MIT-0), `third_party/qoa/qoa.h` (phoboslab/qoa commit `e01e0657aa2759c920c13515b98aec67c712168a`, MIT); update `third_party/NOTICE` + README pins; `tools/gen_music_fixtures.py` + `tools/qoa_encode.c` and committed fixtures/checksums; `src/core/v2d_decoder.c/.h` (+ implementation TUs `v2d_stbvorbis.c`, `v2d_drmp3.c`, `v2d_qoa.c`) with uniform open/info/read/seek/close; WAV via existing dr_wav; mono/stereo only; reject >32 MiB/unknown extension | `tests/test_music.c` (or `test_audio` extension): every good fixture opens with expected rate/channels/frameCount; full decode S16 matches recorded FNV-1a; seek to 50%/tail and read matches the tail of a full decode (QOA within its 5120-frame boundary + logged quantization); EOF returns 0; bad/ext/six-channel rejected; OGG stereo/mono, MP3 mono/stereo, QOA mono/stereo covered | done |
+| S09-T2 | **Stream ring, epoch handshake and decode service:** `src/core/v2d_music.h/.c` (portable, uses audio block allocator + ring helpers): `V2dMusicShared`, ring write/read/free/underrun helpers, epoch publish/ack protocol, per-stream frames_played/time math, decode command ring (32 entries SEEK/REWIND/UNLOAD), `v2d__audio_music_service()` (drains decode commands, tops up active rings up to 4096 frames/step, loops via decoder seek(0), sets eof, counts decode_errors; no logging/allocation), sleep/idle policy; decode thread host-simulatable (tests call service + `v2d__audio_render`) | `test_music` ring tests: write/read/wrap, free-space backpressure, underrun counter when render outruns service; epoch handshake: seek resets read/write and service waits for mixer ack; loop wraps seamlessly across ring boundary and `frames_played` modulo frameCount; non-loop eof stops voice and resets time; no allocator calls during service/render (malloc wrap) | done |
+| S09-T3 | **Mixer music voice + Music API + lifecycle:** extend `v2d_mixer.c` with a music voice type reading `V2dMusicShared` (linear interpolation, mono→stereo, pan, ramps, pause, stop fade, underrun silence, epoch reset sync at buffer start), extend mixer command ops with `MUSIC_*`; `src/core/v2d_audio.c`: 4-slot music registry with generation handles in `Music.stream.buffer` (ctxType/ctxData opaque, stream fields = stored format, frameCount = total frames, looping default true), `LoadMusicStream`/`LoadMusicStreamFromMemory` (compressed buffer copy, 32 MiB cap), `IsMusicValid`, `Play/Pause/Resume/Stop/Seek/Unload`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Pan`, `UpdateMusicStream` (syncs looping), `GetMusicTimeLength/Played`, music stats; strong platform ops unchanged (decode thread part of platform start/stop) | `test_music`: load/info/valid/stale handle, 4-stream limit, compressed cap; play → service → render matches decoded PCM with attack ramp; pause freezes output/time; resume continues; stop resets; seek mid-play and while stopped; loop wrap time/position; non-loop natural end (stopped, time 0); pitch changes duration; volume/pan/master; unload during playback frees ring/decoder/mem (acks) and rejects stale handle; disabled/uninitialized device path safe | done |
+| S09-T4 | **Vita decode thread + stats/robustness:** `src/platform/vita/v2d_vita_audio.c`: create `v2d_decode` thread in `platform_start` (priority `0x10000100`, 64 KiB stack, pinned `SCE_KERNEL_CPU_MASK_USER_2` 0x40000, log create/affinity readback), loop `v2d__audio_music_service()` with 2 ms/10 ms sleeps (no busy spin, no logging/locks), stop/join in `platform_stop_thread`, wake on commands; `CloseAudioDevice` log adds `music: live=… underruns=… decode_errors=… mem=…`; stats extended (`music_live`, `music_underruns`, `decode_errors`, `music_mem_used`, `music_mem_peak`); output-reopen path unchanged; core shutdown frees music | Vita build; hardware logs show both thread identities/masks (`0x20000` mixer, `0x40000` decode), 0 decode errors/underruns in examples/soak; `v2d_audio_stats` fields populated; `check_no_gl`/`check_vpk` pass | done |
+| S09-T5 | **Examples + hardware evidence (incl. 5-minute soak):** `examples/audio_music_stream` (VPK assets from fixtures: WAV/OGG/MP3/QOA short loops; load each, log format/frames, play OGG, seek to 50% after 2 s, pause/resume, toggle `looping=false` near end for one track and `looping=true` loop for another, pitch/pan, play a WAV music + SFX together; 900 frames ≈15 s; calls `UpdateMusicStream` each frame; logs `v2d_audio_stats()` + `GetMusicTimePlayed/Length` every 60 frames; clean unload/close); `examples/audio_soak` (18000 frames = 300 s: looped OGG music + periodic click SFX + `UpdateMusicStream` each frame; logs music/audio stats every 600 frames (10 s): buffers, mix_us avg/max, xruns=0, music_underruns=0, decode_errors=0, live/mem stable; run with `--log-wait≈310`); `audio_music_spike` from T0; hardware run + manual listen checklist (music audibility, loop seamless, seek, pan/pitch, no clicks) and suspend/resume manual note | examples build, `check_vpk` clean; music stream log shows seek/pause/loop transitions and time played; 300 s soak log: 0 xruns, 0 music underruns, 0 decode errors, 0 output errors, stable memory, 60 fps display; listen + suspend checklist recorded as manual/unverified where not exercised | done |
+| S09-T6 | **Docs close:** `docs/design.md` §6/§4.1/§4.3 + D-042, `docs/plan.md`/sprint README status, `docs/lessons-learned.md` entries with evidence, recipes (streaming ring/epoch seek/decode thread; decoder fixtures/checksums; 5-minute soak), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 09 section; commit | sprint note + lessons + recipes + skill updated; clean commit | done |
 
 ## Exit criteria
 
-- [ ] T0 spike confirms decode thread on USER_2 (`0x40000`), decode speed/RTF for
+- [x] T0 spike confirms decode thread on USER_2 (`0x40000`), decode speed/RTF for
       WAV/OGG/MP3/QOA and 60 fps main loop with 3 threads active.
-- [ ] OGG, MP3, QOA and WAV fixtures decode correctly on host (checksums +
+- [x] OGG, MP3, QOA and WAV fixtures decode correctly on host (checksums +
       frame counts), with seek/resume and error paths tested.
-- [ ] Ring/epoch/mixer-music tests green: loop wrap, underrun, seek reset, unload
+- [x] Ring/epoch/mixer-music tests green: loop wrap, underrun, seek reset, unload
       acks; zero allocator calls in service/render path; Music API semantics match
       raylib 6.2 (`SetMusicLooping` absent, `Music.looping` field synced).
-- [ ] 5-minute (300 s) hardware soak: 0 underruns/xruns/decode errors, stable memory,
+- [x] 5-minute (300 s) hardware soak: 0 underruns/xruns/decode errors, stable memory,
       60 fps; manual listen checklist and suspend/resume note recorded (not automated).
-- [ ] Memory accounting stays within the 4 MiB audio block (rings 256 KiB max) plus
+- [x] Memory accounting stays within the 4 MiB audio block (rings 256 KiB max) plus
       tracked compressed/decoder memory; `check_no_gl.sh` + `check_vpk.py` pass.
-- [ ] Lessons learned, recipes and `psvitadeveloper` skill updated.
+- [x] Lessons learned, recipes and `psvitadeveloper` skill updated.
 
 ## Review findings applied (2026-12-25)
 
@@ -262,3 +262,122 @@ Baseline raylib 6.2 (`raylib.h`, `raudio.c`).
 - `docs/skill/psvitadeveloper/SKILL.md` Sprint 09 section.
 
 ## Notes
+
+## Notes
+
+### Deviations and implementation decisions
+
+1. **Decoders** — QOA uses your own frame reader (`qoa_decode_header` +
+   `qoa_decode_frame`) over the vendored `qoa.h`, with seek quantized to `QOA_FRAME_LEN`
+   (5120 samples). MP3 is compiled with `DR_MP3_NO_SIMD`: dr_mp3's SSE and NEON
+   `f32→s16` conversions round differently by 1 LSB, so host checksums never matched
+   the device until the scalar path was forced. Recorded MP3 checksums changed to
+   `0x2BD0E548` (48k mono) and `0xEA5FDC7D` (44.1k stereo); all four formats now
+   match host and device (LL-044).
+2. **File layout** — the shared ring/state struct and helpers are header-only in
+   `src/core/v2d_music.h` (no separate `v2d_music.c`); the decode service and Music
+   API live in `src/core/v2d_audio.c`, `src/core/v2d_decoder.c` (QOA reader included
+   there instead of a separate `v2d_qoa.c`), `v2d_mixer.c` carries the music voice.
+   **Decode service loop** — `v2d__audio_music_service()` drains decode commands, then
+   fills each playing stream's ring up to 4096 frames per step across the loop
+   boundary (`decoder.seek(0)` on short read when `looping`), sets `primed` after the
+   first fill, and counts underruns only once primed. Loop filling is synchronous in
+   the service rather than a second decode pass; a ring that empties mid-buffer
+   underruns for that buffer only (ring ≥ 16384 stereo frames vs 512-frame buffers).
+3. **Music semantics** — `Music.looping` field synced by `UpdateMusicStream` (no
+   `SetMusicLooping` in raylib 6.2); `SeekMusicStream` stores `frames_played`
+   synchronously so a time query right after seek returns the target (QOA then snaps
+   to the 5120-frame boundary on the next mixer epoch sync); `UpdateMusicStream` is
+   not required for playback continuity (decode thread keeps rings full).
+4. **Mixer hoisting** — pan `cosf/sinf`, resample `step` and the per-sample 64-bit
+   atomics were moved to per-buffer pre/post loops in `v2d__mixer_render`; gain
+   operation order is unchanged (golden tests bit-identical). One-voice mix time fell
+   from 1393 µs to ~1019 µs avg per 512-frame buffer (LL-046). Further inner-loop
+   restructuring is left for S10/S11.
+5. **Thread pinning bug found by T0 spike** — the original S08 pattern (create thread
+   with affinity 0, then `sceKernelChangeThreadCpuAffinityMask` before start) does
+   not persist: `sceKernelStartThread` resets the mask to the create-time affinity.
+   A probe in `audio_music_spike` proved it; the fix passes `USER_1` in
+   `sceKernelCreateThread` for the mixer and `USER_2` for the decode thread and logs
+   the mask read back after start (`create_mask=0x20000 mask=0x20000`,
+   `create_mask=0x40000 mask=0x40000`). Soak/spike/stream were re-run on the fixed
+   build (LL-047).
+6. **Tests** — two `test_music` expectations were test bugs: the Stop/restart pan
+   test still had pan clamped at -1 from the clamp check (reset `SetMusicPan(m, 0)`),
+   and the non-loop end count expected source frames instead of 48 kHz output frames
+   for a 0.5 s track (47 renders of 512, not ~22). Fixed in `tests/test_music.c`.
+7. **Manual-only items** — music audibility, loop seamlessness, seek smoothness,
+   clicks and suspend/resume are not verified by automation; see the checklist below.
+
+### Evidence
+
+Device: PCH-1000 (`model=0x10000`), firmware 3.70, clocks arm=333 / bus=222 / gpu=0 /
+xbar=111 MHz; build `v2d 0.1.0 (v2d-ba4ff04-20261225T194704Z)` (latest sources built
+with the same build-id base `ba4ff04`).
+
+**Host checks** — `ctest --preset host`: 22/22 passed (`test_music` added: fixture
+frame counts/rates/channels, FNV checksums, EOF, seek tails, QOA quantization, error
+paths, full Music API lifecycle, loop/non-loop, 4-stream limit, underrun, stale
+handles, zero allocator calls in service/render). `scripts/check_no_gl.sh` OK;
+`scripts/check_vpk.py`: 0 errors/0 warnings for `v2d_musicspike`, `v2d_musicstream`,
+`v2d_audiosoak` (10/11/8 entries).
+
+**T0 — `audio_music_spike`** (300 frames, 5.517 s, threads: mixer `create_mask=0x20000
+mask=0x20000`, audio decode `create_mask=0x40000 mask=0x40000`, spike decode
+`self_mask=0x40000 main_read_mask=0x40000`; main loop `fps=60` in every 60-frame
+sample):
+
+```
+audio_music_spike: affprobe create_mask=0x00000 change_ret=0x00000000 before=0x40000 start=0x00000000 after=0x00000 running=0x00000 change2=0x00000000 changed=0x20000 wait=0x00000000 ended=0x20000
+audio_music_spike: affprobe create_mask=0x40000 change_ret=0x00000000 before=0x40000 start=0x00000000 after=0x40000 running=0x40000 change2=0x00040000 changed=0x20000 wait=0x00000000 ended=0x20000
+audio_music_spike: tone48k_s16_mono.wav ... chunk_us avg/max=8/20 rtf=0.0004 checksum=0x8C07D125 expect=0x8C07D125 match=1
+audio_music_spike: tone48k_s16_mono.ogg ... chunk_us avg/max=601/1125 rtf=0.0289 checksum=0xC2867A75 expect=0xC2867A75 match=1
+audio_music_spike: tone48k_s16_mono.mp3 ... chunk_us avg/max=934/2049 rtf=0.0449 checksum=0x2BD0E548 expect=0x2BD0E548 match=1
+audio_music_spike: tone48k_s16_mono.qoa ... chunk_us avg/max=287/1357 rtf=0.0138 checksum=0x2716B2CA expect=0x2716B2CA match=1
+audio_music_spike: decode thread done us=248585 errors=0
+audio_music_spike: final voices=0 buffers=476 mix_us avg/max=1017/1195 xruns=0 errors=0 music_live=0 underruns=0 decode_errors=0 mem=0/65536 music_mem=0/20896
+music: live=0 underruns=0 decode_errors=0 mem=0/20896
+```
+(each format 3 passes = 72 chunks of 1024 frames; seek-to-half + rewind verified;
+`CloseWindow: frames=300 elapsed=5.517 s avg=54.38 fps` includes window/audio init
+and the probe; the 60 fps steady samples above are the loop rate.)
+
+**T5 — `audio_music_stream`** (900 frames, 15.262 s): 4 streams loaded
+(`ogg valid=1 frames=24000 rate=48000 ch=1 ... ctxType=2`, `wav ... ctxType=1`,
+`mp3 frames=22050 rate=44100 ch=2 ... ctxType=4`, `qoa frames=11025 rate=22050 ch=1
+... ctxType=5`, all `size=16 looping=1 length=0.500`; click valid=1 frames=64).
+Logged transitions: `seek ogg 0.25s -> played=0.250` (immediate) and `frame=120 ogg
+play=1 0.250/0.500`; `pause ogg (playing=0 played=0.242)`, `resume ogg (playing=1)`;
+`stop wav (played=0.000); play qoa seek 0.25 -> played=0.250` (frame 600
+`qoa play=1 0.230/0.500`, 5120/22050 quantization); `mp3 after 1.5s playing=0
+played=0.000`; `seek ogg 0.49s (loop wrap test) played=0.490`; `mp3 non-loop end
+playing=0 played=0.000`; `unloaded (valid ogg=0 wav=0 mp3=0 qoa=0)`. Stats:
+`buffers=1427 mix_us avg/max=1206/2006 xruns=0 errors=0 reopens=0 stolen=0
+music_live=4 -> 0 underruns=0 decode_errors=0 mem=0/262272 music_mem=0/131802`;
+`CloseWindow: frames=900 elapsed=15.262 s avg=58.97 fps`; clean close.
+
+**T5 — `audio_soak`** (18000 frames, 300.439 s, final pinned build): 31 samples at
+600-frame intervals all identical in counters:
+```
+audio_soak: frame=600 fps=60 playing=1 played=0.463/0.500 stats sounds=1 voices=1 buffers=943 mix_us avg/max=1032/1175 xruns=0 errors=0 reopens=0 stolen=0 music_live=1 underruns=0 decode_errors=0 mem=65664/65664 music_mem=20896/20896
+audio_soak: frame=18000 fps=60 playing=1 played=0.256/0.500 stats ... buffers=28158 mix_us avg/max=1025/1264 xruns=0 errors=0 reopens=0 stolen=0 music_live=1 underruns=0 decode_errors=0 mem=65664/65664 music_mem=20896/20896
+audio_soak: final buffers=28162 mix_us avg/max=1025/1264 xruns=0 errors=0 reopens=0 stolen=0 music_live=0 underruns=0 decode_errors=0 mem=0/65664 music_mem=0/20896
+audio: sounds_live=0 loaded=1 voices_peak=2 buffers=28162 mix_us avg/max=1025/1264 xruns=0 errors=0 reopens=0 stolen=0 mem=0/65664
+music: live=0 underruns=0 decode_errors=0 mem=0/20896
+CloseWindow: frames=18000 elapsed=300.439 s avg=59.91 fps
+```
+`AUDIO: Device closed successfully`, `shutdown: complete`, exit 0, no core dump;
+memory constant across all 31 samples; `GetMusicTimePlayed` wrapped continuously.
+
+**Regression** — `text_simple` after the audio changes: 600 frames, 9.995 s,
+`avg=60.03 fps`, clean shutdown.
+
+### Manual checklist (not automated — record when a human listens)
+
+- [ ] Music audible for OGG/WAV/MP3/QOA (pitch correct, 440/330/660 Hz tones).
+- [ ] Loop wrap at 0.5 s is seamless (no click/gap) in `audio_music_stream` and soak.
+- [ ] Seek mid-play is smooth (no glitch/loop splice); pause freezes, resume continues.
+- [ ] Pitch 1.25 and pan L/R are perceptible; music + click SFX balance is clean.
+- [ ] Non-looping track ends silently (no click) and time resets.
+- [ ] Suspend/resume while music plays: on resume audio either continues or the port
+      reopens cleanly (documented: no catch-up logic; mixer records errors/reopens).

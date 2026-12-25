@@ -36,6 +36,10 @@ void v2d__audio_record_mix(uint32_t us);
 void v2d__audio_record_output_error(void);
 void v2d__audio_record_reopen(void);
 
+/* Music streaming service (called by the platform decode thread / host tests). */
+void v2d__audio_music_service(void);
+int v2d__audio_music_busy(void);
+
 /* Internal loop helper used by S09 Music tests (Sound API has no loop setter). */
 void v2d__audio_set_loop(Sound sound, int mode, unsigned int start, unsigned int end);
 

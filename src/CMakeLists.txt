@@ -25,7 +25,12 @@ add_library(v2d STATIC
     core/v2d_drwav.c
     core/v2d_mixer.c
     core/v2d_audio.c
+    core/v2d_stbvorbis.c
+    core/v2d_drmp3.c
+    core/v2d_decoder.c
 )
+
+set_source_files_properties(core/v2d_drmp3.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 set(V2D_FONT_C ${V2D_GEN_DIR}/v2d_builtin_font.c)
@@ -49,6 +54,8 @@ target_include_directories(v2d PUBLIC
     ${CMAKE_SOURCE_DIR}/src/core
     ${CMAKE_SOURCE_DIR}/third_party/stb
     ${CMAKE_SOURCE_DIR}/third_party/dr_wav
+    ${CMAKE_SOURCE_DIR}/third_party/dr_mp3
+    ${CMAKE_SOURCE_DIR}/third_party/qoa
     ${V2D_GEN_DIR}
 )
 target_link_libraries(v2d PUBLIC m)

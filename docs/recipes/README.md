@@ -26,6 +26,9 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [input-snapshot-edges-and-host-tests.md](input-snapshot-edges-and-host-tests.md) | Portable input snapshot, frame-guarded edges, key queue and host raw injection tests |
 | [vita-audioout-device-and-mixer-thread.md](vita-audioout-device-and-mixer-thread.md) | Vita `sceAudioOut` port, blocking pacing, pinned mixer thread and shutdown drain |
 | [audio-sound-registry-and-golden-mixer-tests.md](audio-sound-registry-and-golden-mixer-tests.md) | Sound registry/command ring, WAV storage, golden PCM mixing tests and zero-alloc check |
+| [audio-music-decoders-and-fixtures.md](audio-music-decoders-and-fixtures.md) | OGG/MP3/QOA/WAV memory decoders, deterministic fixtures and cross-platform checksums |
+| [audio-stream-ring-and-decode-thread.md](audio-stream-ring-and-decode-thread.md) | 64 KiB music ring, lock-free epoch seek, decode thread and per-buffer mixer hoisting |
+| [audio-five-minute-soak.md](audio-five-minute-soak.md) | 300 s music+SFX soak on a real console and how to read the log |
 
 ## Recipe format
 

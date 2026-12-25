@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "v2d_mixer.h"
+#include "v2d_music.h"
+#include "v2d_decoder.h"
 #include "dr_wav.h"
 
 extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
@@ -142,6 +144,32 @@ typedef struct V2dAudioSound {
     uint32_t loop_end;
 } V2dAudioSound;
 
+typedef struct V2dMusicSlot {
+    int used;
+    int alive;
+    uint16_t gen;
+    V2dMusicShared shared;
+    V2dDecoder dec;
+    uint8_t *compressed;
+    uint32_t compressed_size;
+    int16_t *scratch;
+    uint32_t scratch_frames;
+    float volume;
+    float pitch;
+    float pan;
+    volatile int decode_closed;
+    volatile int mix_freed;
+} V2dMusicSlot;
+
+enum { MCMD_NONE = 0, MCMD_SEEK = 1, MCMD_REWIND = 2, MCMD_UNLOAD = 3 };
+
+typedef struct V2dMusicCmd {
+    uint32_t op;
+    uint32_t slot;
+    uint32_t gen;
+    uint32_t arg;
+} V2dMusicCmd;
+
 enum {
     CMD_NONE = 0,
     CMD_PLAY = 1,
@@ -152,7 +180,15 @@ enum {
     CMD_SET_PITCH = 6,
     CMD_SET_PAN = 7,
     CMD_SET_MASTER = 8,
-    CMD_FREE_SOUND = 9
+    CMD_FREE_SOUND = 9,
+    CMD_MUSIC_PLAY = 10,
+    CMD_MUSIC_STOP = 11,
+    CMD_MUSIC_PAUSE = 12,
+    CMD_MUSIC_RESUME = 13,
+    CMD_MUSIC_SET_VOLUME = 14,
+    CMD_MUSIC_SET_PITCH = 15,
+    CMD_MUSIC_SET_PAN = 16,
+    CMD_MUSIC_FREE = 17
 };
 
 typedef struct V2dAudioCmd {
@@ -187,8 +223,20 @@ static struct {
     volatile uint32_t xruns;
     volatile uint32_t output_errors;
     volatile uint32_t reopens;
+    V2dMusicSlot music[V2D_AUDIO_MAX_MUSIC];
+    uint16_t music_gen_next[V2D_AUDIO_MAX_MUSIC];
+    uint32_t music_mixer_epoch[V2D_AUDIO_MAX_MUSIC];
+    V2dMusicCmd mcmds[V2D_MUSIC_CMD_QUEUE];
+    volatile uint32_t mwrite;
+    volatile uint32_t mread;
+    uint32_t music_mem_used;
+    uint32_t music_mem_peak;
+    uint32_t music_underruns_total;
+    uint32_t music_decode_errors_total;
+    volatile uint32_t music_mix_ack;
 } s;
 
+static void music_sync_epochs(void);
 static const V2dAudioPlatformOps *s_ops;
 
 int v2d__audio_core_attach(void *block, size_t bytes)
@@ -205,6 +253,14 @@ int v2d__audio_core_attach(void *block, size_t bytes)
 
 void v2d__audio_core_shutdown(void)
 {
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        V2dMusicSlot *m = &s.music[i];
+        if (!m->used) continue;
+        if (m->dec.type) v2d__decoder_close(&m->dec);
+        free(m->compressed);
+        free(m->scratch);
+        if (m->shared.ring) heap_free(&s.heap, m->shared.ring);
+    }
     memset(&s, 0, sizeof(s));
 }
 
@@ -325,6 +381,51 @@ void v2d__audio_process_commands(void)
             v2d__mixer_kill_slot(&s.mixer, slot);
             __atomic_add_fetch(&s.free_ack, 1u, __ATOMIC_SEQ_CST);
             break;
+        case CMD_MUSIC_PLAY:
+        case CMD_MUSIC_STOP:
+        case CMD_MUSIC_PAUSE:
+        case CMD_MUSIC_RESUME:
+        case CMD_MUSIC_SET_VOLUME:
+        case CMD_MUSIC_SET_PITCH:
+        case CMD_MUSIC_SET_PAN:
+        case CMD_MUSIC_FREE: {
+            V2dMusicSlot *msl = (slot >= 0 && slot < V2D_AUDIO_MAX_MUSIC) ? &s.music[slot] : NULL;
+            int mvalid = msl && msl->used && msl->alive && msl->gen == gen;
+            switch (op) {
+            case CMD_MUSIC_PLAY:
+                if (mvalid) {
+                    v2d__mixer_start_music(&s.mixer, slot, gen, &msl->shared, msl->volume,
+                                           msl->pitch, msl->pan);
+                }
+                break;
+            case CMD_MUSIC_STOP:
+                v2d__mixer_kill_music(&s.mixer, slot);
+                break;
+            case CMD_MUSIC_PAUSE:
+                if (mvalid) v2d__mixer_pause_music(&s.mixer, slot);
+                break;
+            case CMD_MUSIC_RESUME:
+                if (mvalid) v2d__mixer_resume_music(&s.mixer, slot);
+                break;
+            case CMD_MUSIC_SET_VOLUME:
+                if (mvalid) v2d__mixer_set_volume_music(&s.mixer, slot, arg);
+                break;
+            case CMD_MUSIC_SET_PITCH:
+                if (mvalid) v2d__mixer_set_pitch_music(&s.mixer, slot, arg);
+                break;
+            case CMD_MUSIC_SET_PAN:
+                if (mvalid) v2d__mixer_set_pan_music(&s.mixer, slot, arg);
+                break;
+            case CMD_MUSIC_FREE:
+                v2d__mixer_kill_music(&s.mixer, slot);
+                if (msl && msl->gen == gen) msl->mix_freed = 1;
+                __atomic_add_fetch(&s.music_mix_ack, 1u, __ATOMIC_SEQ_CST);
+                break;
+            default:
+                break;
+            }
+            break;
+        }
         default:
             break;
         }
@@ -337,6 +438,7 @@ void v2d__audio_render(int16_t *out, int frames)
         if (out && frames > 0) memset(out, 0, (size_t)frames * 2u * sizeof(int16_t));
         return;
     }
+    music_sync_epochs();
     v2d__mixer_render(&s.mixer, out, frames);
     __atomic_add_fetch(&s.buffers, 1u, __ATOMIC_RELAXED);
     __atomic_add_fetch(&s.frames, (uint32_t)frames, __ATOMIC_RELAXED);
@@ -727,6 +829,538 @@ void v2d__audio_set_loop(Sound sound, int mode, unsigned int start, unsigned int
     snd->loop = mode;
 }
 
+
+/* ---- music streaming (S09) ---- */
+
+static int mcmd_push(uint32_t op, int slot, uint16_t gen, uint32_t arg)
+{
+    uint32_t w = __atomic_load_n(&s.mwrite, __ATOMIC_RELAXED);
+    uint32_t r = __atomic_load_n(&s.mread, __ATOMIC_ACQUIRE);
+    if (w - r >= V2D_MUSIC_CMD_QUEUE) return -1;
+    V2dMusicCmd *c = &s.mcmds[w % V2D_MUSIC_CMD_QUEUE];
+    c->op = op;
+    c->slot = (uint32_t)slot;
+    c->gen = gen;
+    c->arg = arg;
+    __atomic_store_n(&s.mwrite, w + 1u, __ATOMIC_RELEASE);
+    return 0;
+}
+
+static int mcmd_pop(V2dMusicCmd *out)
+{
+    uint32_t r = __atomic_load_n(&s.mread, __ATOMIC_RELAXED);
+    uint32_t w = __atomic_load_n(&s.mwrite, __ATOMIC_ACQUIRE);
+    if (r == w) return 0;
+    *out = s.mcmds[r % V2D_MUSIC_CMD_QUEUE];
+    __atomic_store_n(&s.mread, r + 1u, __ATOMIC_RELEASE);
+    return 1;
+}
+
+static void music_cmd_send(uint32_t op, int slot, uint16_t gen, uint32_t arg)
+{
+    if (!s.attached) return;
+    for (int tries = 0; tries < 100000; tries++) {
+        if (mcmd_push(op, slot, gen, arg) == 0) break;
+        if (!s.threaded) {
+            v2d__audio_music_service();
+        } else if (s_ops && s_ops->sleep_ms) {
+            s_ops->sleep_ms(s_ops->ctx, 1);
+        } else {
+            v2d__audio_music_service();
+        }
+    }
+    if (!s.threaded) v2d__audio_music_service();
+}
+
+static void music_mem_add(uint32_t bytes)
+{
+    s.music_mem_used += bytes;
+    if (s.music_mem_used > s.music_mem_peak) s.music_mem_peak = s.music_mem_used;
+}
+
+static void music_sync_epochs(void)
+{
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        V2dMusicSlot *m = &s.music[i];
+        if (!m->used) continue;
+        V2dMusicShared *ms = &m->shared;
+        uint32_t ep = __atomic_load_n(&ms->epoch, __ATOMIC_ACQUIRE);
+        if (ep != s.music_mixer_epoch[i]) {
+            uint64_t sp = __atomic_load_n(&ms->seek_pos, __ATOMIC_RELAXED);
+            __atomic_store_n(&ms->read_pos, sp, __ATOMIC_RELAXED);
+            __atomic_store_n(&ms->frames_played, sp, __ATOMIC_RELAXED);
+            s.music_mixer_epoch[i] = ep;
+            v2d__mixer_music_epoch(&s.mixer, i, sp);
+            __atomic_store_n(&ms->epoch_ack, ep, __ATOMIC_RELEASE);
+        }
+    }
+}
+
+int v2d__audio_music_busy(void)
+{
+    if (!s.attached) return 0;
+    if (__atomic_load_n(&s.mwrite, __ATOMIC_ACQUIRE) != __atomic_load_n(&s.mread, __ATOMIC_RELAXED))
+        return 1;
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        V2dMusicSlot *m = &s.music[i];
+        if (!m->used || !m->alive) continue;
+        if (m->shared.state != V2D_MUSIC_STOPPED) return 1;
+    }
+    return 0;
+}
+
+void v2d__audio_music_service(void)
+{
+    if (!s.attached) return;
+
+    V2dMusicCmd c;
+    while (mcmd_pop(&c)) {
+        if (c.slot >= V2D_AUDIO_MAX_MUSIC) continue;
+        V2dMusicSlot *m = &s.music[c.slot];
+        if (!m->used) continue;
+        switch (c.op) {
+        case MCMD_SEEK:
+        case MCMD_REWIND:
+            if (m->dec.type) {
+                uint32_t target = (c.op == MCMD_REWIND) ? 0u : c.arg;
+                if (target > m->shared.total_frames) target = m->shared.total_frames;
+                uint32_t actual = 0;
+                if (v2d__decoder_seek(&m->dec, target, &actual) == 0) {
+                    __atomic_store_n(&m->shared.write_pos, (uint64_t)actual, __ATOMIC_RELAXED);
+                    __atomic_store_n(&m->shared.seek_pos, (uint64_t)actual, __ATOMIC_RELAXED);
+                    __atomic_store_n(&m->shared.eof, 0, __ATOMIC_RELAXED);
+                    __atomic_store_n(&m->shared.primed, 0, __ATOMIC_RELAXED);
+                    __atomic_add_fetch(&m->shared.epoch, 1u, __ATOMIC_RELEASE);
+                } else {
+                    __atomic_add_fetch(&m->shared.decode_errors, 1u, __ATOMIC_RELAXED);
+                    __atomic_store_n(&m->shared.eof, 1, __ATOMIC_RELAXED);
+                }
+            }
+            break;
+        case MCMD_UNLOAD:
+            if (m->dec.type) v2d__decoder_close(&m->dec);
+            m->dec.type = 0;
+            m->decode_closed = 1;
+            break;
+        default:
+            break;
+        }
+    }
+
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        V2dMusicSlot *m = &s.music[i];
+        if (!m->used || !m->alive || !m->dec.type || !m->scratch) continue;
+        V2dMusicShared *ms = &m->shared;
+        int st = __atomic_load_n(&ms->state, __ATOMIC_RELAXED);
+        if (st != V2D_MUSIC_PLAYING && st != V2D_MUSIC_PAUSED) continue;
+        if (__atomic_load_n(&ms->epoch, __ATOMIC_ACQUIRE) !=
+            __atomic_load_n(&ms->epoch_ack, __ATOMIC_ACQUIRE))
+            continue;
+        if (__atomic_load_n(&ms->eof, __ATOMIC_RELAXED)) continue;
+
+        uint64_t w = __atomic_load_n(&ms->write_pos, __ATOMIC_RELAXED);
+        uint64_t r = __atomic_load_n(&ms->read_pos, __ATOMIC_ACQUIRE);
+        uint64_t used = (w > r) ? (w - r) : 0ull;
+        if (used >= ms->capacity_frames) continue;
+        uint32_t freef = (uint32_t)(ms->capacity_frames - used);
+        uint32_t want = freef > V2D_MUSIC_DECODE_CHUNK ? V2D_MUSIC_DECODE_CHUNK : freef;
+        if (want > m->scratch_frames) want = m->scratch_frames;
+        int ch = ms->channels;
+        uint32_t filled = 0;
+        int eof = 0;
+        int failed = 0;
+        while (filled < want) {
+            int got = v2d__decoder_read(&m->dec, m->scratch + (size_t)filled * (size_t)ch,
+                                        (int)(want - filled));
+            if (got < 0) {
+                failed = 1;
+                break;
+            }
+            if (got == 0) {
+                if (__atomic_load_n(&ms->looping, __ATOMIC_RELAXED)) {
+                    uint32_t actual = 0;
+                    if (v2d__decoder_seek(&m->dec, 0, &actual) == 0) continue;
+                    failed = 1;
+                    break;
+                }
+                eof = 1;
+                break;
+            }
+            filled += (uint32_t)got;
+        }
+        if (failed) {
+            __atomic_add_fetch(&ms->decode_errors, 1u, __ATOMIC_RELAXED);
+            __atomic_store_n(&ms->eof, 1, __ATOMIC_RELAXED);
+            continue;
+        }
+        if (filled == 0) {
+            if (eof) __atomic_store_n(&ms->eof, 1, __ATOMIC_RELAXED);
+            continue;
+        }
+        uint32_t mask = ms->capacity_frames - 1u;
+        for (uint32_t k = 0; k < filled; k++) {
+            uint32_t idx = (uint32_t)((w + (uint64_t)k) & (uint64_t)mask);
+            for (int cc = 0; cc < ch; cc++) {
+                ms->ring[(size_t)idx * (size_t)ch + (size_t)cc] =
+                    m->scratch[(size_t)k * (size_t)ch + (size_t)cc];
+            }
+        }
+        __atomic_store_n(&ms->primed, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&ms->write_pos, w + (uint64_t)filled, __ATOMIC_RELEASE);
+        if (eof) __atomic_store_n(&ms->eof, 1, __ATOMIC_RELAXED);
+    }
+}
+
+static V2dMusicSlot *music_from_handle(Music music, int *slot_out, uint16_t *gen_out)
+{
+    uintptr_t h = (uintptr_t)music.stream.buffer;
+    if (h == 0u) return NULL;
+    uint32_t slot = (uint32_t)(h & 0xFFFFu);
+    uint32_t gen = (uint32_t)(h >> 16);
+    if (slot == 0u || slot > V2D_AUDIO_MAX_MUSIC || gen == 0u) return NULL;
+    slot--;
+    V2dMusicSlot *m = &s.music[slot];
+    if (!m->used || !m->alive || m->gen != (uint16_t)gen) return NULL;
+    if (slot_out) *slot_out = (int)slot;
+    if (gen_out) *gen_out = (uint16_t)gen;
+    return m;
+}
+
+static Music music_load_owned(const char *ext, uint8_t *data, int size)
+{
+    Music out;
+    memset(&out, 0, sizeof(out));
+    int type = v2d__decoder_type_from_ext(ext);
+    if (type == V2D_DEC_NONE || !data || size <= 0) {
+        audio_log(LOG_WARNING, "MUSIC: unsupported music type '%s'", ext ? ext : "?");
+        free(data);
+        return out;
+    }
+    if ((uint32_t)size > V2D_MUSIC_MAX_COMPRESSED) {
+        audio_log(LOG_WARNING, "MUSIC: compressed file too large (%d bytes, cap %u)", size,
+                  (unsigned)V2D_MUSIC_MAX_COMPRESSED);
+        free(data);
+        return out;
+    }
+    if (!s.attached) {
+        audio_log(LOG_WARNING, "MUSIC: audio core not initialized (InitAudioDevice)");
+        free(data);
+        return out;
+    }
+    int slot = -1;
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        if (!s.music[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        audio_log(LOG_WARNING, "MUSIC: stream registry full (%d slots)", V2D_AUDIO_MAX_MUSIC);
+        free(data);
+        return out;
+    }
+    V2dDecoder dec;
+    if (v2d__decoder_open(&dec, ext, data, size) < 0) {
+        free(data);
+        return out;
+    }
+    if (dec.channels < 1 || dec.channels > 2 || dec.rate == 0 || dec.total_frames == 0) {
+        audio_log(LOG_WARNING, "MUSIC: unsupported stream parameters");
+        v2d__decoder_close(&dec);
+        free(data);
+        return out;
+    }
+    int16_t *ring = (int16_t *)heap_alloc(&s.heap, V2D_MUSIC_RING_BYTES);
+    int16_t *scratch = (int16_t *)malloc((size_t)V2D_MUSIC_DECODE_CHUNK * 2u * sizeof(int16_t));
+    if (!ring || !scratch) {
+        audio_log(LOG_WARNING, "MUSIC: out of memory for stream buffers");
+        if (ring) heap_free(&s.heap, ring);
+        free(scratch);
+        v2d__decoder_close(&dec);
+        free(data);
+        return out;
+    }
+
+    V2dMusicSlot *m = &s.music[slot];
+    memset(m, 0, sizeof(*m));
+    uint16_t gen = s.music_gen_next[slot];
+    gen++;
+    if (gen == 0) gen = 1;
+    s.music_gen_next[slot] = gen;
+    m->used = 1;
+    m->alive = 1;
+    m->gen = gen;
+    m->dec = dec;
+    m->compressed = data;
+    m->compressed_size = (uint32_t)size;
+    m->scratch = scratch;
+    m->scratch_frames = V2D_MUSIC_DECODE_CHUNK;
+    m->volume = 1.0f;
+    m->pitch = 1.0f;
+    m->pan = 0.0f;
+    m->shared.ring = ring;
+    m->shared.capacity_frames = V2D_MUSIC_RING_BYTES / ((uint32_t)dec.channels * 2u);
+    m->shared.rate = dec.rate;
+    m->shared.total_frames = dec.total_frames;
+    m->shared.channels = (int)dec.channels;
+    m->shared.state = V2D_MUSIC_STOPPED;
+    m->shared.looping = 1;
+    m->shared.eof = 0;
+    m->shared.epoch = 1;
+    m->shared.epoch_ack = 0;
+    m->shared.seek_pos = 0;
+    m->shared.write_pos = 0;
+    m->shared.read_pos = 0;
+    m->shared.frames_played = 0;
+    m->shared.primed = 0;
+    m->shared.underruns = 0;
+    m->shared.decode_errors = 0;
+    s.music_mixer_epoch[slot] = 0;
+    music_mem_add(m->compressed_size + (uint32_t)V2D_MUSIC_DECODE_CHUNK * 2u * 2u);
+
+    uint32_t handle = ((uint32_t)gen << 16) | (uint32_t)(slot + 1);
+    out.stream.buffer = (rAudioBuffer *)(uintptr_t)handle;
+    out.stream.processor = NULL;
+    out.stream.sampleRate = dec.rate;
+    out.stream.sampleSize = 16;
+    out.stream.channels = dec.channels;
+    out.frameCount = dec.total_frames;
+    out.looping = true;
+    out.ctxType = dec.type;
+    out.ctxData = (void *)(uintptr_t)handle;
+    audio_log(LOG_INFO, "MUSIC: loaded type=%d rate=%u ch=%u frames=%u compressed=%u bytes",
+              dec.type, dec.rate, dec.channels, dec.total_frames, (unsigned)m->compressed_size);
+    return out;
+}
+
+Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data, int dataSize)
+{
+    Music out;
+    memset(&out, 0, sizeof(out));
+    if (!fileType || !data || dataSize <= 0) return out;
+    if ((uint32_t)dataSize > V2D_MUSIC_MAX_COMPRESSED) {
+        audio_log(LOG_WARNING, "MUSIC: compressed file too large (%d bytes)", dataSize);
+        return out;
+    }
+    uint8_t *copy = (uint8_t *)malloc((size_t)dataSize);
+    if (!copy) return out;
+    memcpy(copy, data, (size_t)dataSize);
+    return music_load_owned(fileType, copy, dataSize);
+}
+
+Music LoadMusicStream(const char *fileName)
+{
+    Music out;
+    memset(&out, 0, sizeof(out));
+    if (!fileName || !LoadFileData || !UnloadFileData) {
+        audio_log(LOG_WARNING, "MUSIC: LoadMusicStream: file I/O unavailable");
+        return out;
+    }
+    const char *ext = strrchr(fileName, '.');
+    int type = v2d__decoder_type_from_ext(ext);
+    if (type == V2D_DEC_NONE) {
+        audio_log(LOG_WARNING, "MUSIC: [%s] unsupported extension", fileName);
+        return out;
+    }
+    int size = 0;
+    unsigned char *data = LoadFileData(fileName, &size);
+    if (!data || size <= 0) {
+        audio_log(LOG_WARNING, "MUSIC: [%s] failed to read file", fileName);
+        if (data) UnloadFileData(data);
+        return out;
+    }
+    /* LoadFileData returns malloc'd memory (v2d_vita_file.c / host stub), so the
+     * buffer is adopted by the stream and freed with free(). */
+    return music_load_owned(ext, data, size);
+}
+
+bool IsMusicValid(Music music)
+{
+    V2dMusicSlot *m = music_from_handle(music, NULL, NULL);
+    if (!m) return false;
+    return m->shared.total_frames > 0 && music.stream.sampleRate > 0 &&
+           music.stream.sampleSize > 0 && music.stream.channels > 0 && music.frameCount > 0;
+}
+
+void PlayMusicStream(Music music)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    V2dMusicShared *ms = &m->shared;
+    int st = __atomic_load_n(&ms->state, __ATOMIC_RELAXED);
+    if (st == V2D_MUSIC_PLAYING) return;
+    if (st == V2D_MUSIC_PAUSED) {
+        __atomic_store_n(&ms->state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+        audio_send(CMD_MUSIC_RESUME, slot, gen, 0.0f);
+        return;
+    }
+    __atomic_store_n(&ms->frames_played, 0ull, __ATOMIC_RELAXED);
+    __atomic_store_n(&ms->state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+    music_cmd_send(MCMD_REWIND, slot, gen, 0);
+    audio_send(CMD_MUSIC_PLAY, slot, gen, 0.0f);
+}
+
+void PauseMusicStream(Music music)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    if (__atomic_load_n(&m->shared.state, __ATOMIC_RELAXED) != V2D_MUSIC_PLAYING) return;
+    __atomic_store_n(&m->shared.state, V2D_MUSIC_PAUSED, __ATOMIC_RELAXED);
+    audio_send(CMD_MUSIC_PAUSE, slot, gen, 0.0f);
+}
+
+void ResumeMusicStream(Music music)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    if (__atomic_load_n(&m->shared.state, __ATOMIC_RELAXED) != V2D_MUSIC_PAUSED) return;
+    __atomic_store_n(&m->shared.state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+    audio_send(CMD_MUSIC_RESUME, slot, gen, 0.0f);
+}
+
+void StopMusicStream(Music music)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    __atomic_store_n(&m->shared.state, V2D_MUSIC_STOPPED, __ATOMIC_RELAXED);
+    __atomic_store_n(&m->shared.frames_played, 0ull, __ATOMIC_RELAXED);
+    audio_send(CMD_MUSIC_STOP, slot, gen, 0.0f);
+    music_cmd_send(MCMD_REWIND, slot, gen, 0);
+}
+
+bool IsMusicStreamPlaying(Music music)
+{
+    V2dMusicSlot *m = music_from_handle(music, NULL, NULL);
+    if (!m) return false;
+    return __atomic_load_n(&m->shared.state, __ATOMIC_RELAXED) == V2D_MUSIC_PLAYING;
+}
+
+void SeekMusicStream(Music music, float position)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    if (position < 0.0f) position = 0.0f;
+    double f = (double)position * (double)m->shared.rate;
+    if (f >= (double)m->shared.total_frames) f = (double)m->shared.total_frames;
+    uint32_t frame = (uint32_t)f;
+    music_cmd_send(MCMD_SEEK, slot, gen, frame);
+    __atomic_store_n(&m->shared.frames_played, (uint64_t)frame, __ATOMIC_RELAXED);
+}
+
+static void set_music_volume_impl(int slot, uint16_t gen, V2dMusicSlot *m, float volume)
+{
+    if (volume < 0.0f) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    m->volume = volume;
+    audio_send(CMD_MUSIC_SET_VOLUME, slot, gen, volume);
+}
+
+void SetMusicVolume(Music music, float volume)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    set_music_volume_impl(slot, gen, m, volume);
+}
+
+void SetMusicPitch(Music music, float pitch)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m || pitch <= 0.0f) return;
+    if (pitch < 0.01f) pitch = 0.01f;
+    if (pitch > 8.0f) pitch = 8.0f;
+    m->pitch = pitch;
+    audio_send(CMD_MUSIC_SET_PITCH, slot, gen, pitch);
+}
+
+void SetMusicPan(Music music, float pan)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    m->pan = pan;
+    audio_send(CMD_MUSIC_SET_PAN, slot, gen, pan);
+}
+
+void UpdateMusicStream(Music music)
+{
+    V2dMusicSlot *m = music_from_handle(music, NULL, NULL);
+    if (!m) return;
+    __atomic_store_n(&m->shared.looping, music.looping ? 1 : 0, __ATOMIC_RELAXED);
+}
+
+float GetMusicTimeLength(Music music)
+{
+    V2dMusicSlot *m = music_from_handle(music, NULL, NULL);
+    if (!m || m->shared.rate == 0) return 0.0f;
+    return (float)m->shared.total_frames / (float)m->shared.rate;
+}
+
+float GetMusicTimePlayed(Music music)
+{
+    V2dMusicSlot *m = music_from_handle(music, NULL, NULL);
+    if (!m || m->shared.rate == 0) return 0.0f;
+    uint64_t fp = __atomic_load_n(&m->shared.frames_played, __ATOMIC_RELAXED);
+    return (float)fp / (float)m->shared.rate;
+}
+
+void UnloadMusicStream(Music music)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dMusicSlot *m = music_from_handle(music, &slot, &gen);
+    if (!m) return;
+    __atomic_store_n(&m->shared.state, V2D_MUSIC_STOPPED, __ATOMIC_RELAXED);
+    m->alive = 0;
+    m->mix_freed = 0;
+    m->decode_closed = 0;
+    audio_send(CMD_MUSIC_FREE, slot, gen, 0.0f);
+    music_cmd_send(MCMD_UNLOAD, slot, gen, 0);
+
+    if (s.threaded) {
+        int waited = 0;
+        while ((!m->decode_closed || !m->mix_freed) && waited < 100) {
+            if (s_ops && s_ops->sleep_ms) s_ops->sleep_ms(s_ops->ctx, 1);
+            else break;
+            waited++;
+        }
+        if (!m->decode_closed || !m->mix_freed) {
+            audio_log(LOG_WARNING, "MUSIC: UnloadMusicStream: ack timeout; freeing anyway");
+        }
+    } else {
+        v2d__audio_process_commands();
+        v2d__audio_music_service();
+    }
+
+    if (m->dec.type) v2d__decoder_close(&m->dec);
+    s.music_underruns_total += __atomic_load_n(&m->shared.underruns, __ATOMIC_RELAXED);
+    s.music_decode_errors_total += __atomic_load_n(&m->shared.decode_errors, __ATOMIC_RELAXED);
+    uint32_t mbytes = m->compressed_size + (uint32_t)V2D_MUSIC_DECODE_CHUNK * 2u * 2u;
+    if (s.music_mem_used >= mbytes) s.music_mem_used -= mbytes;
+    else s.music_mem_used = 0;
+    if (m->shared.ring) heap_free(&s.heap, m->shared.ring);
+    free(m->compressed);
+    free(m->scratch);
+    memset(m, 0, sizeof(*m));
+    s.music_mixer_epoch[slot] = 0;
+}
+
 /* ---- device API ---- */
 
 void InitAudioDevice(void)
@@ -762,6 +1396,8 @@ void CloseAudioDevice(void)
               st.sounds_live, st.sounds_loaded_total, st.voices_peak, st.buffers, st.mix_us_avg,
               st.mix_us_max, st.xruns, st.output_errors, st.reopens, st.stolen, st.mem_used,
               st.mem_peak);
+    audio_log(LOG_INFO, "music: live=%u underruns=%u decode_errors=%u mem=%u/%u", st.music_live,
+              st.music_underruns, st.decode_errors, st.music_mem_used, st.music_mem_peak);
     v2d__audio_core_shutdown();
     if (s_ops && s_ops->free_block) s_ops->free_block(s_ops->ctx);
     s_ops = NULL;
@@ -810,4 +1446,16 @@ void v2d_audio_stats(V2dAudioStats *out)
     out->stolen = s.mixer.stolen;
     out->mem_used = s.heap.used;
     out->mem_peak = s.heap.peak;
+    out->music_live = 0;
+    out->music_underruns = s.music_underruns_total;
+    out->decode_errors = s.music_decode_errors_total;
+    for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
+        V2dMusicSlot *m = &s.music[i];
+        if (!m->used || !m->alive) continue;
+        out->music_live++;
+        out->music_underruns += __atomic_load_n(&m->shared.underruns, __ATOMIC_RELAXED);
+        out->decode_errors += __atomic_load_n(&m->shared.decode_errors, __ATOMIC_RELAXED);
+    }
+    out->music_mem_used = s.music_mem_used;
+    out->music_mem_peak = s.music_mem_peak;
 }

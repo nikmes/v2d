@@ -20,3 +20,13 @@ Vendored single-header TrueType parser/rasterizer used by `src/core/v2d_font.c`.
 - Licence: public domain (Unlicense) or MIT, at your option — see the header.
 - `STB_TRUETYPE_IMPLEMENTATION` is defined in a dedicated TU (`src/core/v2d_stbtt.c`).
   The header is not modified; update by replacing the file and this pin.
+
+# stb_vorbis
+
+Vendored Ogg Vorbis decoder used by `src/core/v2d_decoder.c`.
+
+- File: `stb_vorbis.c`, version 1.25
+- Pinned commit: `21866938dc8288aec83f31bb02e655a0d3847cd7` (same as stb_image)
+- Licence: public domain — see the header of `stb_vorbis.c`.
+- Compiled in one TU (`src/core/v2d_stbvorbis.c`) with `STB_VORBIS_NO_STDIO` (memory
+  decode via `stb_vorbis_open_memory` only). The file is not modified.
