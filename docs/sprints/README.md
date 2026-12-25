@@ -15,7 +15,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S02](sprint-02-gxm-pipeline-batcher.md) | GXM pipeline and batcher | S01 | done |
 | [S03](sprint-03-shapes-camera.md) | Shapes and camera | S02 | done |
 | [S04](sprint-04-textures-images-sprites.md) | Textures, images and sprites | S03 | done |
-| [S05](sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | planned |
+| [S05](sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | ready |
 | [S06](sprint-06-text-fonts.md) | Text and fonts | S04 | planned |
 | [S07](sprint-07-input.md) | Input | S01 | planned |
 | [S08](sprint-08-audio-core.md) | Audio core | S01 | planned |
