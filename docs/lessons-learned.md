@@ -259,3 +259,103 @@ vertices/frame batched into one run (`draws=1200 vertices=196200 commands=1200`)
 commands=1200`), clean shutdown.
 **Action:** `src/core/v2d_shapes.c`, `v2d_camera.c`, `v2d_math.c`, `v2d_color.c`,
 `v2d_draw.c`; recipe `recipes/gxm-shapes-and-camera.md`.
+
+## Sprint 04 — Textures, images and sprites (2026-12-25)
+
+### LL-023 — GXM swizzled POT texture layout is Morton order with 4×4 tiles; POT only
+
+For 32 bpp RGBA8 (`SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR`, memory bytes R,G,B,A) the
+swizzled layout stores pixels in Morton order with **x in odd bits and y in even bits**
+(the 4×4 tile order is `(0,0),(0,1),(1,0),(1,1),(0,2),(0,3),(1,2),(1,3),(2,0),(2,1),
+(3,0),(3,1),(2,2),(2,3),(3,2),(3,3)`); non-square POT dimensions are a row/column of
+`min(w,h)²` Morton squares. `sceGxmTextureInitSwizzled` requires power-of-two width and
+height (mock rejects NPOT too) and mip levels are packed back-to-back with no padding
+(64×64 × 7 mips = 21,844 B). `sceGxmTextureValidate` accepts the descriptor.
+**Evidence:** hardware `textures_basic` probes with a POT 64×64 quadrant texture:
+`pixel0=0xFF0000FF` (red TL), `center=0xFFFF0000` (blue BL), proving channel order and
+V orientation; host `test_texture` checks the 4×4 tile order and 8×4/4×8 indices.
+**Action:** `src/core/v2d_texload.c`, `src/gfx/vita/v2d_gfx_texture.c`,
+`tests/test_texture.c`; recipe `gxm-texture-upload-and-sprites.md`.
+
+### LL-024 — GXM linear textures pad rows to 8 pixels; mip levels use POT-rounded layout offsets
+
+For linear (`sceGxmTextureInitLinear`) textures the row stride is `align(width, 8)`
+pixels, and when mipmaps are present the **level offsets** follow power-of-two-rounded
+layout dimensions (`next_pot(w) × next_pot(h)`, halving) even for NPOT textures, while
+each mip level's content still uses `align(level_width, 8)` row stride. A 40×24 RGBA8
+texture with 5 mips therefore needs `8192 + 2048 + 512 + 128 + 64 = 10,944` B, not the
+naive `3840 + 960 + 240 + 60 + 8 = 5,108` B. The naive layout made minified NPOT sampling
+read unwritten/transparent memory (probe fell back to background) and the 40×24 chain
+reported 5,108 B before the fix.
+**Evidence:** after the fix `TEXTURES: uploaded 40x24 (linear, 5 mips, 10944 bytes)` and
+the minified NPOT probe reads `0xFF2090DF`, matching the expected orange/cyan blend near
+the quadrant boundary; host `test_texture` asserts the 10,944 B chain and 8-pixel stride.
+**Action:** `src/core/v2d_texload.c` (`layout_dims`/`layout_level`), `tests/test_texture.c`.
+
+### LL-025 — GXM sampler is min/mag filter + separate mip filter; descriptors copy at bind
+
+GXM filtering is `sceGxmTextureSetMinFilter`/`SetMagFilter` with `POINT`/`LINEAR` plus
+`sceGxmTextureSetMipFilter(ENABLED)` for trilinear or `DISABLED` for nearest mip; the
+`SCE_GXM_TEXTURE_FILTER_MIPMAP_*` min-filter enum values were not used. The `mipCount`
+argument of `sceGxmTextureInitSwizzled/Linear` is the level count (descriptor stores
+levels−1). `sceGxmSetFragmentTexture` copies the descriptor into the command stream, so
+editing it after binding requires a re-bind: `SetTextureFilter`/`SetTextureWrap` flush
+the open batch run, edit the descriptor and bump the texture epoch; the state cache keys
+on `(descriptor pointer, epoch)` and re-binds on change. Defaults: LINEAR min/mag, mip
+filter ENABLED when mips > 1, REPEAT wrap. Filter mapping: POINT→POINT/mip off,
+BILINEAR→LINEAR/mip off, TRILINEAR→LINEAR/mip on, anisotropic→TRILINEAR + log once.
+**Evidence:** host `test_gxm_mock` asserts defaults, filter/wrap setters and that a bind
+happens once, not on repeated submits, and again after an epoch bump; hardware
+`textures_basic` minified mipdot probe reads `0xFF323232` (averaged mips) instead of
+level-0 white; `textures_sprite_animation` tint probe `0xFF0080FF` matches.
+**Action:** `src/gfx/vita/v2d_gfx_texture.c`, `v2d_gfx_state.c`, `tests/gxm_mock/`.
+
+### LL-026 — Textured program + texture-keyed batching
+
+`rgba_f.cg` (`half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0, uniform sampler2D
+uTex : TEXUNIT0) : COLOR { return (half4)tex2D(uTex, vUV) * vColor; }`) compiles to 268 B
+GXP and multiplies premultiplied texture × premultiplied vertex tint. The sampler
+parameter's resource index must be 0 (validated at program init; `set_texture` binds unit
+0). `V2D_PROG_RGBA` joins the program cache (quad_v + rgba_f, blens none/normal); the
+RUN command's 16-byte union carries the texture handle, the batcher key is
+`(program, blend, texture)`, `v2d_batch_set_texture` closes the run on change and solid
+runs record texture 0. `DrawTexture*`/NPatch go through `v2d_batch_add_quad_verts` so
+Camera2D and scissor apply.
+**Evidence:** `test_gxm_mock` creates 5 programs (2 VP, 3 no-blend, 2 blend), binds once
+for two consecutive same-texture quads and skips stale handles; hardware
+`textures_npatch_drawing` `draws=1200 vertices=45000` (9+9 quads batched into one run
+per frame).
+**Action:** `shaders/rgba_f.cg`, `src/core/v2d_batch.*`, `src/core/v2d_sprites.c`,
+`src/gfx/vita/v2d_gfx_program.c`, `v2d_gfx_submit.c`, `tests/test_sprites.c`.
+
+### LL-027 — GPU pool + generation handles + deferred texture unload
+
+Texture data allocates from a CDRAM pool block (32 MiB, best-fit sub-allocator, 16-byte
+alignment) with an 8 MiB uncached-MAIN fallback; this avoids the 256 KiB CDRAM memblock
+granularity for small textures. `Texture2D.id` is `(generation<<16)|(slot+1)` in a
+512-entry table; `UnloadTexture` marks the handle dead immediately and queues the block
++ slot for return to the pool after the frame fence (separate `tex_defer` queue, retired
+at `BeginFrame`; shutdown drains it). Slot generation is preserved across retire so
+stale handles never alias reused slots. Shutdown logs
+`textures: live=%u bytes=%u peak=%u created=%u freed=%u` and frees live textures.
+**Evidence:** hardware examples all log `textures: live=0 bytes=0 peak=… created=N
+freed=N`; `test_gxm_mock` checks stale-handle rejection, generation change on slot
+reuse, and shutdown freeing 2 live textures.
+**Action:** `src/core/v2d_pool.*`, `src/platform/vita/v2d_vita_gxm.c`,
+`src/platform/vita/v2d_vita_texture.c`, `src/gfx/vita/v2d_gfx_texture.c`.
+
+### LL-028 — Testing mipmaps on hardware needs a non-self-similar pattern; assets need install mode
+
+A quadrant texture is self-similar across mip levels, so sampling it cannot distinguish
+mip level 0 from level 2. `mipdot64.png` (black with a 2×2 white block at (33,33)) drawn
+4× minified at fractional dest `(231.875,411.875,16,16)` samples a level-0 texel centre
+(white 255) without mips vs averaged mips (~50 grey); hardware read `0xFF323232`,
+proving mip selection. Two extra shutdown probes (`framebuffer extra: probe_240_420=…
+probe_760_150=…`) were added alongside the original four. Also, the fast deploy loop
+uploads only `eboot.bin`: VPKs with `assets/` need `./scripts/deploy.sh install` once
+(the first `textures_basic` run logged `IMAGE: Failed to read file:
+app0:assets/quadrants64.png` until installed).
+**Evidence:** `framebuffer extra: probe_240_420=0xFF323232`; install-mode run logged
+`IMAGE: Loaded .png image: 64x64` and the expected probes.
+**Action:** `src/platform/vita/v2d_vita_gxm.c` (extra probes), examples' `assets/`,
+recipe `vitacompanion-deploy-log.md`.

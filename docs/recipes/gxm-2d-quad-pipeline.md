@@ -55,6 +55,8 @@
   pattern.
 - Fixed 4-point framebuffer probes can miss a wedge; dump a row/column when a pixel
   expectation disagrees (LL-021).
+- Texture runs extend the key to `(program, blend, texture)`; the RUN command's union
+  slot carries the texture handle and solid/clear runs record 0 (LL-026).
 
 ## Code
 

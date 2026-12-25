@@ -3,7 +3,7 @@
 #include <string.h>
 
 static SceGxmShaderPatcher *s_patcher;
-static SceGxmShaderPatcherId s_ids[4]; /* quad_v, solid_f, clear_v, clear_f */
+static SceGxmShaderPatcherId s_ids[5]; /* quad_v, solid_f, clear_v, clear_f, rgba_f */
 static V2dGfxProgram s_programs[V2D_PROG_COUNT][V2D_BLEND_COUNT];
 static SceGxmVertexProgram *s_clear_vp;
 static SceGxmVertexProgram *s_quad_vp;
@@ -74,7 +74,8 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     s_quad_vp = NULL;
     s_patcher = patcher;
 
-    if (!shaders->quad_v || !shaders->solid_f || !shaders->clear_v || !shaders->clear_f) {
+    if (!shaders->quad_v || !shaders->solid_f || !shaders->clear_v || !shaders->clear_f ||
+        !shaders->rgba_f) {
         v2d__gfx_log("gfx: incomplete shader set");
         return -1;
     }
@@ -83,6 +84,7 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     if (register_program(patcher, shaders->solid_f, &s_ids[1]) < 0) goto fail;
     if (register_program(patcher, shaders->clear_v, &s_ids[2]) < 0) goto fail;
     if (register_program(patcher, shaders->clear_f, &s_ids[3]) < 0) goto fail;
+    if (register_program(patcher, shaders->rgba_f, &s_ids[4]) < 0) goto fail;
 
     /* Clear vertex program: aPosition F32x2, stride 8. */
     const SceGxmProgramParameter *clear_pos = sceGxmProgramFindParameterByName(shaders->clear_v, "aPosition");
@@ -175,6 +177,36 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
         s_programs[V2D_PROG_SOLID][blend].u_screen = u_screen;
     }
 
+    const SceGxmProgramParameter *u_tex = sceGxmProgramFindParameterByName(shaders->rgba_f, "uTex");
+    if (!u_tex) {
+        v2d__gfx_log("gfx: rgba_f has no uTex sampler");
+        goto fail;
+    }
+    if (sceGxmProgramParameterGetCategory(u_tex) != SCE_GXM_PARAMETER_CATEGORY_SAMPLER ||
+        sceGxmProgramParameterGetResourceIndex(u_tex) != 0u) {
+        v2d__gfx_log("gfx: rgba_f uTex is not sampler index 0 (category %u index %u)",
+                     (unsigned int)sceGxmProgramParameterGetCategory(u_tex),
+                     sceGxmProgramParameterGetResourceIndex(u_tex));
+        goto fail;
+    }
+
+    for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
+        const SceGxmBlendInfo *bi = (blend == V2D_BLEND_NORMAL) ? &k_blend_normal : NULL;
+        e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[4],
+                                                     SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                     SCE_GXM_MULTISAMPLE_NONE, bi,
+                                                     shaders->quad_v,
+                                                     &s_programs[V2D_PROG_RGBA][blend].fp);
+        if (e < 0) {
+            v2d__gfx_log("gfx: rgba CreateFragmentProgram (blend %u) failed 0x%08X",
+                         blend, (unsigned int)e);
+            goto fail;
+        }
+        s_programs[V2D_PROG_RGBA][blend].vp = s_quad_vp;
+        s_programs[V2D_PROG_RGBA][blend].u_screen = u_screen;
+        s_programs[V2D_PROG_RGBA][blend].u_tex = u_tex;
+    }
+
     s_ready = 1;
     return 0;
 
@@ -197,7 +229,7 @@ void v2d__gfx_programs_shutdown(SceGxmShaderPatcher *patcher)
     if (s_clear_vp) sceGxmShaderPatcherReleaseVertexProgram(patcher, s_clear_vp);
     if (s_quad_vp) sceGxmShaderPatcherReleaseVertexProgram(patcher, s_quad_vp);
 
-    for (unsigned int i = 0; i < 4; i++) {
+    for (unsigned int i = 0; i < 5; i++) {
         if (s_ids[i]) sceGxmShaderPatcherUnregisterProgram(patcher, s_ids[i]);
     }
 

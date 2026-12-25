@@ -1,4 +1,5 @@
 #include "v2d_gfx.h"
+#include "v2d_gfx_texture.h"
 
 #include <stddef.h>
 
@@ -63,6 +64,19 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
                 stats->vertices += 3u;
             }
         } else if (c->kind == V2D_CMD_RUN) {
+            if (c->program == V2D_PROG_RGBA) {
+                const V2dGfxTexture *t = v2d__gfx_texture_lookup(c->u.run.texture);
+                if (!t) {
+                    if (stats && stats->stale_texture_logged != c->u.run.texture) {
+                        stats->stale_texture_logged = c->u.run.texture;
+                        v2d__gfx_log("gfx: draw with stale texture handle 0x%08X skipped",
+                                     (unsigned int)c->u.run.texture);
+                    }
+                    continue;
+                }
+                int te = v2d__gfx_state_set_texture(st, ctx, &t->tex, t->epoch);
+                if (te < 0) continue;
+            }
             const V2dGfxProgram *p = v2d__gfx_program_get(c->program, c->blend);
             const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
             submit_solid_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,

@@ -55,6 +55,17 @@ static struct {
     int depth_func_calls;
     int stencil_ref_calls;
     unsigned int stencil_ref;
+    int texture_swizzled;
+    int texture_linear;
+    int texture_binds;
+    int texture_validate;
+    int tex_min_filter;
+    int tex_mag_filter;
+    int tex_mip_filter;
+    int tex_u_addr;
+    int tex_v_addr;
+    int tex_mip_count;
+    const SceGxmTexture *last_texture;
     int stencil_event_count;
     struct {
         SceGxmStencilFunc func;
@@ -150,12 +161,13 @@ int gxm_mock_last_clear_uniform(float out[4])
 
 /* ---- parameter lookup by name ---- */
 
-static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14 };
-static const SceGxmProgramParameter k_aPos = { "aPos", 0, 14 };
-static const SceGxmProgramParameter k_aUV = { "aUV", 1, 14 };
-static const SceGxmProgramParameter k_aColor = { "aColor", 2, 14 };
-static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14 };
-static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14 };
+static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14, 0 };
+static const SceGxmProgramParameter k_aPos = { "aPos", 0, 14, 0 };
+static const SceGxmProgramParameter k_aUV = { "aUV", 1, 14, 0 };
+static const SceGxmProgramParameter k_aColor = { "aColor", 2, 14, 0 };
+static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14, 0 };
+static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14, 0 };
+static const SceGxmProgramParameter k_uTex = { "uTex", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
 
 const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgram *program,
                                                               const char *name)
@@ -168,6 +180,7 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
     if (strcmp(name, "aColor") == 0) return &k_aColor;
     if (strcmp(name, "uScreen") == 0) return &k_uScreen;
     if (strcmp(name, "uClearColor") == 0) return &k_uClearColor;
+    if (strcmp(name, "uTex") == 0) return &k_uTex;
     return NULL;
 }
 
@@ -179,6 +192,11 @@ unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter
 unsigned int sceGxmProgramParameterGetContainerIndex(const SceGxmProgramParameter *p)
 {
     return p ? p->container : 0u;
+}
+
+SceGxmParameterCategory sceGxmProgramParameterGetCategory(const SceGxmProgramParameter *p)
+{
+    return p ? (SceGxmParameterCategory)p->category : SCE_GXM_PARAMETER_CATEGORY_UNIFORM;
 }
 
 int sceGxmProgramCheck(const SceGxmProgram *program)
@@ -355,11 +373,102 @@ int sceGxmSetFragmentTexture(SceGxmContext *context, unsigned int textureIndex,
                              const SceGxmTexture *texture)
 {
     (void)context;
-    (void)textureIndex;
+    if (textureIndex != 0u) mock_error("SetFragmentTexture non-zero index");
     if (!texture) {
         mock_error("SetFragmentTexture NULL");
         return -1;
     }
+    if (texture->words[0] != 0x54584554u) mock_error("SetFragmentTexture uninitialized texture");
+    m.texture_binds++;
+    m.last_texture = texture;
+    return 0;
+}
+
+int sceGxmTextureInitSwizzled(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                              unsigned int width, unsigned int height, unsigned int mipCount)
+{
+    if (!texture || !data || width == 0u || height == 0u || mipCount == 0u) {
+        mock_error("TextureInitSwizzled invalid argument");
+        return -1;
+    }
+    if ((width & (width - 1u)) != 0u || (height & (height - 1u)) != 0u) {
+        mock_error("TextureInitSwizzled NPOT dimensions");
+        return -1;
+    }
+    texture->words[0] = 0x54584554u;
+    texture->words[1] = ((uint32_t)height << 16) | (width & 0xFFFFu);
+    texture->words[2] = (uint32_t)mipCount;
+    texture->words[3] = (uint32_t)texFormat | 1u;
+    m.texture_swizzled++;
+    return 0;
+}
+
+int sceGxmTextureInitLinear(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                            unsigned int width, unsigned int height, unsigned int mipCount)
+{
+    if (!texture || !data || width == 0u || height == 0u || mipCount == 0u) {
+        mock_error("TextureInitLinear invalid argument");
+        return -1;
+    }
+    if (width > 4096u || height > 4096u) {
+        mock_error("TextureInitLinear dimensions over 4096");
+        return -1;
+    }
+    texture->words[0] = 0x54584554u;
+    texture->words[1] = ((uint32_t)height << 16) | (width & 0xFFFFu);
+    texture->words[2] = (uint32_t)mipCount;
+    texture->words[3] = (uint32_t)texFormat;
+    m.texture_linear++;
+    return 0;
+}
+
+int sceGxmTextureValidate(const SceGxmTexture *texture)
+{
+    m.texture_validate++;
+    if (!texture || texture->words[0] != 0x54584554u) return -1;
+    return 0;
+}
+
+int sceGxmTextureSetMinFilter(SceGxmTexture *texture, SceGxmTextureFilter minFilter)
+{
+    if (!texture) return -1;
+    m.tex_min_filter = (int)minFilter;
+    return 0;
+}
+
+int sceGxmTextureSetMagFilter(SceGxmTexture *texture, SceGxmTextureFilter magFilter)
+{
+    if (!texture) return -1;
+    m.tex_mag_filter = (int)magFilter;
+    return 0;
+}
+
+int sceGxmTextureSetMipFilter(SceGxmTexture *texture, SceGxmTextureMipFilter mipFilter)
+{
+    if (!texture) return -1;
+    m.tex_mip_filter = (int)mipFilter;
+    return 0;
+}
+
+int sceGxmTextureSetUAddrMode(SceGxmTexture *texture, SceGxmTextureAddrMode addrMode)
+{
+    if (!texture) return -1;
+    m.tex_u_addr = (int)addrMode;
+    return 0;
+}
+
+int sceGxmTextureSetVAddrMode(SceGxmTexture *texture, SceGxmTextureAddrMode addrMode)
+{
+    if (!texture) return -1;
+    m.tex_v_addr = (int)addrMode;
+    return 0;
+}
+
+int sceGxmTextureSetMipmapCount(SceGxmTexture *texture, unsigned int mipCount)
+{
+    if (!texture) return -1;
+    m.tex_mip_count = (int)mipCount;
+    if (mipCount) texture->words[2] = mipCount;
     return 0;
 }
 
@@ -564,6 +673,16 @@ int gxm_mock_stencil_event_ref(int index)
 }
 int gxm_mock_stencil_ref_calls(void) { return m.stencil_ref_calls; }
 int gxm_mock_cull_calls(void) { return m.cull_calls; }
+int gxm_mock_texture_swizzled_count(void) { return m.texture_swizzled; }
+int gxm_mock_texture_linear_count(void) { return m.texture_linear; }
+int gxm_mock_texture_bind_calls(void) { return m.texture_binds; }
+int gxm_mock_texture_validate_calls(void) { return m.texture_validate; }
+int gxm_mock_texture_min_filter(void) { return m.tex_min_filter; }
+int gxm_mock_texture_mag_filter(void) { return m.tex_mag_filter; }
+int gxm_mock_texture_mip_filter(void) { return m.tex_mip_filter; }
+int gxm_mock_texture_u_addr(void) { return m.tex_u_addr; }
+int gxm_mock_texture_v_addr(void) { return m.tex_v_addr; }
+int gxm_mock_texture_mip_count(void) { return m.tex_mip_count; }
 int gxm_mock_depth_write_calls(void) { return m.depth_write_calls; }
 int gxm_mock_depth_func_calls(void) { return m.depth_func_calls; }
 unsigned int gxm_mock_stencil_ref_value(void) { return m.stencil_ref; }

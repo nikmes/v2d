@@ -5,7 +5,7 @@ description: >-
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
   sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprints 00–03) — grows with the v2d project.
+  Draft (Sprints 00–04) — grows with the v2d project.
 ---
 
 # PS Vita developer (native SceGxm)
@@ -112,6 +112,35 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   0x00 for scissored draws; restore `ALWAYS,KEEP,KEEP,KEEP` when off. Do **not** use a
   `colorMask = NONE` fragment variant for helpers: it painted opaque black on hardware.
   Helper quads belong in the same per-frame vertex ring as other geometry.
+- **Textures on SceGxm** (`[measured: Vita fw 3.70, 2026-12-25]`):
+  - Decode with `stb_image` to straight RGBA8, premultiply, generate a box-filter mip
+    chain (levels = `floor(log2(min(w,h)))+1`), then lay out per GXM rules.
+  - **POT**: swizzled Morton layout, x in odd bits and y in even bits; non-square POT is
+    a row/column of `min(w,h)²` Morton squares; 32 bpp 4×4 tile order
+    `(0,0),(0,1),(1,0),(1,1),(0,2),(0,3),(1,2),(1,3),(2,0),(2,1),(3,0),(3,1),(2,2),
+    (2,3),(3,2),(3,3)`; levels packed tightly, no padding. `sceGxmTextureInitSwizzled`
+    rejects NPOT.
+  - **NPOT (linear)**: row stride `align(level_width, 8)` pixels; with mipmaps the
+    *level offsets* use `next_pot(w) × next_pot(h)` layout dimensions halving per level
+    (40×24 × 5 mips = 10,944 B), while each level's content uses its actual width
+    aligned to 8. Do not pack NPOT mips naively — sampling reads garbage/transparent.
+  - Format `SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR` matches memory bytes R,G,B,A; texture
+    V=0 is the top row (no flip needed). Call `sceGxmTextureValidate` after setting
+    filters.
+  - Sampler: `sceGxmTextureSetMinFilter`/`SetMagFilter` (`POINT`/`LINEAR`) plus
+    `sceGxmTextureSetMipFilter(ENABLED)` for trilinear (not the combined `MIPMAP_*` min
+    filter values). The descriptor is copied at `sceGxmSetFragmentTexture`, so editing
+    filter/wrap requires bumping a version/epoch and re-binding.
+  - Textured fragment program: `uniform sampler2D uTex : TEXUNIT0;` and
+    `(half4)tex2D(uTex, vUV) * vColor` (premultiplied texture × tint); the sampler
+    parameter's resource index must be 0 for `sceGxmSetFragmentTexture(ctx, 0, …)`.
+  - Small textures: do not allocate one `sceKernelAllocMemBlock` each (CDRAM granularity
+    256 KiB) — use a CDRAM pool (sub-alloc, 16-byte alignment) with a MAIN fallback and
+    fence-deferred returns. `Texture2D.id` = generation handle
+    `(generation<<16)|(slot+1)`; stale handles are rejected.
+  - Mip testing: a self-similar pattern (quadrants) cannot distinguish mip levels; use a
+    white 2×2 dot on black and sample minified at a fractional dest (level 0 = 255,
+    averaged mips ≈ 50).
 - **2D shapes/camera:** shapes rasterize to quads/triangles on the batcher (a triangle is
   a 4-vertex quad with vertex 3 duplicated; the second triangle is degenerate). Camera2D
   transforms vertices on the CPU at record time:
@@ -171,6 +200,12 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 - Shutdown must poll frame fences, drain deferred frees after `sceGxmFinish`, and log the
   stats line; verify it in the log, not just in unit tests.
 - Quad IB: wrong diagonal = bowtie with a missing wedge; fixed probes may not catch it.
+- Linear NPOT mip offsets use POT-rounded layout dims and 8-pixel row strides; naive
+  packed NPOT mips sample transparent/garbage data.
+- `sceGxmSetFragmentTexture` copies the descriptor; filter/wrap edits need a re-bind
+  (epoch/version in the state cache).
+- VPK examples with `assets/` need `deploy.sh install` once; the fast loop only uploads
+  `eboot.bin`.
 - `SceGxmBlendInfo.colorMask = NONE` did not prevent colour writes on hardware; use
   transparent premultiplied vertices for stencil/helper quads instead.
 - Always set front and back depth/stencil state (two-sided enabled) so winding cannot

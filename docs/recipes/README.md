@@ -15,6 +15,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-host-mock-test.md](gxm-host-mock-test.md) | Compile the real GXM-only gfx files on the host against a shadow `psp2/gxm.h` |
 | [gxm-stencil-scissor.md](gxm-stencil-scissor.md) | Pixel-exact scissor clipping via the stencil buffer |
 | [gxm-shapes-and-camera.md](gxm-shapes-and-camera.md) | Raylib-style 2D shapes and Camera2D on the batcher |
+| [gxm-texture-upload-and-sprites.md](gxm-texture-upload-and-sprites.md) | Image decode, GXM texture layout/pool/handles, textured program and sprites |
 
 ## Recipe format
 

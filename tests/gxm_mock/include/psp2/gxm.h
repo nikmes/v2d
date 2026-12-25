@@ -13,14 +13,45 @@ typedef struct SceGxmShaderPatcher SceGxmShaderPatcher;
 typedef struct SceGxmRegisteredProgram SceGxmRegisteredProgram;
 typedef SceGxmRegisteredProgram *SceGxmShaderPatcherId;
 typedef struct SceGxmProgram SceGxmProgram;
+typedef enum SceGxmParameterCategory {
+    SCE_GXM_PARAMETER_CATEGORY_UNIFORM = 0,
+    SCE_GXM_PARAMETER_CATEGORY_SAMPLER = 1,
+    SCE_GXM_PARAMETER_CATEGORY_UNIFORM_BUFFER = 4
+} SceGxmParameterCategory;
+
 typedef struct SceGxmProgramParameter {
     const char *name;
     unsigned int resource;
     unsigned int container;
+    unsigned int category;
 } SceGxmProgramParameter;
 typedef struct SceGxmVertexProgram SceGxmVertexProgram;
 typedef struct SceGxmFragmentProgram SceGxmFragmentProgram;
-typedef struct SceGxmTexture { int mock; } SceGxmTexture;
+typedef struct SceGxmTexture { uint32_t words[4]; } SceGxmTexture;
+
+typedef enum SceGxmTextureFormat {
+    SCE_GXM_TEXTURE_FORMAT_U8_000R = 0x000C0000u,
+    SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR = 0x0C000000u
+} SceGxmTextureFormat;
+
+typedef enum SceGxmTextureFilter {
+    SCE_GXM_TEXTURE_FILTER_POINT = 0x00000000u,
+    SCE_GXM_TEXTURE_FILTER_LINEAR = 0x00000001u,
+    SCE_GXM_TEXTURE_FILTER_MIPMAP_LINEAR = 0x00000002u,
+    SCE_GXM_TEXTURE_FILTER_MIPMAP_POINT = 0x00000003u
+} SceGxmTextureFilter;
+
+typedef enum SceGxmTextureMipFilter {
+    SCE_GXM_TEXTURE_MIP_FILTER_DISABLED = 0x00000000u,
+    SCE_GXM_TEXTURE_MIP_FILTER_ENABLED = 0x00000200u
+} SceGxmTextureMipFilter;
+
+typedef enum SceGxmTextureAddrMode {
+    SCE_GXM_TEXTURE_ADDR_REPEAT = 0x00000000u,
+    SCE_GXM_TEXTURE_ADDR_MIRROR = 0x00000001u,
+    SCE_GXM_TEXTURE_ADDR_CLAMP = 0x00000002u,
+    SCE_GXM_TEXTURE_ADDR_MIRROR_CLAMP = 0x00000003u
+} SceGxmTextureAddrMode;
 
 typedef enum SceGxmProgramType {
     SCE_GXM_VERTEX_PROGRAM = 0,
@@ -196,6 +227,19 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
                                                               const char *name);
 unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter *parameter);
 unsigned int sceGxmProgramParameterGetContainerIndex(const SceGxmProgramParameter *parameter);
+SceGxmParameterCategory sceGxmProgramParameterGetCategory(const SceGxmProgramParameter *parameter);
+
+int sceGxmTextureInitSwizzled(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                              unsigned int width, unsigned int height, unsigned int mipCount);
+int sceGxmTextureInitLinear(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                            unsigned int width, unsigned int height, unsigned int mipCount);
+int sceGxmTextureValidate(const SceGxmTexture *texture);
+int sceGxmTextureSetMinFilter(SceGxmTexture *texture, SceGxmTextureFilter minFilter);
+int sceGxmTextureSetMagFilter(SceGxmTexture *texture, SceGxmTextureFilter magFilter);
+int sceGxmTextureSetMipFilter(SceGxmTexture *texture, SceGxmTextureMipFilter mipFilter);
+int sceGxmTextureSetUAddrMode(SceGxmTexture *texture, SceGxmTextureAddrMode addrMode);
+int sceGxmTextureSetVAddrMode(SceGxmTexture *texture, SceGxmTextureAddrMode addrMode);
+int sceGxmTextureSetMipmapCount(SceGxmTexture *texture, unsigned int mipCount);
 
 int sceGxmShaderPatcherRegisterProgram(SceGxmShaderPatcher *patcher, const SceGxmProgram *program,
                                       SceGxmShaderPatcherId *id);

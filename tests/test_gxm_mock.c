@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "raylib.h"
 #include "v2d_batch.h"
 #include "v2d_gfx.h"
+#include "v2d_gfx_texture.h"
 #include "gxm_mock.h"
 
 static int s_failures;
@@ -21,6 +23,16 @@ static const uint32_t g_quad_v[4] = { 1, 2, 3, 4 };
 static const uint32_t g_solid_f[4] = { 5, 6, 7, 8 };
 static const uint32_t g_clear_v[4] = { 9, 10, 11, 12 };
 static const uint32_t g_clear_f[4] = { 13, 14, 15, 16 };
+static const uint32_t g_rgba_f[4] = { 17, 18, 19, 20 };
+
+static int s_free_hooks;
+static void texture_free_hook(void *ctx, void *data, int pool, uint32_t slot)
+{
+    (void)data;
+    (void)pool;
+    (void)slot;
+    (*(int *)ctx)++;
+}
 
 static uint8_t g_vmem[64 * 1024];
 static uint8_t g_cmem[4096];
@@ -38,13 +50,14 @@ int main(void)
         .solid_f = (const SceGxmProgram *)(const void *)g_solid_f,
         .clear_v = (const SceGxmProgram *)(const void *)g_clear_v,
         .clear_f = (const SceGxmProgram *)(const void *)g_clear_f,
+        .rgba_f = (const SceGxmProgram *)(const void *)g_rgba_f,
     };
 
     CHECK(v2d__gfx_programs_init(patcher, &shaders) == 0);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(gxm_mock_vp_count() == 2);
-    CHECK(gxm_mock_fragment_programs_without_blend() == 2);
-    CHECK(gxm_mock_fragment_programs_with_blend() == 1);
+    CHECK(gxm_mock_fragment_programs_without_blend() == 3);
+    CHECK(gxm_mock_fragment_programs_with_blend() == 2);
 
     /* clear VP: stride 8, one F32x2 attribute at offset 0. */
     CHECK(gxm_mock_vp_stride(0) == 8);
@@ -67,9 +80,12 @@ int main(void)
     const V2dGfxProgram *solid = v2d__gfx_program_get(V2D_PROG_SOLID, V2D_BLEND_NORMAL);
     const V2dGfxProgram *solid_none = v2d__gfx_program_get(V2D_PROG_SOLID, V2D_BLEND_NONE);
     const V2dGfxProgram *clear = v2d__gfx_program_get(V2D_PROG_CLEAR, V2D_BLEND_NONE);
-    CHECK(solid && solid_none && clear);
+    const V2dGfxProgram *rgba = v2d__gfx_program_get(V2D_PROG_RGBA, V2D_BLEND_NORMAL);
+    const V2dGfxProgram *rgba_none = v2d__gfx_program_get(V2D_PROG_RGBA, V2D_BLEND_NONE);
+    CHECK(solid && solid_none && clear && rgba && rgba_none);
     CHECK(solid->u_screen != NULL);
     CHECK(clear->u_clear_color != NULL);
+    CHECK(rgba->u_screen != NULL && rgba->u_tex != NULL);
 
     /* State cache: identical program is not set twice. */
     V2dGfxState st;
@@ -213,6 +229,110 @@ int main(void)
     CHECK(gxm_mock_cull_calls() == 1);
     CHECK(gxm_mock_depth_write_calls() == 2);
     CHECK(gxm_mock_depth_func_calls() == 2);
+
+    /* Textured run: rgba program, texture registry and sampler state cache. */
+    v2d__gfx_textures_init();
+    static uint8_t texmem[4096];
+    gxm_mock_reset();
+    gxm_mock_register_buffer(g_vmem, sizeof(g_vmem));
+    gxm_mock_register_buffer(g_ib, sizeof(g_ib));
+    gxm_mock_register_buffer(g_clear_geom, sizeof(g_clear_geom));
+
+    uint32_t th = v2d__gfx_texture_create(texmem, 32, 32, 6, 1, 0, 0, sizeof(texmem));
+    CHECK(th != 0u);
+    CHECK(gxm_mock_texture_swizzled_count() == 1);
+    CHECK(gxm_mock_texture_validate_calls() == 1);
+    CHECK(gxm_mock_texture_min_filter() == SCE_GXM_TEXTURE_FILTER_LINEAR);
+    CHECK(gxm_mock_texture_mag_filter() == SCE_GXM_TEXTURE_FILTER_LINEAR);
+    CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
+    CHECK(gxm_mock_texture_u_addr() == SCE_GXM_TEXTURE_ADDR_REPEAT);
+    CHECK(gxm_mock_texture_v_addr() == SCE_GXM_TEXTURE_ADDR_REPEAT);
+    const V2dGfxTexture *entry = v2d__gfx_texture_lookup(th);
+    CHECK(entry && entry->width == 32 && entry->height == 32 && entry->mips == 6);
+    CHECK(v2d__gfx_texture_is_valid(th));
+    CHECK(!v2d__gfx_texture_is_valid(0u));
+    CHECK(!v2d__gfx_texture_is_valid(th + 0x10000u));
+
+    V2dBatch tbatch;
+    v2d_batch_init(&tbatch, g_vmem, sizeof(g_vmem), g_cmem, sizeof(g_cmem), 960, 544);
+    v2d_batch_set_state(&tbatch, V2D_PROG_RGBA, V2D_BLEND_NORMAL);
+    v2d_batch_set_texture(&tbatch, th);
+    CHECK(v2d_batch_add_quad(&tbatch, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    CHECK(v2d_batch_add_quad(&tbatch, 20, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_flush(&tbatch);
+    CHECK(v2d_batch_command_count(&tbatch) == 1u);
+    CHECK(v2d_batch_commands(&tbatch)[0].quad_count == 2u);
+    CHECK(v2d_batch_commands(&tbatch)[0].u.run.texture == th);
+
+    v2d__gfx_state_reset(&st);
+    v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+    V2dGfxStats tstats;
+    memset(&tstats, 0, sizeof(tstats));
+    v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
+                    g_clear_geom + 64, 960, 544, &tstats);
+    CHECK(gxm_mock_error_count() == 0);
+    CHECK(tstats.draw_calls == 1u && tstats.vertices == 8u);
+    CHECK(gxm_mock_texture_bind_calls() == 1);
+
+    /* Same state/texture on a later submit: state cache does not re-bind. */
+    v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
+                    g_clear_geom + 64, 960, 544, &tstats);
+    CHECK(gxm_mock_texture_bind_calls() == 1);
+
+    /* Filter/wrap changes update the descriptor and bump the epoch: next draw rebinds. */
+    CHECK(v2d__gfx_texture_set_filter(th, TEXTURE_FILTER_POINT) == 0);
+    CHECK(gxm_mock_texture_min_filter() == SCE_GXM_TEXTURE_FILTER_POINT);
+    CHECK(gxm_mock_texture_mag_filter() == SCE_GXM_TEXTURE_FILTER_POINT);
+    CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
+    v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
+                    g_clear_geom + 64, 960, 544, &tstats);
+    CHECK(gxm_mock_texture_bind_calls() == 2);
+    CHECK(v2d__gfx_texture_set_filter(th, TEXTURE_FILTER_TRILINEAR) == 0);
+    CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
+    CHECK(v2d__gfx_texture_set_filter(th, TEXTURE_FILTER_BILINEAR) == 0);
+    CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
+    CHECK(v2d__gfx_texture_set_wrap(th, TEXTURE_WRAP_MIRROR_CLAMP) == 0);
+    CHECK(gxm_mock_texture_u_addr() == SCE_GXM_TEXTURE_ADDR_MIRROR_CLAMP);
+    CHECK(gxm_mock_texture_v_addr() == SCE_GXM_TEXTURE_ADDR_MIRROR_CLAMP);
+
+    /* Linear NPOT texture. */
+    uint32_t th2 = v2d__gfx_texture_create(texmem + 1024, 40, 24, 1, 0, 0, 0, 4096);
+    CHECK(th2 != 0u);
+    CHECK(gxm_mock_texture_linear_count() == 1);
+
+    /* Release: handle is dead immediately; stale draws are skipped and logged once. */
+    void *rdata = NULL;
+    int rpool = -1;
+    uint32_t rslot = 0;
+    CHECK(v2d__gfx_texture_release(th, &rdata, &rpool, &rslot) == 0);
+    CHECK(rdata == texmem && rpool == 0);
+    CHECK(!v2d__gfx_texture_is_valid(th));
+    int draws_before = gxm_mock_draw_count();
+    int binds_before = gxm_mock_texture_bind_calls();
+    tstats.stale_texture_logged = 0;
+    v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
+                    g_clear_geom + 64, 960, 544, &tstats);
+    CHECK(gxm_mock_draw_count() == draws_before);
+    CHECK(gxm_mock_texture_bind_calls() == binds_before);
+    CHECK(tstats.stale_texture_logged == th);
+    v2d__gfx_texture_retire(rslot);
+
+    /* Reusing the slot produces a different generation handle. */
+    uint32_t th3 = v2d__gfx_texture_create(texmem + 2048, 8, 8, 4, 1, 0, 0, 1024);
+    CHECK(th3 != 0u && th3 != th);
+    CHECK(!v2d__gfx_texture_is_valid(th));
+    CHECK(v2d__gfx_texture_is_valid(th3));
+
+    V2dGfxTextureStats tstx;
+    v2d__gfx_texture_stats(&tstx);
+    CHECK(tstx.live == 2u); /* th2 and th3 */
+
+    s_free_hooks = 0;
+    v2d__gfx_textures_shutdown(texture_free_hook, &s_free_hooks);
+    CHECK(s_free_hooks == 2);
+    v2d__gfx_texture_stats(&tstx);
+    CHECK(tstx.live == 0u && tstx.bytes == 0u);
+    CHECK(gxm_mock_error_count() == 0);
 
     v2d__gfx_programs_shutdown(patcher);
     CHECK(gxm_mock_error_count() == 0);

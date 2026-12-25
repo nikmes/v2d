@@ -14,6 +14,10 @@ add_library(v2d STATIC
     core/v2d_camera.c
     core/v2d_draw.c
     core/v2d_shapes.c
+    core/v2d_sprites.c
+    core/v2d_image.c
+    core/v2d_texload.c
+    core/v2d_pool.c
 )
 
 target_include_directories(v2d PUBLIC
@@ -21,6 +25,7 @@ target_include_directories(v2d PUBLIC
     PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/core
+    ${CMAKE_SOURCE_DIR}/third_party/stb
 )
 target_link_libraries(v2d PUBLIC m)
 
@@ -33,13 +38,14 @@ if(VITA)
         ${CMAKE_SOURCE_DIR}/shaders/clear_f.cg
         ${CMAKE_SOURCE_DIR}/shaders/quad_v.cg
         ${CMAKE_SOURCE_DIR}/shaders/solid_f.cg
+        ${CMAKE_SOURCE_DIR}/shaders/rgba_f.cg
     )
     add_custom_command(
         OUTPUT ${V2D_SHADERS_C} ${V2D_SHADERS_H}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py
                 --out ${V2D_SHADERS_C} --header ${V2D_SHADERS_H}
-                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg
+                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
         VERBATIM
     )
@@ -50,9 +56,11 @@ if(VITA)
         platform/vita/v2d_vita_gxm.c
         platform/vita/v2d_vita_shader.c
         platform/vita/v2d_vita_window.c
+        platform/vita/v2d_vita_texture.c
         gfx/vita/v2d_gfx_program.c
         gfx/vita/v2d_gfx_state.c
         gfx/vita/v2d_gfx_submit.c
+        gfx/vita/v2d_gfx_texture.c
         ${V2D_SHADERS_C}
     )
     target_include_directories(v2d PRIVATE

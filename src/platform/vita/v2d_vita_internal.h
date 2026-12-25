@@ -30,6 +30,10 @@ void *v2d__gpu_alloc(const char *name, SceKernelMemBlockType type, unsigned int 
                      SceUID *uid, int map_rw);
 void v2d__gpu_free(SceUID uid, void *base);
 void v2d__gpu_free_deferred(SceUID uid, void *base);
+void *v2d__gpu_pool_alloc(uint32_t size, uint32_t align, int *pool_out);
+void v2d__gpu_pool_free(int pool, void *ptr);
+void v2d__gpu_pool_free_deferred(int pool, void *ptr, uint32_t slot);
+int v2d__gpu_pool_sync(int pool, void *ptr, uint32_t size);
 void *v2d__usse_alloc(const char *name, unsigned int size, int fragment, SceUID *uid,
                       unsigned int *offset);
 void v2d__usse_free(SceUID uid, void *base, int fragment);

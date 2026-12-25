@@ -14,6 +14,7 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
     b->height = height;
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_NORMAL;
+    b->texture = 0u;
 }
 
 void v2d_batch_reset(V2dBatch *b)
@@ -22,6 +23,7 @@ void v2d_batch_reset(V2dBatch *b)
     v2d_ring_reset(&b->cmd_ring);
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_NORMAL;
+    b->texture = 0u;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -62,6 +64,7 @@ static void batch_close_run(V2dBatch *b)
     cmd->first_vertex = b->run_first_vertex;
     cmd->vertex_count = b->run_quads * 4u;
     cmd->quad_count = b->run_quads;
+    cmd->u.run.texture = (b->program == V2D_PROG_RGBA) ? b->texture : 0u;
 
     b->run_open = 0;
     b->run_first_vertex = 0;
@@ -76,11 +79,22 @@ void v2d_batch_flush(V2dBatch *b)
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
 {
     if (b->error) return;
+    uint32_t texture = (program == V2D_PROG_RGBA) ? b->texture : 0u;
     if (b->run_open && b->program == program && b->blend == blend) return;
     batch_close_run(b);
     if (b->error) return;
     b->program = program;
     b->blend = blend;
+    b->texture = texture;
+}
+
+void v2d_batch_set_texture(V2dBatch *b, uint32_t texture)
+{
+    if (!b || b->error) return;
+    if (b->texture == texture) return;
+    batch_close_run(b);
+    if (b->error) return;
+    b->texture = texture;
 }
 
 int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4])

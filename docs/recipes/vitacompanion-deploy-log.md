@@ -52,3 +52,10 @@ the front display buffer (e.g. rows every 60 px, or a column every 20 px, readin
 `U32` words as `A8B8G8R8`) after `sceGxmFinish` + `sceKernelSyncVMDomain`, deploy once,
 then remove the dump. This shows the actual shape/boundary (e.g. an uncovered wedge from
 a bad quad index pattern) instead of guessing from four fixed probes (LL-021).
+
+## Examples with assets
+
+The fast loop uploads only `eboot.bin`; an example whose VPK contains `assets/` (packed
+with `v2d_add_vpk(... APP_FILES ...)`) needs `./scripts/deploy.sh install` once so all
+files are staged into `app0:`. Symptom if missed: `IMAGE: Failed to read file:
+app0:assets/...` in the log (LL-028).

@@ -113,13 +113,15 @@ int v2d__gfx_state_set_scissor(V2dGfxState *st, int x, int y, int w, int h)
     return 1;
 }
 
-int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture)
+int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture,
+                               uint32_t epoch)
 {
-    if (st->texture == texture) return 0;
+    if (st->texture == texture && st->texture_epoch == epoch) return 0;
     if (texture) {
         int e = sceGxmSetFragmentTexture(ctx, 0, texture);
         if (e < 0) return e;
     }
     st->texture = texture;
+    st->texture_epoch = epoch;
     return 1;
 }

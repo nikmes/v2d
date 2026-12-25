@@ -8,6 +8,8 @@
 #include "v2d_draw.h"
 #include "v2d_frame_sync.h"
 #include "v2d_gfx.h"
+#include "v2d_gfx_texture.h"
+#include "v2d_pool.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,8 @@
 #define V2D_RING_CMD_BYTES (64u * 1024u)
 #define V2D_RING_SEG_BYTES (V2D_RING_VERTEX_BYTES + V2D_RING_CMD_BYTES)
 #define V2D_QUAD_IB_BYTES (V2D_BATCH_MAX_QUADS * 6u * 2u)
+#define V2D_CDRAM_POOL_BYTES (32u * 1024u * 1024u)
+#define V2D_MAIN_POOL_BYTES (8u * 1024u * 1024u)
 
 typedef struct V2dDisplayData {
     void *address;
@@ -68,6 +72,15 @@ static struct {
     SceGxmDepthStencilSurface depth_surface;
     V2dFrameSync frame_sync;
     V2dDeferQueue defer;
+    V2dDeferQueue tex_defer;
+    void *cdram_pool_mem;
+    SceUID cdram_pool_uid;
+    unsigned int cdram_pool_size;
+    V2dPool cdram_pool;
+    void *main_pool_mem;
+    SceUID main_pool_uid;
+    unsigned int main_pool_size;
+    V2dPool main_pool;
     volatile unsigned int *notify;
     uint32_t submitted_frame;
     unsigned int frame_count;
@@ -200,6 +213,106 @@ static void display_callback(const void *callback_data)
     if (wait > 0) sceDisplayWaitVblankStartMulti((unsigned int)wait);
 }
 
+static void v2d__gpu_pools_init(void)
+{
+    static const unsigned int cdram_try[] = {
+        V2D_CDRAM_POOL_BYTES, V2D_CDRAM_POOL_BYTES / 2u, V2D_CDRAM_POOL_BYTES / 4u,
+    };
+    for (unsigned int i = 0; i < sizeof(cdram_try) / sizeof(cdram_try[0]); i++) {
+        unsigned int sz = v2d__align_up(cdram_try[i], 256u * 1024u);
+        void *mem = v2d__gpu_alloc("v2d_tex_cdram", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW,
+                                   sz, &g.cdram_pool_uid, 1);
+        if (mem) {
+            g.cdram_pool_mem = mem;
+            g.cdram_pool_size = sz;
+            v2d_pool_init(&g.cdram_pool, mem, sz);
+            break;
+        }
+    }
+    if (!g.cdram_pool_mem) {
+        v2d__log("GXM: CDRAM texture pool unavailable, using MAIN only");
+    }
+
+    unsigned int msz = v2d__align_up(V2D_MAIN_POOL_BYTES, 4096u);
+    void *mmem = v2d__gpu_alloc("v2d_tex_main", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                                msz, &g.main_pool_uid, 1);
+    if (mmem) {
+        g.main_pool_mem = mmem;
+        g.main_pool_size = msz;
+        v2d_pool_init(&g.main_pool, mmem, msz);
+    } else {
+        v2d__log("GXM: MAIN GPU texture pool allocation failed");
+    }
+    v2d__log("GXM: texture pools cdram=%u KiB main=%u KiB",
+             g.cdram_pool_size >> 10, g.main_pool_size >> 10);
+}
+
+void *v2d__gpu_pool_alloc(uint32_t size, uint32_t align, int *pool_out)
+{
+    if (g.cdram_pool.base) {
+        void *p = v2d_pool_alloc(&g.cdram_pool, size, align);
+        if (p) {
+            if (pool_out) *pool_out = 0;
+            return p;
+        }
+    }
+    if (g.main_pool.base) {
+        void *p = v2d_pool_alloc(&g.main_pool, size, align);
+        if (p) {
+            if (pool_out) *pool_out = 1;
+            return p;
+        }
+    }
+    return NULL;
+}
+
+void v2d__gpu_pool_free(int pool, void *ptr)
+{
+    if (!ptr) return;
+    if (pool == 0) v2d_pool_free(&g.cdram_pool, ptr);
+    else v2d_pool_free(&g.main_pool, ptr);
+}
+
+int v2d__gpu_pool_sync(int pool, void *ptr, uint32_t size)
+{
+    SceUID uid = pool == 0 ? g.cdram_pool_uid : g.main_pool_uid;
+    if (uid < 0 || !ptr || size == 0u) return -1;
+    return sceKernelSyncVMDomain(uid, ptr, (SceSize)size);
+}
+
+static void defer_texture_cb(void *ptr, uint32_t aux)
+{
+    int pool = (int)(aux & 0xFFu);
+    uint32_t slot = aux >> 8;
+    v2d__gpu_pool_free(pool, ptr);
+    v2d__gfx_texture_retire(slot);
+}
+
+void v2d__gpu_pool_free_deferred(int pool, void *ptr, uint32_t slot)
+{
+    if (!g.initialized) {
+        v2d__gpu_pool_free(pool, ptr);
+        v2d__gfx_texture_retire(slot);
+        return;
+    }
+    v2d_defer_retire(&g.tex_defer, v2d_frame_sync_completed(&g.frame_sync), defer_texture_cb);
+    uint32_t tag = v2d_frame_sync_current(&g.frame_sync);
+    if (tag == 0u) tag = v2d_frame_sync_peek_next(&g.frame_sync);
+    uint32_t aux = ((slot & 0xFFFFFFu) << 8) | ((uint32_t)pool & 0xFFu);
+    if (v2d_defer_push(&g.tex_defer, tag, ptr, aux) < 0) {
+        v2d__log("GXM: texture defer queue full, freeing immediately");
+        v2d__gpu_pool_free(pool, ptr);
+        v2d__gfx_texture_retire(slot);
+    }
+}
+
+static void texture_shutdown_free_cb(void *ctx, void *data, int pool, uint32_t slot)
+{
+    (void)ctx;
+    (void)slot;
+    v2d__gpu_pool_free(pool, data);
+}
+
 int v2d__gxm_init(void)
 {
     if (g.initialized) return 0;
@@ -216,8 +329,12 @@ int v2d__gxm_init(void)
     g.clear_geom_uid = -1;
     g.quad_ib_uid = -1;
     g.frame_rings_uid = -1;
+    g.cdram_pool_uid = -1;
+    g.main_pool_uid = -1;
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) g.display[i].uid = -1;
     v2d_defer_init(&g.defer);
+    v2d_defer_init(&g.tex_defer);
+    v2d__gfx_textures_init();
     s_vblank_interval = 1;
 
     SceGxmInitializeParams ip;
@@ -390,6 +507,8 @@ int v2d__gxm_init(void)
         goto fail;
     }
 
+    v2d__gpu_pools_init();
+
     if (v2d__shaders_init() < 0) {
         v2d__log("GXM: shader provider init failed");
         goto fail;
@@ -401,7 +520,9 @@ int v2d__gxm_init(void)
         shaders.solid_f = (const SceGxmProgram *)v2d__shader_blob("solid_f", &blob_size);
         shaders.clear_v = (const SceGxmProgram *)v2d__shader_blob("clear_v", &blob_size);
         shaders.clear_f = (const SceGxmProgram *)v2d__shader_blob("clear_f", &blob_size);
-        if (!shaders.quad_v || !shaders.solid_f || !shaders.clear_v || !shaders.clear_f) {
+        shaders.rgba_f = (const SceGxmProgram *)v2d__shader_blob("rgba_f", &blob_size);
+        if (!shaders.quad_v || !shaders.solid_f || !shaders.clear_v || !shaders.clear_f ||
+            !shaders.rgba_f) {
             v2d__log("GXM: missing shader blob");
             goto fail;
         }
@@ -498,7 +619,9 @@ int v2d__gxm_begin(void)
     uint32_t target = v2d_frame_sync_wait_target(&g.frame_sync, frame);
     if (target) gxm_wait_frame(target);
     v2d_frame_sync_poll(&g.frame_sync);
-    v2d_defer_retire(&g.defer, v2d_frame_sync_completed(&g.frame_sync), defer_free_cb);
+    uint32_t completed = v2d_frame_sync_completed(&g.frame_sync);
+    v2d_defer_retire(&g.defer, completed, defer_free_cb);
+    v2d_defer_retire(&g.tex_defer, completed, defer_texture_cb);
 
     V2dDisplayBuffer *b = &g.display[g.back];
     int e = sceGxmBeginScene(g.context, 0, g.render_target, NULL, NULL, b->sync, &b->surface, &g.depth_surface);
@@ -593,8 +716,11 @@ void v2d__gxm_shutdown(void)
             unsigned int *p100 = px + (100u * V2D_SCREEN_STRIDE + 100u);
             unsigned int *pc = px + (272u * V2D_SCREEN_STRIDE + 480u);
             unsigned int *p700 = px + (400u * V2D_SCREEN_STRIDE + 700u);
+            unsigned int *p240 = px + (420u * V2D_SCREEN_STRIDE + 240u);
+            unsigned int *p760 = px + (150u * V2D_SCREEN_STRIDE + 760u);
             v2d__log("framebuffer check: front=%d sync=0x%08X pixel0=0x%08X probe_100_100=0x%08X center=0x%08X probe_700_400=0x%08X",
                      g.front, (unsigned int)se, px[0], *p100, *pc, *p700);
+            v2d__log("framebuffer extra: probe_240_420=0x%08X probe_760_150=0x%08X", *p240, *p760);
         }
         v2d_frame_sync_poll(&g.frame_sync);
         uint32_t pending = v2d_defer_pending(&g.defer);
@@ -606,6 +732,17 @@ void v2d__gxm_shutdown(void)
                  g.gfx_stats.draw_calls, g.gfx_stats.vertices, g.gfx_stats.commands,
                  g.gfx_stats.frames);
     }
+
+    if (v2d_defer_pending(&g.tex_defer)) {
+        v2d_defer_drain(&g.tex_defer, defer_texture_cb);
+    }
+    {
+        V2dGfxTextureStats ts;
+        v2d__gfx_texture_stats(&ts);
+        v2d__log("textures: live=%u bytes=%u peak=%u created=%u freed=%u",
+                 ts.live, ts.bytes, ts.peak_bytes, ts.created, ts.freed);
+    }
+    v2d__gfx_textures_shutdown(texture_shutdown_free_cb, NULL);
 
     v2d__gfx_programs_shutdown(g.patcher);
     v2d__shaders_shutdown();
@@ -660,6 +797,16 @@ void v2d__gxm_shutdown(void)
     v2d__gpu_free(g.rings_uid, g.rings);
     g.rings_uid = -1;
     g.rings = NULL;
+    v2d__gpu_free(g.cdram_pool_uid, g.cdram_pool_mem);
+    g.cdram_pool_uid = -1;
+    g.cdram_pool_mem = NULL;
+    g.cdram_pool_size = 0;
+    memset(&g.cdram_pool, 0, sizeof(g.cdram_pool));
+    v2d__gpu_free(g.main_pool_uid, g.main_pool_mem);
+    g.main_pool_uid = -1;
+    g.main_pool_mem = NULL;
+    g.main_pool_size = 0;
+    memset(&g.main_pool, 0, sizeof(g.main_pool));
     v2d__log("shutdown: gpu memory freed");
 
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) {

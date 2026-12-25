@@ -5,12 +5,13 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** Sprints 00–03 complete — native SceGxm bring-up, runtime shader compilation
+**Status:** Sprints 00–04 complete — native SceGxm bring-up, runtime shader compilation
 with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
 pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
-quad submit), and the raylib 2D shapes, Camera2D, math/colour helpers and pixel-exact
-stencil scissor verified on hardware. The design and sprint plans are in
-[`docs/`](docs/index.md).
+quad submit), raylib 2D shapes, Camera2D, math/colour helpers, pixel-exact stencil
+scissor, and textures/sprites (stb_image decode, swizzled POT / linear NPOT upload with
+mips, GPU pool + generation handles, `DrawTexture*`/9-slice) verified on hardware. The
+design and sprint plans are in [`docs/`](docs/index.md).
 
 ## Documentation
 
@@ -46,6 +47,16 @@ Examples:
   triangle/poly/line/gradient demo (`center` probe and 60 fps).
 - `build/vita/examples/shapes_camera_2d/v2d_camera.vpk` — Camera2D grid + rotating,
   zooming red quad (`center=0xFF0000FF`).
+- `build/vita/examples/textures_basic/v2d_textures.vpk` — POT swizzled + NPOT linear
+  textures, colour/orientation and mip probes; assets packed under `assets/`
+  (`pixel0=0xFF0000FF`, `probe_100_100=0xFFFF00FF`, `center=0xFFFF0000`,
+  `probe_700_400=0xFF0080FF`).
+- `build/vita/examples/textures_sprite_animation/v2d_spritesheet.vpk` — sprite-sheet
+  animation, rotation and tint.
+- `build/vita/examples/textures_npatch_drawing/v2d_npatch.vpk` — 9-slice panel.
+
+Examples with `assets/` need `./scripts/deploy.sh install` once (the fast loop uploads
+only `eboot.bin`).
 
 Both use title id `VITD00001` (installing one replaces the other) and write
 `ux0:data/VITD00001/log.txt` (GXM init, shader compile/cache, frame timing, framebuffer

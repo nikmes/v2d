@@ -242,13 +242,18 @@ Fixed program family, all sharing the quad vertex program:
   RGBA8 (`Image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8`, `Image.mipmaps = 1`).
   Missing/corrupt/unsupported input logs and returns an empty image.
 - **Upload**: convert to premultiplied alpha `(c*a+127)/255`; generate a full mip chain
-  (box filter) by default (deviation from raylib, which defaults to 1 mip level; needed
-  because minifying without mips is ~8× slower); write POT textures in GXM Morton/tile
-  layout (32 bpp = 4×4 tiles, levels packed) and use the NPOT policy fixed by the S04-T0
-  hardware spike (linear or padded). Create the `SceGxmTexture` descriptor
-  (`U8U8U8U8_ABGR`, mip count, `sceGxmTextureValidate`); uploads happen at load time or
-  on the main thread, never inside the frame's draw loop. The uploader takes a format
-  (`RGBA8` now, `A8` hook for S06 glyph atlases) so atlases reuse the same path.
+  (box filter, `floor(log2(min(w,h)))+1` levels) by default (deviation from raylib, which
+  defaults to 1 mip level; needed because minifying without mips is ~8× slower).
+  Layout (verified on hardware in S04): **POT** textures use the GXM swizzled Morton
+  layout (x in odd bits, y in even bits; non-square POT is a row/column of `min(w,h)²`
+  squares; 32 bpp 4×4 tile order; levels packed tightly). **NPOT** textures use the
+  linear layout: row stride `align(level_width, 8)` pixels and, with mipmaps, level
+  offsets based on power-of-two-rounded layout dimensions `next_pot(w) × next_pot(h)`
+  (40×24 × 5 mips = 10,944 B). Create the `SceGxmTexture` descriptor
+  (`U8U8U8U8_ABGR`, mip count = level count, `sceGxmTextureValidate`); uploads happen at
+  load time or on the main thread, never inside the frame's draw loop. The uploader
+  takes a format (`RGBA8` now, `A8` hook for S06 glyph atlases) so atlases reuse the
+  same path.
 - **GPU memory**: textures allocate from a CDRAM pool block (default 32 MiB, sub-allocated
   best-fit, 16-byte texture alignment) with a MAIN GPU pool (8 MiB) fallback; the pool
   block is mapped once. Frees return sub-blocks to the pool after the frame fence.
@@ -261,11 +266,13 @@ Fixed program family, all sharing the quad vertex program:
 - **Sampler**: filter/wrap live in the `SceGxmTexture` descriptor, not global state.
   `SetTextureFilter(Texture2D, int)` / `SetTextureWrap(Texture2D, int)` update the
   descriptor, bump a sampler epoch and flush the open run so the next draw re-binds the
-  texture. Default: mag LINEAR, min `MIPMAP_LINEAR` when mips > 1 else LINEAR, wrap
-  REPEAT. Filter mapping: POINT→POINT; BILINEAR→LINEAR (min `MIPMAP_POINT` when mips>1);
-  TRILINEAR→`MIPMAP_LINEAR`; anisotropic maps to TRILINEAR with one log (GXM has no
-  anisotropic filter). Wrap mapping: REPEAT, CLAMP, MIRROR_REPEAT→MIRROR,
-  MIRROR_CLAMP→MIRROR_CLAMP.
+  texture (GXM copies the descriptor when `sceGxmSetFragmentTexture` is called). GXM
+  filtering is min/mag `POINT`/`LINEAR` plus a separate `sceGxmTextureSetMipFilter`
+  (`ENABLED` = trilinear between mips, `DISABLED` = nearest mip). Default: LINEAR
+  min/mag, mip filter ENABLED when mips > 1, wrap REPEAT. Filter mapping:
+  POINT→POINT/mip off; BILINEAR→LINEAR/mip off; TRILINEAR→LINEAR/mip on; anisotropic
+  maps to TRILINEAR with one log (GXM has no anisotropic filter). Wrap mapping: REPEAT,
+  CLAMP, MIRROR_REPEAT→MIRROR, MIRROR_CLAMP→MIRROR_CLAMP.
 - **Text**: stb_truetype rasterizes into `(font, size)` A8 atlas pages; glyphs cached by
   codepoint; UTF-8 decoding (`u8` → codepoint); `DrawTextEx` scales quads from the base
   size; `MeasureTextEx` uses the same metrics. Default font: a small embedded TTF with
@@ -412,5 +419,6 @@ and are GXM-only so a host mock can compile the real code.
 | D-022 | Scissor is pixel-exact via the stencil buffer (`SCISSOR_SET`/`SCISSOR_OFF` commands; helper quads packed in the per-frame vertex ring; ref 0 + `ALWAYS`/`REPLACE` full-screen, ref 1 + `ALWAYS`/`REPLACE` rect, then `EQUAL`/`KEEP` compareMask 0xFF writeMask 0x00 while active, `ALWAYS`/`KEEP` when off); `sceGxmSetRegionClip` is tile-granular and not used. |
 | D-023 | Shapes rasterize to triangles/quads; a triangle is a 4-vertex degenerate quad on the static IB; shapes are portable (`src/core/v2d_shapes.c`) over an active `VdBatch`; Camera2D transforms vertices on the CPU at record time (`offset + rotate((world-target)*zoom, rotation)`); `DrawFPS` waits for S06 text, `Matrix`/`GetCameraMatrix2D` are out of scope. |
 | D-024 | Scene state is explicitly applied at `BeginDrawing` through the state cache (viewport enabled, cull NONE, two-sided ENABLED with front/back state identical, depth write off, depth func ALWAYS, stencil ALWAYS/KEEP, stencil ref 0); S02 had relied on GXM defaults. |
-| D-025 | Texture pipeline: stb_image (vendored, pinned, RGBA8 straight alpha) → premultiply → box-filter mip chain by default (`Image.mipmaps=1`, `Texture2D.mipmaps` = generated levels) → POT Morton/swizzled or NPOT policy from the S04-T0 spike → `SceGxmTexture` descriptor (`U8U8U8U8_ABGR`, validated); textures allocate from a CDRAM pool (32 MiB, 16 B alignment) with MAIN fallback and fence-deferred return; `Texture2D.id` is a generation handle in a fixed registry; `UnloadTexture` kills the handle immediately and defers release. |
-| D-026 | Sprites follow raylib 5.5 semantics (`DrawTexture*`, `DrawTexturePro` negative source handling, `DrawTextureEx` origin (0,0), `DrawTextureNPatch` border/small-dest rules, layouts 3×3/1×3/3×1); sprite quads use the existing TL,TR,BL,BR vertex order and camera transform; filter/wrap are per-descriptor with a sampler epoch that forces a rebind on change; default sampler LINEAR mag / MIPMAP_LINEAR min when mips > 1 / REPEAT wrap. |
+| D-025 | Texture pipeline: stb_image (vendored, pinned, RGBA8 straight alpha) → premultiply → box-filter mip chain by default (`Image.mipmaps=1`, `Texture2D.mipmaps` = generated levels) → POT swizzled Morton layout (x in odd bits, y in even bits) or NPOT linear layout (rows aligned to 8 pixels; with mips, level offsets use `next_pot(w)×next_pot(h)` dims) → `SceGxmTexture` descriptor (`U8U8U8U8_ABGR`, validated); textures allocate from a CDRAM pool (32 MiB, 16 B alignment) with an 8 MiB MAIN fallback and fence-deferred return; `Texture2D.id` is a generation handle `(generation<<16)|(slot+1)` in a 512-entry registry; `UnloadTexture` kills the handle immediately and defers release; shutdown logs `textures: live/bytes/peak/created/freed`. |
+| D-026 | Sprites follow raylib 5.5 semantics (`DrawTexture*`, `DrawTexturePro` negative source handling, `DrawTextureEx` origin (0,0), `DrawTextureNPatch` border/small-dest rules, layouts 3×3/1×3/3×1); sprite quads use the existing TL,TR,BL,BR vertex order and camera transform; `V2D_PROG_RGBA` uses `quad_v` + `rgba_f` with the sampler on TEXUNIT0 (resource index 0 validated); the batch/run key is `(program, blend, texture)` with the texture handle in the RUN union; filter/wrap are per-descriptor with a sampler epoch that forces a rebind on change; default sampler LINEAR min/mag, mip filter ENABLED when mips > 1, REPEAT wrap. |
+| D-027 | Shutdown logs the original four pixel probes plus `framebuffer extra: probe_240_420=… probe_760_150=…` for texture/mip checks; examples with VPK assets are staged with `deploy.sh install`. |

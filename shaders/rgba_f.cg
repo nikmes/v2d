@@ -1,0 +1,6 @@
+/* v2d textured fragment program: premultiplied texture x vertex tint. */
+half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,
+           uniform sampler2D uTex : TEXUNIT0) : COLOR
+{
+    return (half4)tex2D(uTex, vUV) * vColor;
+}

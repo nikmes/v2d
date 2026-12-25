@@ -2,7 +2,7 @@
 #define V2D_RAYLIB_H
 
 /*
- * raylib-compatible 2D API (Sprint 03 subset).
+ * raylib-compatible 2D API (Sprint 04 subset).
  * The public names follow raylib; the implementation is native SceGxm.
  */
 
@@ -54,6 +54,82 @@ typedef struct Color {
     unsigned char b;
     unsigned char a;
 } Color;
+
+typedef enum {
+    PIXELFORMAT_UNCOMPRESSED_GRAYSCALE = 1,
+    PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA,
+    PIXELFORMAT_UNCOMPRESSED_R5G6B5,
+    PIXELFORMAT_UNCOMPRESSED_R8G8B8,
+    PIXELFORMAT_UNCOMPRESSED_R5G5B5A1,
+    PIXELFORMAT_UNCOMPRESSED_R4G4B4A4,
+    PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+    PIXELFORMAT_UNCOMPRESSED_R32,
+    PIXELFORMAT_UNCOMPRESSED_R32G32B32,
+    PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,
+    PIXELFORMAT_UNCOMPRESSED_R16,
+    PIXELFORMAT_UNCOMPRESSED_R16G16B16,
+    PIXELFORMAT_UNCOMPRESSED_R16G16B16A16,
+    PIXELFORMAT_COMPRESSED_DXT1_RGB,
+    PIXELFORMAT_COMPRESSED_DXT1_RGBA,
+    PIXELFORMAT_COMPRESSED_DXT3_RGBA,
+    PIXELFORMAT_COMPRESSED_DXT5_RGBA,
+    PIXELFORMAT_COMPRESSED_ETC1_RGB,
+    PIXELFORMAT_COMPRESSED_ETC2_RGB,
+    PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA,
+    PIXELFORMAT_COMPRESSED_PVRT_RGB,
+    PIXELFORMAT_COMPRESSED_PVRT_RGBA,
+    PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA,
+    PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA
+} PixelFormat;
+
+typedef struct Image {
+    void *data;
+    int width;
+    int height;
+    int mipmaps;
+    int format;
+} Image;
+
+typedef struct Texture {
+    unsigned int id;
+    int width;
+    int height;
+    int mipmaps;
+    int format;
+} Texture;
+
+typedef Texture Texture2D;
+
+typedef enum {
+    TEXTURE_FILTER_POINT = 0,
+    TEXTURE_FILTER_BILINEAR,
+    TEXTURE_FILTER_TRILINEAR,
+    TEXTURE_FILTER_ANISOTROPIC_4X,
+    TEXTURE_FILTER_ANISOTROPIC_8X,
+    TEXTURE_FILTER_ANISOTROPIC_16X
+} TextureFilter;
+
+typedef enum {
+    TEXTURE_WRAP_REPEAT = 0,
+    TEXTURE_WRAP_CLAMP,
+    TEXTURE_WRAP_MIRROR_REPEAT,
+    TEXTURE_WRAP_MIRROR_CLAMP
+} TextureWrap;
+
+typedef struct NPatchInfo {
+    Rectangle source;
+    int left;
+    int top;
+    int right;
+    int bottom;
+    int layout;
+} NPatchInfo;
+
+typedef enum {
+    NPATCH_NINE_PATCH = 0,
+    NPATCH_THREE_PATCH_VERTICAL,
+    NPATCH_THREE_PATCH_HORIZONTAL
+} NPatchLayout;
 
 /* Standard raylib palette */
 #define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
@@ -175,6 +251,28 @@ Color ColorAlpha(Color color, float alpha);
 Color ColorBrightness(Color color, float factor);
 Color ColorFromHSV(float hue, float saturation, float value);
 Vector3 ColorToHSV(Color color);
+
+/* Images and textures */
+Image LoadImage(const char *fileName);
+Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);
+void UnloadImage(Image image);
+bool IsImageValid(Image image);
+
+Texture2D LoadTexture(const char *fileName);
+Texture2D LoadTextureFromImage(Image image);
+void UnloadTexture(Texture2D texture);
+bool IsTextureValid(Texture2D texture);
+void SetTextureFilter(Texture2D texture, int filter);
+void SetTextureWrap(Texture2D texture, int wrap);
+int GetTextureWidth(Texture2D texture);
+int GetTextureHeight(Texture2D texture);
+
+void DrawTexture(Texture2D texture, int posX, int posY, Color tint);
+void DrawTextureV(Texture2D texture, Vector2 position, Color tint);
+void DrawTextureEx(Texture2D texture, Vector2 position, float rotation, float scale, Color tint);
+void DrawTextureRec(Texture2D texture, Rectangle source, Vector2 position, Color tint);
+void DrawTexturePro(Texture2D texture, Rectangle source, Rectangle dest, Vector2 origin, float rotation, Color tint);
+void DrawTextureNPatch(Texture2D texture, NPatchInfo nPatchInfo, Rectangle dest, Vector2 origin, float rotation, Color tint);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

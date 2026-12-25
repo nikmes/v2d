@@ -17,6 +17,14 @@ v2d_add_test(test_ring test_ring.c)
 v2d_add_test(test_batch test_batch.c)
 v2d_add_test(test_math_color test_math_color.c)
 v2d_add_test(test_shapes test_shapes.c)
+v2d_add_test(test_sprites test_sprites.c)
+v2d_add_test(test_texture test_texture.c)
+
+add_executable(test_image test_image.c)
+target_link_libraries(test_image PRIVATE v2d)
+target_include_directories(test_image PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
+target_compile_definitions(test_image PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME test_image COMMAND test_image)
 
 add_executable(test_gxm_mock
     test_gxm_mock.c
@@ -24,6 +32,7 @@ add_executable(test_gxm_mock
     ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_program.c
     ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_state.c
     ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_submit.c
+    ${CMAKE_SOURCE_DIR}/src/gfx/vita/v2d_gfx_texture.c
 )
 target_link_libraries(test_gxm_mock PRIVATE v2d)
 target_include_directories(test_gxm_mock PRIVATE
