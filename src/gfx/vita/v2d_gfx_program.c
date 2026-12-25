@@ -9,7 +9,7 @@ static SceGxmVertexProgram *s_clear_vp;
 static SceGxmVertexProgram *s_quad_vp;
 static int s_ready;
 
-static const SceGxmBlendInfo k_blend_normal = {
+static const SceGxmBlendInfo k_blend_alpha = {
     .colorMask = SCE_GXM_COLOR_MASK_ALL,
     .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
     .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
@@ -17,6 +17,55 @@ static const SceGxmBlendInfo k_blend_normal = {
     .colorDst = SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
     .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE,
     .alphaDst = SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+};
+
+static const SceGxmBlendInfo k_blend_additive = {
+    .colorMask = SCE_GXM_COLOR_MASK_ALL,
+    .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .colorDst = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaDst = SCE_GXM_BLEND_FACTOR_ONE,
+};
+
+static const SceGxmBlendInfo k_blend_multiplied = {
+    .colorMask = SCE_GXM_COLOR_MASK_ALL,
+    .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc = SCE_GXM_BLEND_FACTOR_DST_COLOR,
+    .colorDst = SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    .alphaSrc = SCE_GXM_BLEND_FACTOR_DST_ALPHA,
+    .alphaDst = SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+};
+
+static const SceGxmBlendInfo k_blend_add_colors = {
+    .colorMask = SCE_GXM_COLOR_MASK_ALL,
+    .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .colorDst = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaDst = SCE_GXM_BLEND_FACTOR_ONE,
+};
+
+static const SceGxmBlendInfo k_blend_subtract_colors = {
+    .colorMask = SCE_GXM_COLOR_MASK_ALL,
+    .colorFunc = SCE_GXM_BLEND_FUNC_SUBTRACT,
+    .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
+    .colorSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .colorDst = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE,
+    .alphaDst = SCE_GXM_BLEND_FACTOR_ONE,
+};
+
+static const SceGxmBlendInfo *const k_blend_infos[V2D_BLEND_COUNT] = {
+    NULL,
+    &k_blend_alpha,
+    &k_blend_additive,
+    &k_blend_multiplied,
+    &k_blend_add_colors,
+    &k_blend_subtract_colors,
 };
 
 typedef struct V2dQuadAttrDesc {
@@ -162,7 +211,7 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     if (!u_screen) goto fail;
 
     for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
-        const SceGxmBlendInfo *bi = (blend == V2D_BLEND_NORMAL) ? &k_blend_normal : NULL;
+        const SceGxmBlendInfo *bi = k_blend_infos[blend];
         e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[1],
                                                      SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
                                                      SCE_GXM_MULTISAMPLE_NONE, bi,
@@ -191,7 +240,7 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     }
 
     for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
-        const SceGxmBlendInfo *bi = (blend == V2D_BLEND_NORMAL) ? &k_blend_normal : NULL;
+        const SceGxmBlendInfo *bi = k_blend_infos[blend];
         e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[4],
                                                      SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
                                                      SCE_GXM_MULTISAMPLE_NONE, bi,

@@ -14,7 +14,7 @@ static uint32_t pack_color(Color c)
 
 static void ensure_solid(V2dBatch *b)
 {
-    v2d_batch_set_state(b, V2D_PROG_SOLID, V2D_BLEND_NORMAL);
+    v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__draw_blend());
 }
 
 static void emit_tri(V2dBatch *b, float x0, float y0, float x1, float y1, float x2, float y2,

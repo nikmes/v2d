@@ -19,6 +19,9 @@ if(VITA)
         -fsigned-char
     )
     add_link_options(-Wl,--gc-sections)
+    # Reserve headroom for vita-elf-create's SCE metadata so the text segment
+    # can grow past the first 64 KiB page without overlapping .data.
+    add_link_options(-Wl,--defsym=__sce_headroom=0x1000)
 else()
     add_compile_options(-Wall -Wextra -Wno-unused-parameter -g)
 endif()
@@ -52,6 +55,8 @@ if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/textures_basic)
     add_subdirectory(examples/textures_sprite_animation)
     add_subdirectory(examples/textures_npatch_drawing)
+    add_subdirectory(examples/core_render_texture)
+    add_subdirectory(examples/shapes_blend_modes)
 endif()
 
 if(V2D_BUILD_TESTS AND NOT VITA)

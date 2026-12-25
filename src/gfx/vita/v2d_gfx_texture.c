@@ -31,7 +31,7 @@ void v2d__gfx_textures_shutdown(V2dGfxTextureFreeFn free_fn, void *ctx)
     for (uint32_t i = 0; i < V2D_GFX_TEXTURE_CAPACITY; i++) {
         V2dGfxTexture *e = &s_tex[i];
         if (!e->used) continue;
-        if (e->alive && e->data && free_fn) {
+        if (e->alive && e->data && !e->external && free_fn) {
             free_fn(ctx, e->data, e->pool, i);
             s_stats.freed++;
         }
@@ -123,6 +123,81 @@ uint32_t v2d__gfx_texture_create(void *data, int width, int height, int mips, in
     return (generation << 16) | (slot + 1u);
 }
 
+uint32_t v2d__gfx_texture_create_external(void *data, int width, int height, int format)
+{
+    if (!data || width <= 0 || height <= 0) {
+        v2d__gfx_log("gfx texture: invalid external create %dx%d", width, height);
+        return 0u;
+    }
+    uint32_t slot = V2D_GFX_TEXTURE_CAPACITY;
+    for (uint32_t i = 0; i < V2D_GFX_TEXTURE_CAPACITY; i++) {
+        if (!s_tex[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == V2D_GFX_TEXTURE_CAPACITY) {
+        v2d__gfx_log("gfx texture: registry full (%u entries)", (unsigned int)V2D_GFX_TEXTURE_CAPACITY);
+        return 0u;
+    }
+    V2dGfxTexture *e = &s_tex[slot];
+    uint32_t generation = e->generation + 1u;
+    if (generation == 0u || generation > 0xFFFFu) generation = 1u;
+    memset(e, 0, sizeof(*e));
+    e->generation = generation;
+
+    SceGxmTextureFormat gxm_format = (format == 1)
+        ? SCE_GXM_TEXTURE_FORMAT_U8_000R
+        : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    int ret = sceGxmTextureInitLinear(&e->tex, data, gxm_format, (unsigned int)width,
+                                      (unsigned int)height, 1u);
+    if (ret < 0) {
+        v2d__gfx_log("gfx texture: external descriptor init failed 0x%08X", (unsigned int)ret);
+        memset(e, 0, sizeof(*e));
+        e->generation = generation;
+        return 0u;
+    }
+    sceGxmTextureSetMinFilter(&e->tex, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMagFilter(&e->tex, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMipFilter(&e->tex, SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
+    sceGxmTextureSetUAddrMode(&e->tex, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    sceGxmTextureSetVAddrMode(&e->tex, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    int ve = sceGxmTextureValidate(&e->tex);
+    if (ve < 0) {
+        v2d__gfx_log("gfx texture: external descriptor validate failed 0x%08X", (unsigned int)ve);
+        memset(e, 0, sizeof(*e));
+        e->generation = generation;
+        return 0u;
+    }
+    e->width = width;
+    e->height = height;
+    e->mips = 1;
+    e->format = format;
+    e->pool = -1;
+    e->swizzled = 0;
+    e->bytes = 0u;
+    e->epoch = 1u;
+    e->slot = slot;
+    e->data = data;
+    e->alive = 1;
+    e->used = 1;
+    e->external = 1;
+    s_stats.live++;
+    s_stats.created++;
+    return (generation << 16) | (slot + 1u);
+}
+
+int v2d__gfx_texture_release_external(uint32_t handle, uint32_t *slot_out)
+{
+    V2dGfxTexture *e = find_alive(handle);
+    if (!e || !e->external) return -1;
+    e->alive = 0;
+    if (slot_out) *slot_out = e->slot;
+    if (s_stats.live > 0u) s_stats.live--;
+    s_stats.freed++;
+    return 0;
+}
+
 const V2dGfxTexture *v2d__gfx_texture_lookup(uint32_t handle)
 {
     return find_alive(handle);
@@ -192,6 +267,7 @@ int v2d__gfx_texture_release(uint32_t handle, void **data, int *pool, uint32_t *
 {
     V2dGfxTexture *e = find_alive(handle);
     if (!e) return -1;
+    if (e->external) return -2;
     e->alive = 0;
     if (data) *data = e->data;
     if (pool) *pool = e->pool;

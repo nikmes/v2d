@@ -22,6 +22,7 @@ typedef struct V2dGfxTexture {
     void *data;
     int alive;
     int used;
+    int external;
 } V2dGfxTexture;
 
 typedef struct V2dGfxTextureStats {
@@ -38,6 +39,8 @@ void v2d__gfx_textures_init(void);
 void v2d__gfx_textures_shutdown(V2dGfxTextureFreeFn free_fn, void *ctx);
 uint32_t v2d__gfx_texture_create(void *data, int width, int height, int mips, int swizzled,
                                  int format, int pool, uint32_t bytes);
+uint32_t v2d__gfx_texture_create_external(void *data, int width, int height, int format);
+int v2d__gfx_texture_release_external(uint32_t handle, uint32_t *slot_out);
 const V2dGfxTexture *v2d__gfx_texture_lookup(uint32_t handle);
 int v2d__gfx_texture_is_valid(uint32_t handle);
 int v2d__gfx_texture_set_filter(uint32_t handle, int filter);

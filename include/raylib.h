@@ -2,7 +2,7 @@
 #define V2D_RAYLIB_H
 
 /*
- * raylib-compatible 2D API (Sprint 04 subset).
+ * raylib-compatible 2D API (Sprint 05 subset).
  * The public names follow raylib; the implementation is native SceGxm.
  */
 
@@ -99,6 +99,25 @@ typedef struct Texture {
 } Texture;
 
 typedef Texture Texture2D;
+
+typedef struct RenderTexture {
+    unsigned int id;
+    Texture texture;
+    Texture depth;
+} RenderTexture;
+
+typedef RenderTexture RenderTexture2D;
+
+typedef enum {
+    BLEND_ALPHA = 0,
+    BLEND_ADDITIVE,
+    BLEND_MULTIPLIED,
+    BLEND_ADD_COLORS,
+    BLEND_SUBTRACT_COLORS,
+    BLEND_ALPHA_PREMULTIPLY,
+    BLEND_CUSTOM,
+    BLEND_CUSTOM_SEPARATE
+} BlendMode;
 
 typedef enum {
     TEXTURE_FILTER_POINT = 0,
@@ -273,6 +292,14 @@ void DrawTextureEx(Texture2D texture, Vector2 position, float rotation, float sc
 void DrawTextureRec(Texture2D texture, Rectangle source, Vector2 position, Color tint);
 void DrawTexturePro(Texture2D texture, Rectangle source, Rectangle dest, Vector2 origin, float rotation, Color tint);
 void DrawTextureNPatch(Texture2D texture, NPatchInfo nPatchInfo, Rectangle dest, Vector2 origin, float rotation, Color tint);
+
+RenderTexture2D LoadRenderTexture(int width, int height);
+void UnloadRenderTexture(RenderTexture2D target);
+bool IsRenderTextureValid(RenderTexture2D target);
+void BeginTextureMode(RenderTexture2D target);
+void EndTextureMode(void);
+void BeginBlendMode(int mode);
+void EndBlendMode(void);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

@@ -57,10 +57,13 @@ if(VITA)
         platform/vita/v2d_vita_shader.c
         platform/vita/v2d_vita_window.c
         platform/vita/v2d_vita_texture.c
+        platform/vita/v2d_vita_rt.c
         gfx/vita/v2d_gfx_program.c
         gfx/vita/v2d_gfx_state.c
         gfx/vita/v2d_gfx_submit.c
         gfx/vita/v2d_gfx_texture.c
+        gfx/vita/v2d_gfx_rt.c
+        gfx/vita/v2d_gfx_scene.c
         ${V2D_SHADERS_C}
     )
     target_include_directories(v2d PRIVATE

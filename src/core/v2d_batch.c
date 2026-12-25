@@ -13,8 +13,24 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
     b->width = width;
     b->height = height;
     b->program = V2D_PROG_SOLID;
-    b->blend = V2D_BLEND_NORMAL;
+    b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+}
+
+void v2d_batch_new_scene(V2dBatch *b, int width, int height)
+{
+    if (!b) return;
+    b->width = width;
+    b->height = height;
+    b->program = V2D_PROG_SOLID;
+    b->blend = V2D_BLEND_ALPHA;
+    b->texture = 0u;
+    b->run_open = 0;
+    b->run_first_vertex = 0;
+    b->run_quads = 0;
+    memset(&b->camera, 0, sizeof(b->camera));
+    b->scissor_active = 0;
+    b->scissor_x = b->scissor_y = b->scissor_w = b->scissor_h = 0;
 }
 
 void v2d_batch_reset(V2dBatch *b)
@@ -22,7 +38,7 @@ void v2d_batch_reset(V2dBatch *b)
     v2d_ring_reset(&b->vertex_ring);
     v2d_ring_reset(&b->cmd_ring);
     b->program = V2D_PROG_SOLID;
-    b->blend = V2D_BLEND_NORMAL;
+    b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
     b->run_open = 0;
     b->run_first_vertex = 0;

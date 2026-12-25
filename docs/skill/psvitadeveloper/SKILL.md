@@ -5,7 +5,7 @@ description: >-
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
   sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprints 00–04) — grows with the v2d project.
+  Draft (Sprints 00–05) — grows with the v2d project.
 ---
 
 # PS Vita developer (native SceGxm)
@@ -141,6 +141,43 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   - Mip testing: a self-similar pattern (quadrants) cannot distinguish mip levels; use a
     white 2×2 dot on black and sample minified at a fractional dest (level 0 = 255,
     averaged mips ≈ 50).
+- **Render targets and multi-scene frames** (`[measured: Vita fw 3.70, 2026-12-25]`):
+  - GXM render targets accept sizes 1..4096 and `scenesPerFrame` 1..8. For a 960×544
+    display target, driver memory measured 1:180K, 2:284K, 4:504K, 8:944K — using 8
+    allows up to 7 RT switches per frame.
+  - Offscreen RT: LINEAR `A8B8G8R8` color surface with `strideInPixels = align(w, 8)`
+    (even, ≥ w), internal tiled S8D24 depth/stencil (stride/height aligned 32, background
+    depth 1.0/stencil 0), and a linear `U8U8U8U8_ABGR` texture descriptor over the color
+    buffer (1 mip, LINEAR, CLAMP). Odd sizes work (101×63 → color stride 104, depth
+    stride 128; bytes 26,208 / 32,768).
+  - Render → sample in the same frame works after `sceGxmEndScene` with a NULL fragment
+    sync object and no `SCE_GXM_SCENE_*` flags; the image is upright (no V flip) and RT
+    pixels are premultiplied, so drawing the RT over a background with ALPHA blending
+    composites transparent areas correctly.
+  - Switch scenes at `BeginTextureMode`/`EndTextureMode`: flush and submit the current
+    scene's command slice, end the scene, begin the new one, reset gfx/batch run state
+    while keeping the per-frame vertex/command rings (never reset rings mid-frame).
+    `sceGxmBeginScene` has 8 args: `(ctx, flags, rt, validRegion, vertexSync,
+    fragmentSync, color, depth)`. Display target uses `scenesPerFrame = 8`, RT target 2;
+    camera/scissor reset on switch, active blend preserved; close an open RT mode in
+    `EndDrawing`. Stats `frames` should count frames, not per-scene submits.
+  - RT textures are registered in the texture registry as non-owned (`UnloadTexture`
+    rejected); `UnloadRenderTexture` defers `sceGxmDestroyRenderTarget` + pool frees to
+    the frame fence and shutdown logs `render targets: live=0`.
+- **Blend modes** (`[measured: Vita fw 3.70, 2026-12-25]`): raylib's GL factors map to
+  premultiplied GXM state as ALPHA/ALPHA_PREMULTIPLY `ONE, ONE_MINUS_SRC_ALPHA`;
+  ADDITIVE `ONE, ONE`; MULTIPLIED `DST_COLOR, ONE_MINUS_SRC_ALPHA` (alpha `DST_ALPHA,
+  ONE_MINUS_SRC_ALPHA`); ADD_COLORS `ONE, ONE`; SUBTRACT_COLORS `ONE, ONE` with
+  `SUBTRACT` for colour (`src − dst`) but `ADD` for alpha — otherwise alpha becomes 0
+  and breaks RT compositing. 6 blend variants × solid/rgba + clear = 13 fragment
+  programs; use a 128 KiB shader patcher buffer. Active blend in `v2d_draw.c`; mode
+  change closes the batch run; `EndBlendMode`/`BeginDrawing` reset ALPHA; CUSTOM falls
+  back to ALPHA with one log.
+- **Linker headroom** (`[measured: VitaSDK series 2026.08]`): `vita-elf-create` fails
+  with "Cannot allocate N bytes for SCE data at end of segment 0; segment 1 overlaps"
+  when text+rodata nears the 64 KiB page before `.data` (0x81010000). Add
+  `-Wl,--defsym=__sce_headroom=0x1000` to link options; `armvita.x` then moves `.data`
+  to the next 64 KiB page (0x81020000) and text can reach ~128 KiB.
 - **2D shapes/camera:** shapes rasterize to quads/triangles on the batcher (a triangle is
   a 4-vertex quad with vertex 3 duplicated; the second triangle is degenerate). Camera2D
   transforms vertices on the CPU at record time:
@@ -206,6 +243,16 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   (epoch/version in the state cache).
 - VPK examples with `assets/` need `deploy.sh install` once; the fast loop only uploads
   `eboot.bin`.
+- Multi-scene frames share one per-frame ring segment; never reset the rings on a target
+  switch. RT depth/stencil is always required (GXM scenes/scissor) even though raylib
+  has no depth parameter.
+- `SceGxmColorSurfaceInit` requires even stride ≥ width and 4-byte-aligned data; map
+  stride to `align(w, 8)` to match linear texture sampling.
+- SUBTRACT_COLORS must keep alpha additive (LL-031); subtracting alpha yields A=0.
+- Host mock prototypes matter: a missing `SceGxm*` prototype in the shadow header makes
+  implicit declarations corrupt float arguments (background depth).
+- Add `--defsym=__sce_headroom=0x1000` before your Vita executables pass ~60 KiB of
+  text, or `vita-elf-create` fails with segment overlap.
 - `SceGxmBlendInfo.colorMask = NONE` did not prevent colour writes on hardware; use
   transparent premultiplied vertices for stencil/helper quads instead.
 - Always set front and back depth/stencil state (two-sided enabled) so winding cannot

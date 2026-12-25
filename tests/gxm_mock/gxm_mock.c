@@ -22,6 +22,12 @@ typedef struct MockDraw {
     const void *stream;
 } MockDraw;
 
+typedef struct MockFP {
+    void *handle;
+    int has_blend;
+    SceGxmBlendInfo blend;
+} MockFP;
+
 static struct {
     int errors;
     char last_error[160];
@@ -66,6 +72,27 @@ static struct {
     int tex_v_addr;
     int tex_mip_count;
     const SceGxmTexture *last_texture;
+    MockFP fps[32];
+    int fp_count;
+    int rt_creates;
+    int rt_destroys;
+    unsigned rt_width;
+    unsigned rt_height;
+    unsigned rt_scenes;
+    int color_calls;
+    unsigned color_width;
+    unsigned color_height;
+    unsigned color_stride;
+    int depth_calls;
+    unsigned depth_stride;
+    float depth_bg_depth;
+    int depth_bg_stencil;
+    int scene_begins;
+    int scene_ends;
+    int scene_open;
+    const void *scene_targets[32];
+    int scene_has_depth[32];
+    const void *last_end_fragment_note;
     int stencil_event_count;
     struct {
         SceGxmStencilFunc func;
@@ -307,10 +334,17 @@ int sceGxmShaderPatcherCreateFragmentProgram(SceGxmShaderPatcher *patcher, SceGx
         mock_error("CreateFragmentProgram invalid argument");
         return -1;
     }
+    void *handle = (void *)(uintptr_t)(0x300u + (unsigned)(m.fp_count + 1));
+    if (m.fp_count < (int)(sizeof(m.fps) / sizeof(m.fps[0]))) {
+        memset(&m.fps[m.fp_count], 0, sizeof(m.fps[m.fp_count]));
+        m.fps[m.fp_count].handle = handle;
+        m.fps[m.fp_count].has_blend = blendInfo != NULL;
+        if (blendInfo) m.fps[m.fp_count].blend = *blendInfo;
+    }
+    m.fp_count++;
     if (blendInfo) m.frag_with_blend++;
     else m.frag_without_blend++;
-    *fragmentProgram = (SceGxmFragmentProgram *)(uintptr_t)(0x300u + (unsigned)m.frag_with_blend +
-                                                           (unsigned)m.frag_without_blend);
+    *fragmentProgram = (SceGxmFragmentProgram *)handle;
     return 0;
 }
 
@@ -686,6 +720,196 @@ int gxm_mock_texture_mip_count(void) { return m.tex_mip_count; }
 int gxm_mock_depth_write_calls(void) { return m.depth_write_calls; }
 int gxm_mock_depth_func_calls(void) { return m.depth_func_calls; }
 unsigned int gxm_mock_stencil_ref_value(void) { return m.stencil_ref; }
+
+/* ---- render targets and scenes ---- */
+
+int sceGxmGetRenderTargetMemSize(const SceGxmRenderTargetParams *params, unsigned int *driverMemSize)
+{
+    if (!params || !driverMemSize) {
+        mock_error("GetRenderTargetMemSize invalid argument");
+        return -1;
+    }
+    *driverMemSize = (unsigned int)params->width * (unsigned int)params->height * 4u *
+                     (unsigned int)params->scenesPerFrame;
+    return 0;
+}
+
+int sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *params, SceGxmRenderTarget **renderTarget)
+{
+    if (!params || !renderTarget) {
+        mock_error("CreateRenderTarget invalid argument");
+        return -1;
+    }
+    if (params->width < 1 || params->width > 4096 || params->height < 1 || params->height > 4096) {
+        mock_error("CreateRenderTarget size %ux%u", params->width, params->height);
+        return -1;
+    }
+    if (params->scenesPerFrame < 1 || params->scenesPerFrame > 8) {
+        mock_error("CreateRenderTarget scenesPerFrame %u", params->scenesPerFrame);
+        return -1;
+    }
+    m.rt_creates++;
+    m.rt_width = params->width;
+    m.rt_height = params->height;
+    m.rt_scenes = params->scenesPerFrame;
+    *renderTarget = (SceGxmRenderTarget *)(uintptr_t)(0x500u + (unsigned)m.rt_creates);
+    return 0;
+}
+
+int sceGxmDestroyRenderTarget(SceGxmRenderTarget *renderTarget)
+{
+    if (!renderTarget) {
+        mock_error("DestroyRenderTarget NULL");
+        return -1;
+    }
+    m.rt_destroys++;
+    return 0;
+}
+
+int sceGxmColorSurfaceInit(SceGxmColorSurface *surface, SceGxmColorFormat colorFormat,
+                           SceGxmColorSurfaceType surfaceType, SceGxmColorSurfaceScaleMode scaleMode,
+                           SceGxmOutputRegisterSize outputRegisterSize, unsigned int width,
+                           unsigned int height, unsigned int strideInPixels, void *data)
+{
+    (void)scaleMode;
+    (void)outputRegisterSize;
+    if (!surface || !data || width == 0u || height == 0u) {
+        mock_error("ColorSurfaceInit invalid argument");
+        return -1;
+    }
+    if (colorFormat != SCE_GXM_COLOR_FORMAT_A8B8G8R8) mock_error("ColorSurfaceInit format");
+    if (surfaceType != SCE_GXM_COLOR_SURFACE_LINEAR) mock_error("ColorSurfaceInit type");
+    if (strideInPixels < width || (strideInPixels & 1u) != 0u) {
+        mock_error("ColorSurfaceInit bad stride %u (width %u)", strideInPixels, width);
+        return -1;
+    }
+    if (((uintptr_t)data & 3u) != 0u) mock_error("ColorSurfaceInit misaligned data");
+    m.color_calls++;
+    m.color_width = width;
+    m.color_height = height;
+    m.color_stride = strideInPixels;
+    return 0;
+}
+
+int sceGxmDepthStencilSurfaceInit(SceGxmDepthStencilSurface *surface,
+                                  SceGxmDepthStencilFormat depthStencilFormat,
+                                  SceGxmDepthStencilSurfaceType surfaceType,
+                                  unsigned int strideInSamples, void *depthData, void *stencilData)
+{
+    (void)stencilData;
+    if (!surface || !depthData || strideInSamples == 0u) {
+        mock_error("DepthStencilSurfaceInit invalid argument");
+        return -1;
+    }
+    if (depthStencilFormat != SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24) mock_error("DepthStencilSurfaceInit format");
+    if (surfaceType != SCE_GXM_DEPTH_STENCIL_SURFACE_TILED) mock_error("DepthStencilSurfaceInit type");
+    if ((strideInSamples & 31u) != 0u) mock_error("DepthStencilSurfaceInit stride %u not aligned 32", strideInSamples);
+    m.depth_calls++;
+    m.depth_stride = strideInSamples;
+    return 0;
+}
+
+void sceGxmDepthStencilSurfaceSetBackgroundDepth(SceGxmDepthStencilSurface *surface, float backgroundDepth)
+{
+    if (!surface) {
+        mock_error("SetBackgroundDepth NULL");
+        return;
+    }
+    m.depth_bg_depth = backgroundDepth;
+}
+
+void sceGxmDepthStencilSurfaceSetBackgroundStencil(SceGxmDepthStencilSurface *surface, unsigned char backgroundStencil)
+{
+    if (!surface) {
+        mock_error("SetBackgroundStencil NULL");
+        return;
+    }
+    m.depth_bg_stencil = backgroundStencil;
+}
+
+int sceGxmBeginScene(SceGxmContext *context, unsigned int flags, const SceGxmRenderTarget *renderTarget,
+                     const SceGxmValidRegion *validRegion, SceGxmSyncObject *vertexSyncObject,
+                     SceGxmSyncObject *fragmentSyncObject, const SceGxmColorSurface *colorSurface,
+                     const SceGxmDepthStencilSurface *depthStencil)
+{
+    (void)flags;
+    (void)validRegion;
+    (void)vertexSyncObject;
+    (void)fragmentSyncObject;
+    if (!context || !renderTarget || !colorSurface) {
+        mock_error("BeginScene invalid argument");
+        return -1;
+    }
+    if (m.scene_open) mock_error("BeginScene while a scene is open");
+    if (!depthStencil) mock_error("BeginScene without depth/stencil surface");
+    int idx = m.scene_begins;
+    if (idx < 32) {
+        m.scene_targets[idx] = renderTarget;
+        m.scene_has_depth[idx] = depthStencil != NULL;
+    }
+    m.scene_begins++;
+    m.scene_open = 1;
+    return 0;
+}
+
+int sceGxmEndScene(SceGxmContext *context, const SceGxmNotification *vertexNotification,
+                   const SceGxmNotification *fragmentNotification)
+{
+    (void)vertexNotification;
+    if (!context) {
+        mock_error("EndScene invalid argument");
+        return -1;
+    }
+    if (!m.scene_open) mock_error("EndScene without an open scene");
+    m.scene_open = 0;
+    m.scene_ends++;
+    m.last_end_fragment_note = fragmentNotification;
+    return 0;
+}
+
+int gxm_mock_fp_count(void) { return m.fp_count; }
+const void *gxm_mock_current_fp(void) { return m.cur_fp; }
+int gxm_mock_fp_blend(const void *fp, int *colorMask, int *colorFunc, int *alphaFunc,
+                      int *colorSrc, int *colorDst, int *alphaSrc, int *alphaDst)
+{
+    for (int i = 0; i < m.fp_count && i < 32; i++) {
+        if (m.fps[i].handle == fp) {
+            if (!m.fps[i].has_blend) return 0;
+            if (colorMask) *colorMask = (int)m.fps[i].blend.colorMask;
+            if (colorFunc) *colorFunc = (int)m.fps[i].blend.colorFunc;
+            if (alphaFunc) *alphaFunc = (int)m.fps[i].blend.alphaFunc;
+            if (colorSrc) *colorSrc = (int)m.fps[i].blend.colorSrc;
+            if (colorDst) *colorDst = (int)m.fps[i].blend.colorDst;
+            if (alphaSrc) *alphaSrc = (int)m.fps[i].blend.alphaSrc;
+            if (alphaDst) *alphaDst = (int)m.fps[i].blend.alphaDst;
+            return 1;
+        }
+    }
+    return -1;
+}
+int gxm_mock_rt_create_calls(void) { return m.rt_creates; }
+int gxm_mock_rt_destroy_calls(void) { return m.rt_destroys; }
+unsigned gxm_mock_rt_width(void) { return m.rt_width; }
+unsigned gxm_mock_rt_height(void) { return m.rt_height; }
+unsigned gxm_mock_rt_scenes(void) { return m.rt_scenes; }
+unsigned gxm_mock_color_width(void) { return m.color_width; }
+unsigned gxm_mock_color_height(void) { return m.color_height; }
+unsigned gxm_mock_color_stride(void) { return m.color_stride; }
+unsigned gxm_mock_depth_stride(void) { return m.depth_stride; }
+float gxm_mock_depth_bg_depth(void) { return m.depth_bg_depth; }
+int gxm_mock_depth_bg_stencil(void) { return m.depth_bg_stencil; }
+int gxm_mock_scene_begins(void) { return m.scene_begins; }
+int gxm_mock_scene_ends(void) { return m.scene_ends; }
+const void *gxm_mock_scene_target(int index)
+{
+    if (index < 0 || index >= m.scene_begins || index >= 32) return NULL;
+    return m.scene_targets[index];
+}
+int gxm_mock_scene_has_depth(int index)
+{
+    if (index < 0 || index >= m.scene_begins || index >= 32) return 0;
+    return m.scene_has_depth[index];
+}
 
 void v2d__gfx_log(const char *fmt, ...)
 {

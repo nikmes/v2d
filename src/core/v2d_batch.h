@@ -19,9 +19,15 @@ typedef enum V2dProgramKind {
 
 typedef enum V2dBlendMode {
     V2D_BLEND_NONE = 0,
-    V2D_BLEND_NORMAL = 1,
-    V2D_BLEND_COUNT = 2
+    V2D_BLEND_ALPHA = 1,
+    V2D_BLEND_ADDITIVE = 2,
+    V2D_BLEND_MULTIPLIED = 3,
+    V2D_BLEND_ADD_COLORS = 4,
+    V2D_BLEND_SUBTRACT_COLORS = 5,
+    V2D_BLEND_COUNT = 6
 } V2dBlendMode;
+
+#define V2D_BLEND_NORMAL V2D_BLEND_ALPHA
 
 typedef enum V2dCmdKind {
     V2D_CMD_RUN = 0,
@@ -79,6 +85,7 @@ typedef struct V2dBatch {
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
                     void *cmd_mem, uint32_t cmd_bytes, int width, int height);
 void v2d_batch_reset(V2dBatch *b);
+void v2d_batch_new_scene(V2dBatch *b, int width, int height);
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend);
 void v2d_batch_set_texture(V2dBatch *b, uint32_t texture);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);

@@ -9,6 +9,23 @@ extern "C" {
 
 typedef struct SceGxmContext SceGxmContext;
 typedef struct SceGxmRenderTarget SceGxmRenderTarget;
+typedef struct SceGxmSyncObject SceGxmSyncObject;
+typedef struct SceGxmValidRegion SceGxmValidRegion;
+typedef struct SceGxmColorSurface { int words[12]; } SceGxmColorSurface;
+typedef struct SceGxmDepthStencilSurface { int words[5]; } SceGxmDepthStencilSurface;
+typedef struct SceGxmNotification {
+    volatile unsigned int *address;
+    unsigned int value;
+} SceGxmNotification;
+typedef struct SceGxmRenderTargetParams {
+    uint32_t flags;
+    uint16_t width;
+    uint16_t height;
+    uint16_t scenesPerFrame;
+    uint16_t multisampleMode;
+    uint32_t multisampleLocations;
+    int driverMemBlock;
+} SceGxmRenderTargetParams;
 typedef struct SceGxmShaderPatcher SceGxmShaderPatcher;
 typedef struct SceGxmRegisteredProgram SceGxmRegisteredProgram;
 typedef SceGxmRegisteredProgram *SceGxmShaderPatcherId;
@@ -83,6 +100,33 @@ typedef enum SceGxmOutputRegisterFormat {
     SCE_GXM_OUTPUT_REGISTER_FORMAT_FLOAT2,
     SCE_GXM_OUTPUT_REGISTER_FORMAT_FLOAT
 } SceGxmOutputRegisterFormat;
+
+typedef enum SceGxmColorFormat {
+    SCE_GXM_COLOR_FORMAT_A8B8G8R8 = 0x12100000u
+} SceGxmColorFormat;
+
+typedef enum SceGxmColorSurfaceType {
+    SCE_GXM_COLOR_SURFACE_LINEAR = 0x00000000u,
+    SCE_GXM_COLOR_SURFACE_TILED = 0x04000000u,
+    SCE_GXM_COLOR_SURFACE_SWIZZLED = 0x08000000u
+} SceGxmColorSurfaceType;
+
+typedef enum SceGxmColorSurfaceScaleMode {
+    SCE_GXM_COLOR_SURFACE_SCALE_NONE = 0x00000000u
+} SceGxmColorSurfaceScaleMode;
+
+typedef enum SceGxmOutputRegisterSize {
+    SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT = 0x00000000u
+} SceGxmOutputRegisterSize;
+
+typedef enum SceGxmDepthStencilFormat {
+    SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24 = 0x01266000u
+} SceGxmDepthStencilFormat;
+
+typedef enum SceGxmDepthStencilSurfaceType {
+    SCE_GXM_DEPTH_STENCIL_SURFACE_LINEAR = 0x00000000u,
+    SCE_GXM_DEPTH_STENCIL_SURFACE_TILED = 0x00011000u
+} SceGxmDepthStencilSurfaceType;
 
 typedef enum SceGxmMultisampleMode {
     SCE_GXM_MULTISAMPLE_NONE = 0,
@@ -292,6 +336,26 @@ void sceGxmSetBackStencilFunc(SceGxmContext *context, SceGxmStencilFunc func,
                               unsigned char writeMask);
 void sceGxmSetFrontStencilRef(SceGxmContext *context, unsigned int sref);
 void sceGxmSetBackStencilRef(SceGxmContext *context, unsigned int sref);
+
+int sceGxmGetRenderTargetMemSize(const SceGxmRenderTargetParams *params, unsigned int *driverMemSize);
+int sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *params, SceGxmRenderTarget **renderTarget);
+int sceGxmDestroyRenderTarget(SceGxmRenderTarget *renderTarget);
+int sceGxmColorSurfaceInit(SceGxmColorSurface *surface, SceGxmColorFormat colorFormat,
+                           SceGxmColorSurfaceType surfaceType, SceGxmColorSurfaceScaleMode scaleMode,
+                           SceGxmOutputRegisterSize outputRegisterSize, unsigned int width,
+                           unsigned int height, unsigned int strideInPixels, void *data);
+int sceGxmDepthStencilSurfaceInit(SceGxmDepthStencilSurface *surface,
+                                  SceGxmDepthStencilFormat depthStencilFormat,
+                                  SceGxmDepthStencilSurfaceType surfaceType,
+                                  unsigned int strideInSamples, void *depthData, void *stencilData);
+void sceGxmDepthStencilSurfaceSetBackgroundDepth(SceGxmDepthStencilSurface *surface, float backgroundDepth);
+void sceGxmDepthStencilSurfaceSetBackgroundStencil(SceGxmDepthStencilSurface *surface, unsigned char backgroundStencil);
+int sceGxmBeginScene(SceGxmContext *context, unsigned int flags, const SceGxmRenderTarget *renderTarget,
+                     const SceGxmValidRegion *validRegion, SceGxmSyncObject *vertexSyncObject,
+                     SceGxmSyncObject *fragmentSyncObject, const SceGxmColorSurface *colorSurface,
+                     const SceGxmDepthStencilSurface *depthStencil);
+int sceGxmEndScene(SceGxmContext *context, const SceGxmNotification *vertexNotification,
+                   const SceGxmNotification *fragmentNotification);
 
 #ifdef __cplusplus
 }

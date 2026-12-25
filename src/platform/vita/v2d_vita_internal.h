@@ -16,6 +16,7 @@
 #define V2D_DATA_DIR "ux0:data/" V2D_TITLE_ID
 #define V2D_SHADER_DIR V2D_DATA_DIR "/shaders"
 #define V2D_LOG_PATH V2D_DATA_DIR "/log.txt"
+#define V2D_RT_SCENES_PER_FRAME 2u
 
 /* Logging */
 void v2d__log_init(void);
@@ -45,6 +46,11 @@ void v2d__gxm_set_vblank_interval(int vblanks);
 int v2d__gxm_begin(void);
 int v2d__gxm_end(void);
 int v2d__gxm_is_initialized(void);
+int v2d__gxm_begin_texture_mode(uint32_t handle);
+int v2d__gxm_end_texture_mode(void);
+int v2d__gxm_in_texture_mode(void);
+int v2d__gxm_in_frame(void);
+void v2d__gxm_rt_destroy_deferred(uint32_t slot);
 SceGxmContext *v2d__gxm_context(void);
 SceGxmShaderPatcher *v2d__gxm_patcher(void);
 unsigned int v2d__gxm_frame_count(void);

@@ -29,9 +29,47 @@ static void test_quad_ib(void)
     CHECK(ib[9] == 5 && ib[10] == 7 && ib[11] == 6);
 }
 
+static void test_new_scene(void)
+{
+    static uint8_t vmem[16 * 1024];
+    static uint8_t cmem[4 * 1024];
+    V2dBatch b;
+    v2d_batch_init(&b, vmem, sizeof(vmem), cmem, sizeof(cmem), 960, 544);
+    CHECK(v2d_batch_add_quad(&b, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_flush(&b);
+    CHECK(v2d_batch_command_count(&b) == 1u);
+    uint32_t used_before = v2d_ring_used(&b.vertex_ring);
+
+    v2d_batch_new_scene(&b, 320, 180);
+    CHECK(b.width == 320 && b.height == 180);
+    CHECK(v2d_batch_command_count(&b) == 1u); /* rings preserved */
+    CHECK(v2d_ring_used(&b.vertex_ring) == used_before);
+
+    /* New draws continue after the previous scene's vertices. */
+    CHECK(v2d_batch_add_quad(&b, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_flush(&b);
+    CHECK(v2d_batch_command_count(&b) == 2u);
+    const V2dDrawCmd *c = v2d_batch_commands(&b);
+    CHECK(c[1].first_vertex == 4u);
+
+    /* Scissor state is reset by a scene switch (smaller target). */
+    V2dBatch s;
+    v2d_batch_init(&s, vmem, sizeof(vmem), cmem, sizeof(cmem), 960, 544);
+    v2d_batch_set_scissor(&s, 0, 0, 500, 500);
+    v2d_batch_set_scissor(&s, 0, 0, 500, 500); /* suppressed while active */
+    CHECK(v2d_batch_command_count(&s) == 1u);
+    v2d_batch_new_scene(&s, 320, 180);
+    CHECK(s.scissor_active == 0);
+    v2d_batch_set_scissor(&s, 0, 0, 500, 500);
+    CHECK(v2d_batch_command_count(&s) == 2u);
+    const V2dDrawCmd *sc = v2d_batch_commands(&s);
+    CHECK(sc[1].u.scissor[2] == 320 && sc[1].u.scissor[3] == 180); /* clamped to new target */
+}
+
 int main(void)
 {
     test_quad_ib();
+    test_new_scene();
     V2dBatch b;
     v2d_batch_init(&b, s_vmem, sizeof(s_vmem), s_cmem, sizeof(s_cmem), 960, 544);
     CHECK(v2d_batch_command_count(&b) == 0u);

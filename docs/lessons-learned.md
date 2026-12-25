@@ -359,3 +359,97 @@ app0:assets/quadrants64.png` until installed).
 `IMAGE: Loaded .png image: 64x64` and the expected probes.
 **Action:** `src/platform/vita/v2d_vita_gxm.c` (extra probes), examples' `assets/`,
 recipe `vitacompanion-deploy-log.md`.
+
+## Sprint 05 — Render targets and blend modes (2026-12-25)
+
+### LL-029 — Offscreen RT layout and same-frame sampling
+
+An offscreen GXM render target uses a LINEAR `A8B8G8R8` color surface with
+`strideInPixels = align(w, 8)` (even, ≥ w) and a linear `U8U8U8U8_ABGR` texture
+descriptor over the same color buffer (1 mip, LINEAR, CLAMP). It needs an internal
+tiled S8D24 depth/stencil surface (stride and height aligned to 32, background depth 1.0
+/ stencil 0) for scene begin and the stencil scissor. Sampling the RT texture in a later
+scene of the **same frame** works after `sceGxmEndScene` with a NULL fragment sync object
+and no `SCE_GXM_SCENE_*` flags; the sampled image is upright (V=0 is the top row, no flip
+needed) and the RT pixels are premultiplied, so drawing the RT over a background with
+`BLEND_ALPHA` composites transparent areas correctly. Odd sizes work: 101×63 uses color
+stride 104 (26,208 B) and depth stride 128 (32,768 B) and samples 1:1 at the expected
+texel.
+**Evidence:** `core_render_texture`: `RT: created 320x180 ... 101x63 ... 200x120`;
+`probe_700_400=0xFFFFFFFF` (odd RT-B 1:1), `probe_760_150=0xFFFFFFFF` (transparent RT-C
+over white), `probe_100_100=0xFF0000FF`/`center=0xFF30E400` (RT-A orientation).
+**Action:** `src/gfx/vita/v2d_gfx_rt.c`, `v2d_gfx_texture.c` (external textures),
+`src/platform/vita/v2d_vita_rt.c`; recipe `gxm-render-targets-and-blend-modes.md`.
+
+### LL-030 — Multi-scene frames: switch scenes at Begin/EndTextureMode, share the frame rings
+
+The engine's single GXM scene per frame could not render to an RT. S05 switches scenes
+immediately: `BeginTextureMode` flushes and submits the current scene's command slice
+(`cmd[scene_cmd_start..]`), ends the scene (`sceGxmEndScene(ctx, NULL, NULL)`), begins a
+scene on the RT render target (NULL fragment sync, RT color + S8D24 depth) and resets gfx
+state + batch run state; `EndTextureMode` submits/ends the RT scene and begins a new
+display scene with the same display buffer sync object. The per-frame vertex/command
+rings are **not reset** between scenes — all scenes of a frame share the 1 MiB/64 KiB
+segment (`v2d_batch_new_scene` resets run/camera/scissor/target size only). Camera and
+scissor reset on switch; the active blend mode is preserved; `EndDrawing` auto-closes an
+open RT mode with a warning. GXM accepts `scenesPerFrame` 1..8; the display render target
+uses 8 (driver memory measured 1:180K, 2:284K, 4:504K, 8:944K) allowing up to 7 RT
+switches per frame, each RT target uses 2. `stats: frames=` logs `g.frame_count` because
+`v2d__gfx_submit` now runs once per scene.
+**Evidence:** `core_render_texture` 4 scenes/frame: `stats: draws=6600 vertices=28800
+commands=6600 frames=600`, 59.76 fps, `render targets: live=0`; `test_gxm_mock` verifies
+display→RT→display scene ordering; `test_batch` verifies ring preservation and the
+clamped scissor on a smaller target.
+**Action:** `v2d_vita_gxm.c` (`gxm_scene_submit`, begin/end texture mode),
+`src/core/v2d_batch.c` (`v2d_batch_new_scene`); `v2d_gfx_scene.c`.
+
+### LL-031 — Blend-mode factors for premultiplied v2d; SUBTRACT keeps alpha additive
+
+raylib 5.5 `rlSetBlendMode` factors are ALPHA `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, ADDITIVE
+`SRC_ALPHA, ONE`, MULTIPLIED `DST_COLOR, ONE_MINUS_SRC_ALPHA`, ADD_COLORS `ONE, ONE`,
+SUBTRACT_COLORS `ONE, ONE, SUBTRACT`, ALPHA_PREMULTIPLY `ONE, ONE_MINUS_SRC_ALPHA`. v2d
+vertices/textures are premultiplied, so the equivalent GXM `SceGxmBlendInfo` is ALPHA and
+ALPHA_PREMULTIPLY `ONE, ONE_MINUS_SRC_ALPHA` (they collapse to one state); ADDITIVE
+`ONE, ONE`; MULTIPLIED `DST_COLOR, ONE_MINUS_SRC_ALPHA` (alpha `DST_ALPHA,
+ONE_MINUS_SRC_ALPHA`); ADD_COLORS `ONE, ONE`; SUBTRACT_COLORS colour `ONE, ONE` with
+`SUBTRACT` (confirmed `src − dst`) — but its alpha must use `ADD` (not `SUBTRACT`):
+subtracting alpha too left the framebuffer alpha at 0 (`0x001E5A96`), while `ADD` gives
+the expected opaque `0xFF1E5A96` and keeps RT substrates valid. Active blend lives in
+`v2d_draw.c`; shapes/sprites/`v2d_draw_quad` use it; a mode change closes the batch run;
+`EndBlendMode` and `BeginDrawing` reset ALPHA; CUSTOM modes log once and fall back to
+ALPHA. 13 fragment programs are created (clear 1 + solid 6 + rgba 6; 128 KiB patcher
+buffer).
+**Evidence:** `shapes_blend_modes`: `pixel0=0xFF98B1E3`, `probe_100_100=0xFF98B1E3`,
+`center=0xFF7D96C8`, `probe_700_400=0xFF193264`, `probe_240_420=0xFFAAA096`,
+`probe_760_150=0xFF1E5A96`; `test_blend`; mock blend-info assertions per FP.
+**Action:** `src/gfx/vita/v2d_gfx_program.c`, `src/core/v2d_draw.c`, `v2d_shapes.c`,
+`v2d_sprites.c`; recipe `gxm-render-targets-and-blend-modes.md`.
+
+### LL-032 — Mock records blend info, RT creation and scene ordering
+
+The GXM mock now copies each created fragment program's `SceGxmBlendInfo` (queryable by
+FP handle), validates render-target creation (`scenesPerFrame` 1..8, size 1..4096), color
+surface init (A8B8G8R8 LINEAR, even stride ≥ width, 4-byte-aligned data), depth surface
+init (S8D24 TILED, stride multiple of 32, background depth/stencil), and scene
+begin/end order (no nested begin, no end without begin, depth present). `v2d__gfx_rt.c`
+and `v2d__gfx_scene.c` compile against the mock, so RT handle generation/stale rejection,
+non-owned texture unload rejection (`-2`), deferred destroy and display→RT→display
+ordering are host-tested.
+**Evidence:** `test_gxm_mock` asserts 13 FPs with the exact blend table, `fp_count`,
+`gxm_mock_fp_blend`, RT create/surface args, slots/retire, scene targets and depth flags;
+host suite 17/17.
+**Action:** `tests/gxm_mock/`, `tests/test_gxm_mock.c`, `tests/test_blend.c`.
+
+### LL-033 — Vita linker 64 KiB text page: add `__sce_headroom`
+
+`core_render_texture` failed `vita-elf-create` with `Cannot allocate 1972 bytes for SCE
+data at end of segment 0; segment 1 overlaps` once its text+rodata grew to 0xfd24 at
+0x81000000 (only 732 bytes before the next 64 KiB boundary at 0x81010000 where `.data`
+starts). The VitaSDK `armvita.x` linker script (inside `DATA_SEGMENT_ALIGN(0x10000,
+0x10000)` → `. += DEFINED(__sce_headroom) ? __sce_headroom : 0` → `ALIGN(0x10000)`)
+shifts `.data` to the next 64 KiB page when the symbol is defined. Adding
+`-Wl,--defsym=__sce_headroom=0x1000` to the Vita link options moved `.data` from
+0x81010000 to 0x81020000 (text up to 128 KiB) and the build/hardware run succeeded.
+**Evidence:** before: velf overlap; after: `readelf -l` LOAD RW at `0x81020000`, all 10
+examples build, `core_render_texture` runs 600 frames at 59.76 fps.
+**Action:** root `CMakeLists.txt` `add_link_options`; recipe `vita-linker-headroom.md`.

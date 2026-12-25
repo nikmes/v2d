@@ -8,9 +8,12 @@
 #include "v2d_draw.h"
 #include "v2d_frame_sync.h"
 #include "v2d_gfx.h"
+#include "v2d_gfx_rt.h"
+#include "v2d_gfx_scene.h"
 #include "v2d_gfx_texture.h"
 #include "v2d_pool.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,6 +30,8 @@
 #define V2D_QUAD_IB_BYTES (V2D_BATCH_MAX_QUADS * 6u * 2u)
 #define V2D_CDRAM_POOL_BYTES (32u * 1024u * 1024u)
 #define V2D_MAIN_POOL_BYTES (8u * 1024u * 1024u)
+#define V2D_DISPLAY_SCENES_PER_FRAME 8u
+#define V2D_MAX_TEX_MODE_SWITCHES (V2D_DISPLAY_SCENES_PER_FRAME - 1u)
 
 typedef struct V2dDisplayData {
     void *address;
@@ -73,6 +78,13 @@ static struct {
     V2dFrameSync frame_sync;
     V2dDeferQueue defer;
     V2dDeferQueue tex_defer;
+    V2dDeferQueue rt_defer;
+    int in_texture_mode;
+    uint32_t current_rt_handle;
+    uint32_t scene_cmd_start;
+    int target_w;
+    int target_h;
+    unsigned int rt_switches;
     void *cdram_pool_mem;
     SceUID cdram_pool_uid;
     unsigned int cdram_pool_size;
@@ -213,6 +225,55 @@ static void display_callback(const void *callback_data)
     if (wait > 0) sceDisplayWaitVblankStartMulti((unsigned int)wait);
 }
 
+static void rt_free_mem(void *ctx, void *mem, int pool)
+{
+    (void)ctx;
+    v2d__gpu_pool_free(pool, mem);
+}
+
+static void log_render_target_mem(void)
+{
+    static const unsigned int scenes[] = { 1u, 2u, 4u, 8u };
+    char buf[160];
+    int n = 0;
+    for (unsigned int i = 0; i < sizeof(scenes) / sizeof(scenes[0]); i++) {
+        SceGxmRenderTargetParams rp;
+        memset(&rp, 0, sizeof(rp));
+        rp.width = V2D_SCREEN_WIDTH;
+        rp.height = V2D_SCREEN_HEIGHT;
+        rp.scenesPerFrame = (uint16_t)scenes[i];
+        rp.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+        rp.driverMemBlock = -1;
+        unsigned int size = 0;
+        if (sceGxmGetRenderTargetMemSize(&rp, &size) >= 0) {
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, " %u:%uK", scenes[i], size >> 10);
+        }
+    }
+    buf[n] = 0;
+    v2d__log("GXM: display render target driver mem (scenes=size):%s", buf);
+}
+
+static void defer_rt_cb(void *ptr, uint32_t aux)
+{
+    (void)ptr;
+    v2d__gfx_rt_destroy_slot(aux);
+}
+
+void v2d__gxm_rt_destroy_deferred(uint32_t slot)
+{
+    if (!g.initialized) {
+        v2d__gfx_rt_destroy_slot(slot);
+        return;
+    }
+    v2d_defer_retire(&g.rt_defer, v2d_frame_sync_completed(&g.frame_sync), defer_rt_cb);
+    uint32_t tag = v2d_frame_sync_current(&g.frame_sync);
+    if (tag == 0u) tag = v2d_frame_sync_peek_next(&g.frame_sync);
+    if (v2d_defer_push(&g.rt_defer, tag, NULL, slot) < 0) {
+        v2d__log("GXM: render target defer queue full, destroying immediately");
+        v2d__gfx_rt_destroy_slot(slot);
+    }
+}
+
 static void v2d__gpu_pools_init(void)
 {
     static const unsigned int cdram_try[] = {
@@ -334,7 +395,9 @@ int v2d__gxm_init(void)
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) g.display[i].uid = -1;
     v2d_defer_init(&g.defer);
     v2d_defer_init(&g.tex_defer);
+    v2d_defer_init(&g.rt_defer);
     v2d__gfx_textures_init();
+    v2d__gfx_rt_init(rt_free_mem, NULL);
     s_vblank_interval = 1;
 
     SceGxmInitializeParams ip;
@@ -353,6 +416,7 @@ int v2d__gxm_init(void)
     g.gxm_started = 1;
     v2d__log("GXM: initialized (parameter buffer %u MiB, pending swaps %u)",
              ip.parameterBufferSize >> 20, ip.displayQueueMaxPendingCount);
+    log_render_target_mem();
 
     g.notify = sceGxmGetNotificationRegion();
     if (!g.notify) {
@@ -466,7 +530,7 @@ int v2d__gxm_init(void)
     rp.flags = 0;
     rp.width = V2D_SCREEN_WIDTH;
     rp.height = V2D_SCREEN_HEIGHT;
-    rp.scenesPerFrame = 1;
+    rp.scenesPerFrame = V2D_DISPLAY_SCENES_PER_FRAME;
     rp.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
     rp.multisampleLocations = 0;
     rp.driverMemBlock = -1;
@@ -476,7 +540,7 @@ int v2d__gxm_init(void)
         goto fail;
     }
 
-    const unsigned int patcher_buffer_size = 64u * 1024u;
+    const unsigned int patcher_buffer_size = 128u * 1024u;
     const unsigned int patcher_usse_size = 64u * 1024u;
     g.patcher_buffer = v2d__gpu_alloc("v2d_patcher_buf", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
                                       patcher_buffer_size, &g.patcher_buffer_uid, 1);
@@ -611,6 +675,56 @@ static void gxm_wait_frame(uint32_t frame)
     }
 }
 
+static int gxm_scene_submit(const SceGxmNotification *note)
+{
+    if (!g.in_scene) return -1;
+    v2d_batch_flush(&g.batch);
+    if (v2d_batch_error(&g.batch) && !g.batch_error_logged) {
+        g.batch_error_logged = 1;
+        v2d__log("GXM: frame ring overflow, some draws dropped");
+    }
+    uint32_t cmd_count = v2d_batch_command_count(&g.batch);
+    if (cmd_count > g.scene_cmd_start) {
+        const V2dDrawCmd *cmds = v2d_batch_commands(&g.batch) + g.scene_cmd_start;
+        v2d__gfx_submit(g.context, &g.gfx_state, g.submit_vertex_base, cmds,
+                        cmd_count - g.scene_cmd_start, g.quad_ib, g.clear_geom,
+                        (unsigned char *)g.clear_geom + 64, g.target_w, g.target_h,
+                        &g.gfx_stats);
+        g.scene_cmd_start = cmd_count;
+    }
+    int e = v2d__gfx_scene_end(g.context, note);
+    g.in_scene = 0;
+    if (e < 0) {
+        v2d__log("GXM: sceGxmEndScene failed 0x%08X", (unsigned int)e);
+        return e;
+    }
+    return 0;
+}
+
+static int gxm_begin_display_scene(void)
+{
+    V2dDisplayBuffer *b = &g.display[g.back];
+    int e = v2d__gfx_scene_begin(g.context, g.render_target, b->sync, &b->surface,
+                                 &g.depth_surface);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmBeginScene failed 0x%08X", (unsigned int)e);
+        return e;
+    }
+    g.in_scene = 1;
+    g.in_texture_mode = 0;
+    g.current_rt_handle = 0;
+    g.target_w = V2D_SCREEN_WIDTH;
+    g.target_h = V2D_SCREEN_HEIGHT;
+    return 0;
+}
+
+static void gxm_apply_scene_state(void)
+{
+    v2d_batch_new_scene(&g.batch, g.target_w, g.target_h);
+    v2d__gfx_state_reset(&g.gfx_state);
+    v2d__gfx_state_apply_scene(&g.gfx_state, g.context, g.target_w, g.target_h);
+}
+
 int v2d__gxm_begin(void)
 {
     if (!g.initialized || g.in_scene) return -1;
@@ -622,15 +736,11 @@ int v2d__gxm_begin(void)
     uint32_t completed = v2d_frame_sync_completed(&g.frame_sync);
     v2d_defer_retire(&g.defer, completed, defer_free_cb);
     v2d_defer_retire(&g.tex_defer, completed, defer_texture_cb);
+    v2d_defer_retire(&g.rt_defer, completed, defer_rt_cb);
 
-    V2dDisplayBuffer *b = &g.display[g.back];
-    int e = sceGxmBeginScene(g.context, 0, g.render_target, NULL, NULL, b->sync, &b->surface, &g.depth_surface);
-    if (e < 0) {
-        v2d__log("GXM: sceGxmBeginScene failed 0x%08X", (unsigned int)e);
-        return e;
-    }
+    int e = gxm_begin_display_scene();
+    if (e < 0) return e;
     v2d_frame_sync_begin(&g.frame_sync);
-    g.in_scene = 1;
 
     uint32_t frame_id = v2d_frame_sync_current(&g.frame_sync);
     uint32_t seg = (frame_id - 1u) % V2D_FRAMES_IN_FLIGHT;
@@ -641,10 +751,60 @@ int v2d__gxm_begin(void)
                    V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
     g.batch_error_logged = 0;
     v2d__draw_set_batch(&g.batch);
+    g.scene_cmd_start = 0;
+    g.rt_switches = 0;
 
     v2d__gfx_state_reset(&g.gfx_state);
     v2d__gfx_state_apply_scene(&g.gfx_state, g.context, V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
     return 0;
+}
+
+int v2d__gxm_begin_texture_mode(uint32_t handle)
+{
+    if (!g.initialized || !g.in_scene || g.in_texture_mode) return -1;
+    const V2dGfxRenderTarget *rt = v2d__gfx_rt_lookup(handle);
+    if (!rt) return -2;
+    if (g.rt_switches >= V2D_MAX_TEX_MODE_SWITCHES) {
+        v2d__log("GXM: texture mode switch limit (%u) reached this frame",
+                 (unsigned int)V2D_MAX_TEX_MODE_SWITCHES);
+        return -3;
+    }
+    if (gxm_scene_submit(NULL) < 0) return -4;
+
+    int e = v2d__gfx_scene_begin(g.context, rt->rt, NULL, &rt->color, &rt->depth);
+    if (e < 0) {
+        v2d__log("GXM: RT sceGxmBeginScene failed 0x%08X", (unsigned int)e);
+        if (gxm_begin_display_scene() == 0) gxm_apply_scene_state();
+        return e;
+    }
+    g.in_scene = 1;
+    g.in_texture_mode = 1;
+    g.current_rt_handle = handle;
+    g.target_w = rt->width;
+    g.target_h = rt->height;
+    g.rt_switches++;
+    gxm_apply_scene_state();
+    return 0;
+}
+
+int v2d__gxm_end_texture_mode(void)
+{
+    if (!g.initialized || !g.in_scene || !g.in_texture_mode) return -1;
+    if (gxm_scene_submit(NULL) < 0) return -2;
+    int e = gxm_begin_display_scene();
+    if (e < 0) return e;
+    gxm_apply_scene_state();
+    return 0;
+}
+
+int v2d__gxm_in_texture_mode(void)
+{
+    return g.in_texture_mode;
+}
+
+int v2d__gxm_in_frame(void)
+{
+    return g.in_scene;
 }
 
 int v2d__gxm_end(void)
@@ -652,32 +812,27 @@ int v2d__gxm_end(void)
     if (!g.initialized || !g.in_scene) return -1;
 
     uint32_t frame = v2d_frame_sync_current(&g.frame_sync);
-
-    v2d_batch_flush(&g.batch);
-    if (v2d_batch_error(&g.batch) && !g.batch_error_logged) {
-        g.batch_error_logged = 1;
-        v2d__log("GXM: frame ring overflow, some draws dropped");
+    if (g.in_texture_mode) {
+        static int s_warned;
+        if (!s_warned) {
+            s_warned = 1;
+            v2d__log("GXM: EndDrawing inside texture mode, closing it");
+        }
+        if (v2d__gxm_end_texture_mode() < 0) {
+            v2d__draw_set_batch(NULL);
+            v2d_frame_sync_end(&g.frame_sync);
+            return -1;
+        }
     }
-    uint32_t cmd_count = v2d_batch_command_count(&g.batch);
-    if (cmd_count > 0u) {
-        v2d__gfx_submit(g.context, &g.gfx_state, g.submit_vertex_base,
-                        v2d_batch_commands(&g.batch), cmd_count, g.quad_ib,
-                        g.clear_geom, (unsigned char *)g.clear_geom + 64,
-                        V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT, &g.gfx_stats);
-    }
-    v2d__draw_set_batch(NULL);
 
     SceGxmNotification note;
     note.address = g.notify ? &g.notify[v2d_frame_sync_slot(frame)] : NULL;
     note.value = frame;
 
-    int e = sceGxmEndScene(g.context, NULL, g.notify ? &note : NULL);
-    g.in_scene = 0;
+    int e = gxm_scene_submit(g.notify ? &note : NULL);
+    v2d__draw_set_batch(NULL);
     v2d_frame_sync_end(&g.frame_sync);
-    if (e < 0) {
-        v2d__log("GXM: sceGxmEndScene failed 0x%08X", (unsigned int)e);
-        return e;
-    }
+    if (e < 0) return e;
     g.submitted_frame = frame;
 
     V2dDisplayBuffer *b = &g.display[g.back];
@@ -699,7 +854,7 @@ void v2d__gxm_shutdown(void)
 {
     v2d__draw_set_batch(NULL);
     if (g.in_scene && g.context) {
-        sceGxmEndScene(g.context, NULL, NULL);
+        v2d__gfx_scene_end(g.context, NULL);
         g.in_scene = 0;
     }
 
@@ -730,8 +885,14 @@ void v2d__gxm_shutdown(void)
         }
         v2d__log("stats: draws=%u vertices=%u commands=%u frames=%u",
                  g.gfx_stats.draw_calls, g.gfx_stats.vertices, g.gfx_stats.commands,
-                 g.gfx_stats.frames);
+                 g.frame_count);
     }
+
+    if (v2d_defer_pending(&g.rt_defer)) {
+        v2d_defer_drain(&g.rt_defer, defer_rt_cb);
+    }
+    v2d__log("render targets: live=%u", v2d__gfx_rt_live_count());
+    v2d__gfx_rt_shutdown();
 
     if (v2d_defer_pending(&g.tex_defer)) {
         v2d_defer_drain(&g.tex_defer, defer_texture_cb);

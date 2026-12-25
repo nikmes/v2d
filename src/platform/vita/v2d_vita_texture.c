@@ -87,7 +87,12 @@ void UnloadTexture(Texture2D texture)
     void *data = NULL;
     int pool = 0;
     uint32_t slot = 0;
-    if (v2d__gfx_texture_release(texture.id, &data, &pool, &slot) < 0) {
+    int r = v2d__gfx_texture_release(texture.id, &data, &pool, &slot);
+    if (r == -2) {
+        TraceLog(LOG_WARNING, "TEXTURES: UnloadTexture: texture is owned by a render texture");
+        return;
+    }
+    if (r < 0) {
         TraceLog(LOG_WARNING, "TEXTURES: UnloadTexture: invalid handle 0x%08X",
                  (unsigned int)texture.id);
         return;

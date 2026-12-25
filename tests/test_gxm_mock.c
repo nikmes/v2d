@@ -6,6 +6,8 @@
 #include "raylib.h"
 #include "v2d_batch.h"
 #include "v2d_gfx.h"
+#include "v2d_gfx_rt.h"
+#include "v2d_gfx_scene.h"
 #include "v2d_gfx_texture.h"
 #include "gxm_mock.h"
 
@@ -34,6 +36,16 @@ static void texture_free_hook(void *ctx, void *data, int pool, uint32_t slot)
     (*(int *)ctx)++;
 }
 
+static int s_rt_frees;
+static int s_rt_free_pools[8];
+static void rt_free_hook(void *ctx, void *mem, int pool)
+{
+    (void)ctx;
+    if (s_rt_frees < 8) s_rt_free_pools[s_rt_frees] = pool;
+    s_rt_frees++;
+    (void)mem;
+}
+
 static uint8_t g_vmem[64 * 1024];
 static uint8_t g_cmem[4096];
 static uint8_t g_ib[4096];
@@ -57,7 +69,8 @@ int main(void)
     CHECK(gxm_mock_error_count() == 0);
     CHECK(gxm_mock_vp_count() == 2);
     CHECK(gxm_mock_fragment_programs_without_blend() == 3);
-    CHECK(gxm_mock_fragment_programs_with_blend() == 2);
+    CHECK(gxm_mock_fragment_programs_with_blend() == 10);
+    CHECK(gxm_mock_fp_count() == 13);
 
     /* clear VP: stride 8, one F32x2 attribute at offset 0. */
     CHECK(gxm_mock_vp_stride(0) == 8);
@@ -86,6 +99,47 @@ int main(void)
     CHECK(solid->u_screen != NULL);
     CHECK(clear->u_clear_color != NULL);
     CHECK(rgba->u_screen != NULL && rgba->u_tex != NULL);
+
+    /* Blend-info mapping per fragment program. */
+    {
+        struct { int blend; int csrc; int cdst; int asrc; int adst; int cfunc; int afunc; } expect[5] = {
+            { V2D_BLEND_ALPHA, SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+              SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+              SCE_GXM_BLEND_FUNC_ADD, SCE_GXM_BLEND_FUNC_ADD },
+            { V2D_BLEND_ADDITIVE, SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FUNC_ADD, SCE_GXM_BLEND_FUNC_ADD },
+            { V2D_BLEND_MULTIPLIED, SCE_GXM_BLEND_FACTOR_DST_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+              SCE_GXM_BLEND_FACTOR_DST_ALPHA, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+              SCE_GXM_BLEND_FUNC_ADD, SCE_GXM_BLEND_FUNC_ADD },
+            { V2D_BLEND_ADD_COLORS, SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FUNC_ADD, SCE_GXM_BLEND_FUNC_ADD },
+            { V2D_BLEND_SUBTRACT_COLORS, SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FACTOR_ONE, SCE_GXM_BLEND_FACTOR_ONE,
+              SCE_GXM_BLEND_FUNC_SUBTRACT, SCE_GXM_BLEND_FUNC_ADD },
+        };
+        const void *fps[V2D_BLEND_COUNT];
+        CHECK(gxm_mock_fp_blend(v2d__gfx_program_get(V2D_PROG_SOLID, V2D_BLEND_NONE)->fp,
+                                NULL, NULL, NULL, NULL, NULL, NULL, NULL) == 0);
+        for (int i = 0; i < 5; i++) {
+            const V2dGfxProgram *ps = v2d__gfx_program_get(V2D_PROG_SOLID, (uint8_t)expect[i].blend);
+            const V2dGfxProgram *pr = v2d__gfx_program_get(V2D_PROG_RGBA, (uint8_t)expect[i].blend);
+            CHECK(ps && pr);
+            CHECK(ps->fp != pr->fp);
+            for (int j = 0; j < i; j++) CHECK(ps->fp != fps[j]);
+            fps[i] = ps->fp;
+            for (int which = 0; which < 2; which++) {
+                const void *fp = which == 0 ? (const void *)ps->fp : (const void *)pr->fp;
+                int mask = 0, cfunc = 0, afunc = 0, csrc = 0, cdst = 0, asrc = 0, adst = 0;
+                CHECK(gxm_mock_fp_blend(fp, &mask, &cfunc, &afunc, &csrc, &cdst, &asrc, &adst) == 1);
+                CHECK(mask == SCE_GXM_COLOR_MASK_ALL);
+                CHECK(cfunc == expect[i].cfunc && afunc == expect[i].afunc);
+                CHECK(csrc == expect[i].csrc && cdst == expect[i].cdst);
+                CHECK(asrc == expect[i].asrc && adst == expect[i].adst);
+            }
+        }
+    }
 
     /* State cache: identical program is not set twice. */
     V2dGfxState st;
@@ -173,6 +227,24 @@ int main(void)
     CHECK(gxm_mock_vp_set_calls() == vp0 + 1);
     CHECK(gxm_mock_fp_set_calls() == fp0 + 1);
     CHECK(gxm_mock_draw_count() == draws0 + 2);
+
+    /* Each blend selects its own fragment program on submit. */
+    for (int b = V2D_BLEND_NONE; b < V2D_BLEND_COUNT; b++) {
+        v2d__gfx_state_reset(&st);
+        V2dDrawCmd one;
+        memset(&one, 0, sizeof(one));
+        one.kind = V2D_CMD_RUN;
+        one.program = V2D_PROG_SOLID;
+        one.blend = (uint8_t)b;
+        one.first_vertex = 0;
+        one.vertex_count = 4;
+        one.quad_count = 1;
+        v2d__gfx_submit(ctx, &st, g_vmem, &one, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, &stats);
+        const V2dGfxProgram *want = v2d__gfx_program_get(V2D_PROG_SOLID, (uint8_t)b);
+        CHECK(want != NULL);
+        CHECK(gxm_mock_current_fp() == (const void *)want->fp);
+    }
 
     /* Scissor command sequence through submit: two helper draws + stencil state. */
     gxm_mock_reset();
@@ -332,6 +404,99 @@ int main(void)
     CHECK(s_free_hooks == 2);
     v2d__gfx_texture_stats(&tstx);
     CHECK(tstx.live == 0u && tstx.bytes == 0u);
+    CHECK(gxm_mock_error_count() == 0);
+
+    /* Render-target registry, surfaces, ownership and deferred destroy. */
+    v2d__gfx_textures_init();
+    v2d__gfx_rt_init(rt_free_hook, NULL);
+    s_rt_frees = 0;
+    gxm_mock_reset();
+
+    uint32_t cstride = 0, cbytes = 0, dstride = 0, dbytes = 0;
+    v2d__gfx_rt_strides(200, 120, &cstride, &cbytes, &dstride, &dbytes);
+    CHECK(cstride == 200 && cbytes == 200u * 120u * 4u);
+    CHECK(dstride == 224 && dbytes == 4u * 224u * 128u);
+    v2d__gfx_rt_strides(101, 63, &cstride, &cbytes, &dstride, &dbytes);
+    CHECK(cstride == 104 && cbytes == 104u * 63u * 4u);
+    CHECK(dstride == 128 && dbytes == 4u * 128u * 64u);
+
+    static uint8_t rt_color[128 * 1024];
+    static uint8_t rt_depth[128 * 1024];
+    uint32_t rth = v2d__gfx_rt_create(200, 120, 2, rt_color, 0, sizeof(rt_color),
+                                      rt_depth, 1, sizeof(rt_depth));
+    CHECK(rth != 0u);
+    CHECK(gxm_mock_rt_create_calls() == 1);
+    CHECK(gxm_mock_rt_width() == 200 && gxm_mock_rt_height() == 120);
+    CHECK(gxm_mock_rt_scenes() == 2);
+    CHECK(gxm_mock_color_width() == 200 && gxm_mock_color_height() == 120);
+    CHECK(gxm_mock_color_stride() == 200);
+    CHECK(gxm_mock_depth_stride() == 224);
+    CHECK(gxm_mock_depth_bg_depth() == 1.0f && gxm_mock_depth_bg_stencil() == 0);
+    CHECK(gxm_mock_texture_linear_count() >= 1);
+    const V2dGfxRenderTarget *rte = v2d__gfx_rt_lookup(rth);
+    CHECK(rte && rte->width == 200 && rte->height == 120 && rte->texture_handle != 0u);
+    CHECK(v2d__gfx_rt_is_valid(rth));
+    CHECK(v2d__gfx_rt_live_count() == 1u);
+    uint32_t rte_tex = rte->texture_handle;
+    const V2dGfxTexture *rtex = v2d__gfx_texture_lookup(rte_tex);
+    CHECK(rtex && rtex->external && rtex->width == 200 && rtex->height == 120);
+    CHECK(rtex->tex.words[0] == 0x54584554u);
+    /* Non-owned texture: generic unload is rejected and the slot is not freed. */
+    void *dptr = NULL; int dpool = -1; uint32_t dslot = 0;
+    CHECK(v2d__gfx_texture_release(rte_tex, &dptr, &dpool, &dslot) == -2);
+    CHECK(v2d__gfx_texture_is_valid(rte_tex));
+
+    uint32_t slot = 0;
+    CHECK(v2d__gfx_rt_release(rth, &slot) == 0);
+    CHECK(!v2d__gfx_rt_is_valid(rth));
+    CHECK(!v2d__gfx_texture_is_valid(rte_tex)); /* texture dead immediately with the RT */
+    CHECK(v2d__gfx_rt_lookup(rth) == NULL);
+    CHECK(v2d__gfx_rt_live_count() == 0u);
+    v2d__gfx_rt_destroy_slot(slot);
+    CHECK(gxm_mock_rt_destroy_calls() == 1);
+    CHECK(s_rt_frees == 2);
+    CHECK(s_rt_free_pools[0] == 0 && s_rt_free_pools[1] == 1);
+
+    /* Reusing the slot yields a different generation handle. */
+    uint32_t rth2 = v2d__gfx_rt_create(101, 63, 2, rt_color, 0, sizeof(rt_color),
+                                       rt_depth, 1, sizeof(rt_depth));
+    CHECK(rth2 != 0u && rth2 != rth);
+    CHECK(gxm_mock_color_stride() == 104);
+    CHECK(gxm_mock_depth_stride() == 128);
+    CHECK(!v2d__gfx_rt_is_valid(rth));
+    CHECK(v2d__gfx_rt_is_valid(rth2));
+    CHECK(v2d__gfx_rt_live_count() == 1u);
+    v2d__gfx_rt_shutdown();
+    CHECK(gxm_mock_rt_destroy_calls() == 2);
+    CHECK(s_rt_frees == 4);
+    CHECK(v2d__gfx_rt_live_count() == 0u);
+    {
+        V2dGfxTextureStats ts;
+        v2d__gfx_texture_stats(&ts);
+        CHECK(ts.live == 0u);
+    }
+
+    /* Scene begin/end wrapper ordering (display -> RT -> display -> RT -> display). */
+    gxm_mock_reset();
+    SceGxmRenderTarget *disp_fake = (SceGxmRenderTarget *)(uintptr_t)0x701;
+    SceGxmRenderTarget *rt_fake = (SceGxmRenderTarget *)(uintptr_t)0x702;
+    SceGxmColorSurface cs_d, cs_r;
+    SceGxmDepthStencilSurface ds_d, ds_r;
+    memset(&cs_d, 0, sizeof(cs_d)); memset(&cs_r, 0, sizeof(cs_r));
+    memset(&ds_d, 0, sizeof(ds_d)); memset(&ds_r, 0, sizeof(ds_r));
+    CHECK(v2d__gfx_scene_begin(ctx, disp_fake, NULL, &cs_d, &ds_d) == 0);
+    CHECK(v2d__gfx_scene_end(ctx, NULL) == 0);
+    CHECK(v2d__gfx_scene_begin(ctx, rt_fake, NULL, &cs_r, &ds_r) == 0);
+    CHECK(v2d__gfx_scene_end(ctx, NULL) == 0);
+    CHECK(v2d__gfx_scene_begin(ctx, disp_fake, NULL, &cs_d, &ds_d) == 0);
+    SceGxmNotification note = { NULL, 1u };
+    CHECK(v2d__gfx_scene_end(ctx, &note) == 0);
+    CHECK(gxm_mock_scene_begins() == 3 && gxm_mock_scene_ends() == 3);
+    CHECK(gxm_mock_scene_target(0) == disp_fake);
+    CHECK(gxm_mock_scene_target(1) == rt_fake);
+    CHECK(gxm_mock_scene_target(2) == disp_fake);
+    CHECK(gxm_mock_scene_has_depth(0) && gxm_mock_scene_has_depth(1) && gxm_mock_scene_has_depth(2));
+    CHECK(v2d__gfx_scene_begin(ctx, NULL, NULL, &cs_d, &ds_d) < 0);
     CHECK(gxm_mock_error_count() == 0);
 
     v2d__gfx_programs_shutdown(patcher);

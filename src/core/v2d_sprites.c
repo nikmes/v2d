@@ -16,7 +16,7 @@ static int sprite_valid(Texture2D texture)
 
 static void sprite_begin(V2dBatch *b, Texture2D texture)
 {
-    v2d_batch_set_state(b, V2D_PROG_RGBA, V2D_BLEND_NORMAL);
+    v2d_batch_set_state(b, V2D_PROG_RGBA, v2d__draw_blend());
     v2d_batch_set_texture(b, texture.id);
 }
 

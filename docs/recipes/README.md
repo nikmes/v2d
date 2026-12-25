@@ -16,6 +16,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-stencil-scissor.md](gxm-stencil-scissor.md) | Pixel-exact scissor clipping via the stencil buffer |
 | [gxm-shapes-and-camera.md](gxm-shapes-and-camera.md) | Raylib-style 2D shapes and Camera2D on the batcher |
 | [gxm-texture-upload-and-sprites.md](gxm-texture-upload-and-sprites.md) | Image decode, GXM texture layout/pool/handles, textured program and sprites |
+| [gxm-render-targets-and-blend-modes.md](gxm-render-targets-and-blend-modes.md) | Offscreen RTs, multi-scene frames and raylib blend mode factors |
+| [vita-linker-headroom.md](vita-linker-headroom.md) | Fix `vita-elf-create` text/data segment overlap when text passes 64 KiB |
 
 ## Recipe format
 

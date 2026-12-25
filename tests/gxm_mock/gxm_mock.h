@@ -46,4 +46,24 @@ int gxm_mock_depth_write_calls(void);
 int gxm_mock_depth_func_calls(void);
 unsigned int gxm_mock_stencil_ref_value(void);
 
+int gxm_mock_fp_count(void);
+const void *gxm_mock_current_fp(void);
+int gxm_mock_fp_blend(const void *fp, int *colorMask, int *colorFunc, int *alphaFunc,
+                      int *colorSrc, int *colorDst, int *alphaSrc, int *alphaDst);
+int gxm_mock_rt_create_calls(void);
+int gxm_mock_rt_destroy_calls(void);
+unsigned gxm_mock_rt_width(void);
+unsigned gxm_mock_rt_height(void);
+unsigned gxm_mock_rt_scenes(void);
+unsigned gxm_mock_color_width(void);
+unsigned gxm_mock_color_height(void);
+unsigned gxm_mock_color_stride(void);
+unsigned gxm_mock_depth_stride(void);
+float gxm_mock_depth_bg_depth(void);
+int gxm_mock_depth_bg_stencil(void);
+int gxm_mock_scene_begins(void);
+int gxm_mock_scene_ends(void);
+const void *gxm_mock_scene_target(int index);
+int gxm_mock_scene_has_depth(int index);
+
 #endif /* V2D_GXM_MOCK_API_H */

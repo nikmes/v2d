@@ -137,10 +137,13 @@ Additions that raylib cannot express, all optional for raylib-style code:
   (camera/scissor reset, target size updated) while **keeping the per-frame ring offsets**
   (the ring segment is shared by all scenes of the frame; its budget is 1 MiB vertices +
   64 KiB commands per frame). The display render target is created with
-  `scenesPerFrame` >= the number of display scenes per frame (spike-decided, GXM accepts
-  1..8); each RT render target gets its own `scenesPerFrame` (>= 1, 2 to allow re-entry).
-  `EndDrawing` auto-closes a still-open RT mode with a warning. `BeginTextureMode` must be
-  called inside an active `BeginDrawing` frame (deviation from raylib, documented).
+  `scenesPerFrame = 8` (max in GXM 1..8; measured driver memory at 960×544: 1:180K,
+  2:284K, 4:504K, 8:944K), allowing up to 7 texture-mode switches per frame; each RT
+  render target uses `scenesPerFrame = 2`. Exceeding the switch limit logs and ignores
+  the extra `BeginTextureMode`. `EndDrawing` auto-closes a still-open RT mode with a
+  warning and logs the actual frame count in `stats: ... frames=`. `BeginTextureMode`
+  must be called inside an active `BeginDrawing` frame (deviation from raylib,
+  documented).
 - No `sceGxmFinish` in the loop. `begin_frame` for frame `f` waits only for the frame
   `f-3` fence (the frame that last used this frame's ring segment) via
   `sceGxmNotificationWait`/slot poll, advances `completed` in order, and retires deferred
@@ -240,15 +243,18 @@ Fixed program family, all sharing the quad vertex program:
   | `V2D_BLEND_ADDITIVE` (BLEND_ADDITIVE) | ONE | ONE | ONE | ONE |
   | `V2D_BLEND_MULTIPLIED` (BLEND_MULTIPLIED) | DST_COLOR | ONE_MINUS_SRC_ALPHA | DST_ALPHA | ONE_MINUS_SRC_ALPHA |
   | `V2D_BLEND_ADD_COLORS` (BLEND_ADD_COLORS) | ONE | ONE | ONE | ONE |
-  | `V2D_BLEND_SUBTRACT_COLORS` (BLEND_SUBTRACT_COLORS) | ONE | ONE | ONE | ONE (func SUBTRACT; verify GXM direction) |
+  | `V2D_BLEND_SUBTRACT_COLORS` (BLEND_SUBTRACT_COLORS) | ONE | ONE (func SUBTRACT) | ONE | ONE (func ADD) |
 
   raylib 5.5's GL factors (ALPHA `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`; ADDITIVE
   `SRC_ALPHA, ONE`; MULTIPLIED `DST_COLOR, ONE_MINUS_SRC_ALPHA`; ADD_COLORS `ONE, ONE`;
   SUBTRACT_COLORS `ONE, ONE, SUBTRACT`; ALPHA_PREMULTIPLY `ONE, ONE_MINUS_SRC_ALPHA`) are
   equivalent for v2d's premultiplied vertices/textures: ALPHA and ALPHA_PREMULTIPLY
-  collapse to the same state in v2d. `BeginBlendMode`/`EndBlendMode` are single-level
-  (End resets ALPHA; BeginDrawing resets ALPHA); `BLEND_CUSTOM*` log once and fall back
-  to ALPHA. The active blend lives in `v2d_draw.c` and every shape/sprite run uses it.
+  collapse to the same state in v2d. SUBTRACT_COLORS uses `SUBTRACT` for colour (`src −
+  dst` verified on hardware) but `ADD` for alpha so the destination alpha stays valid
+  when rendering into an RT (raylib's same GL equation would leave alpha 0). The active
+  blend lives in `v2d_draw.c` and every shape/sprite run uses it.
+  `BeginBlendMode`/`EndBlendMode` are single-level (End resets ALPHA; BeginDrawing resets
+  ALPHA); `BLEND_CUSTOM*` log once and fall back to ALPHA.
   `rgba_f` samples texture unit 0 (`uniform sampler2D uTex : TEXUNIT0`) and returns
   `tex2D * vColor` (premultiplied texture × premultiplied vertex tint); the sampler
   parameter's resource index must be 0 (validated at program init) because
@@ -309,25 +315,26 @@ Fixed program family, all sharing the quad vertex program:
   size; `MeasureTextEx` uses the same metrics. Default font: a small embedded TTF with
   a redistributable licence (chosen in S06), rasterized on demand.
 - **Render targets (S05)**: `LoadRenderTexture(width, height)` (raylib 5.5 has no depth
-  parameter; 1..4096) creates a `SceGxmRenderTarget` (`scenesPerFrame` from the S05-T0
-  spike, e.g. 2), a LINEAR `A8B8G8R8` color surface (stride `align(width, 8)`, color
-  buffer `stride*h*4` from the CDRAM/MAIN pool), an internal tiled S8D24 depth/stencil
-  surface (stride/height aligned 32, background depth 1.0/stencil 0, buffer from the
-  pool) and a linear `U8U8U8U8_ABGR` texture descriptor over the color buffer (1 mip,
-  LINEAR, CLAMP). `RenderTexture2D` keeps raylib's `{id, texture, depth}` fields: `id` is
-  a generation handle in an RT registry (e.g. 16 entries); `texture` is registered in
-  the texture registry as **non-owned** (`UnloadTexture` on it logs and is ignored;
-  `DrawTexture*`, `SetTextureFilter/Wrap` work through the normal epoch path);
-  `depth` is `{0}` (depth texture not exposed). RT textures are sampled by the existing
-  `rgba` program (no dedicated blit shader in S05). `UnloadRenderTexture` kills the RT
-  handle immediately and defers destroy of `SceGxmRenderTarget` + pool frees + texture
-  entry retire + RT slot retire until the frame fence (`rt_defer`). `BeginTextureMode`
-  requires an active `BeginDrawing` frame (outside → log + ignore), rejects nested calls
-  and invalid handles; on entry it switches the scene to the RT (above), sets viewport to
-  the RT size (top-left origin maps to RT row 0; orientation verified by the S05-T0
-  spike — add a V flip in the descriptor/UVs only if the spike shows it is needed),
-  resets camera/scissor and applies scene state. `EndTextureMode` ends and submits the
-  RT scene and re-begins the display scene. RT pixels are premultiplied like all v2d
+  parameter; 1..4096) creates a `SceGxmRenderTarget` (`scenesPerFrame = 2`), a LINEAR
+  `A8B8G8R8` color surface (stride `align(width, 8)`, color buffer `stride*h*4` from the
+  CDRAM/MAIN pool), an internal tiled S8D24 depth/stencil surface (stride/height aligned
+  32, background depth 1.0/stencil 0, buffer from the pool) and a linear
+  `U8U8U8U8_ABGR` texture descriptor over the color buffer (1 mip, LINEAR, CLAMP).
+  `RenderTexture2D` keeps raylib's `{id, texture, depth}` fields: `id` is a generation
+  handle in a 16-entry RT registry; `texture` is registered in the texture registry as
+  **non-owned** (`UnloadTexture` on it logs and is ignored; `DrawTexture*`,
+  `SetTextureFilter/Wrap` work through the normal epoch path); `depth` is `{0}` (depth
+  texture not exposed). RT textures are sampled by the existing `rgba` program (no
+  dedicated blit shader in S05). Hardware-verified: 320×180, 101×63 odd (color stride
+  104, depth stride 128) and 200×120 sizes; same-frame sampling after `EndTextureMode`
+  needs no sync flags and no V flip (RT row 0 is the top row); transparent RT pixels
+  composite premultiplied over the destination. `UnloadRenderTexture` kills the RT and
+  its texture handle immediately and defers destroy of `SceGxmRenderTarget` + pool frees
+  + slot retire until the frame fence (`rt_defer`). `BeginTextureMode` requires an active
+  `BeginDrawing` frame (outside → log + ignore), rejects nested calls and invalid
+  handles; on entry it switches the scene to the RT (above), sets viewport to the RT
+  size, resets camera/scissor and applies scene state. `EndTextureMode` ends and submits
+  the RT scene and re-begins the display scene. RT pixels are premultiplied like all v2d
   draws, so sampling the RT with `BLEND_ALPHA` composites correctly. Shutdown drains
   `rt_defer`, frees live RTs and logs `render targets: live=%u`.
 
@@ -476,3 +483,4 @@ code.
 | D-027 | Shutdown logs the original four pixel probes plus `framebuffer extra: probe_240_420=… probe_760_150=…` for texture/mip checks; examples with VPK assets are staged with `deploy.sh install`. |
 | D-028 | Render targets use immediate scene switching: `BeginTextureMode` submits/ends the current scene slice and begins a scene on the RT render target; `EndTextureMode` submits/ends the RT scene and re-begins the display scene; the per-frame rings are shared (not reset) across scenes; `scenesPerFrame` is raised on the display target (spike-decided, <= 8) and set on each RT; camera/scissor reset on switch, active blend preserved; `BeginTextureMode` requires an active `BeginDrawing`. RT resources: LINEAR `A8B8G8R8` color (stride align 8) sampled by a linear `U8U8U8U8_ABGR` texture registered non-owned, internal tiled S8D24 depth/stencil, generation RT handles, fence-deferred destroy, `render targets: live=0` at shutdown. |
 | D-029 | Blend modes follow raylib 5.5 names but map to GXM factors for v2d's premultiplied pipeline: ALPHA/ALPHA_PREMULTIPLY = ONE/ONE_MINUS_SRC_ALPHA, ADDITIVE = ONE/ONE, MULTIPLIED = DST_COLOR/ONE_MINUS_SRC_ALPHA, ADD_COLORS = ONE/ONE, SUBTRACT_COLORS = ONE/ONE with SUBTRACT (direction verified on hardware); active blend lives in `v2d_draw.c`, shapes/sprites use it, mode change closes the run, `EndBlendMode`/`BeginDrawing` reset ALPHA. A dedicated RT blit shader is deferred; RT textures use `rgba`. |
+| D-030 | Vita executables link with `-Wl,--defsym=__sce_headroom=0x1000`: the `armvita.x` script then moves `.data` to the next 64 KiB page (0x81020000), leaving room for `vita-elf-create` SCE metadata after the text segment grows past 62 KiB (LL-033). |

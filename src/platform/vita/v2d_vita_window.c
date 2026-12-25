@@ -4,6 +4,7 @@
 #include "raylib.h"
 #include "v2d.h"
 #include "v2d_vita_internal.h"
+#include "v2d_draw.h"
 #include "v2d_lifecycle.h"
 #include "v2d_time.h"
 
@@ -122,6 +123,7 @@ void SetConfigFlags(unsigned int flags)
 void BeginDrawing(void)
 {
     if (!s_ready) return;
+    v2d__draw_set_blend(V2D_BLEND_ALPHA);
     s_frame_start_us = sceKernelGetProcessTimeWide();
     if (v2d__gxm_begin() < 0) {
         s_ready = 0;
