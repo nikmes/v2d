@@ -60,6 +60,15 @@ int v2d__shaders_init(void);
 void v2d__shaders_shutdown(void);
 const unsigned char *v2d__shader_blob(const char *name, unsigned int *size);
 
+/* Text / font helpers (v2d_vita_text.c) */
+int v2d__text_init(void);
+void v2d__text_shutdown(void);
+
+/* A8 texture upload (v2d_vita_texture.c); format_variant 1 = A8, 2 = alternate A8 */
+uint32_t v2d__vita_texture_create_a8(const uint8_t *pixels, int w, int h, int point_filter,
+                                     int format_variant);
+void v2d__vita_texture_unload(uint32_t handle);
+
 /* Recorded frame drawing (v2d_vita_gxm.c) */
 int v2d__gxm_record_clear(float red, float green, float blue, float alpha);
 void v2d__gxm_flush(void);

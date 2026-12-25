@@ -150,6 +150,23 @@ typedef enum {
     NPATCH_THREE_PATCH_HORIZONTAL
 } NPatchLayout;
 
+typedef struct GlyphInfo {
+    int value;
+    int offsetX;
+    int offsetY;
+    int advanceX;
+    Image image;
+} GlyphInfo;
+
+typedef struct Font {
+    int baseSize;
+    int glyphCount;
+    int glyphPadding;
+    Texture2D texture;
+    Rectangle *recs;
+    GlyphInfo *glyphs;
+} Font;
+
 /* Standard raylib palette */
 #define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
 #define GRAY       (Color){ 130, 130, 130, 255 }
@@ -300,6 +317,24 @@ void BeginTextureMode(RenderTexture2D target);
 void EndTextureMode(void);
 void BeginBlendMode(int mode);
 void EndBlendMode(void);
+
+/* Text and fonts */
+Font GetFontDefault(void);
+Font LoadFont(const char *fileName);
+Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount);
+Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int dataSize,
+                        int fontSize, const int *codepoints, int codepointCount);
+void UnloadFont(Font font);
+bool IsFontValid(Font font);
+void DrawFPS(int posX, int posY);
+void DrawText(const char *text, int posX, int posY, int fontSize, Color color);
+void DrawTextEx(Font font, const char *text, Vector2 position, float fontSize, float spacing,
+                Color tint);
+void DrawTextCodepoint(Font font, int codepoint, Vector2 position, float fontSize, Color tint);
+int MeasureText(const char *text, int fontSize);
+Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing);
+void SetTextLineSpacing(int spacing);
+const char *TextFormat(const char *text, ...);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

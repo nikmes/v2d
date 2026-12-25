@@ -23,4 +23,8 @@ uint32_t v2d_tex_swizzle_index(int x, int y, int w, int h);
 int v2d_tex_build_rgba8(const uint8_t *rgba, int w, int h, int mips, int swizzled,
                         uint8_t *dst, uint32_t dst_size);
 
+/* Build a linear A8 upload buffer (1 mip, no swizzle): rows padded to an 8-pixel stride.
+ * Used for glyph atlas pages. Returns 0 on success. */
+int v2d_tex_build_a8(const uint8_t *a8, int w, int h, uint8_t *dst, uint32_t dst_size);
+
 #endif /* V2D_TEXLOAD_H */

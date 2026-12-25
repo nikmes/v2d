@@ -14,7 +14,8 @@ typedef enum V2dProgramKind {
     V2D_PROG_SOLID = 0,
     V2D_PROG_CLEAR = 1,
     V2D_PROG_RGBA = 2,
-    V2D_PROG_COUNT = 3
+    V2D_PROG_MASK = 3,
+    V2D_PROG_COUNT = 4
 } V2dProgramKind;
 
 typedef enum V2dBlendMode {

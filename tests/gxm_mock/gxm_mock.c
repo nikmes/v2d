@@ -72,6 +72,7 @@ static struct {
     int tex_v_addr;
     int tex_mip_count;
     const SceGxmTexture *last_texture;
+    unsigned last_tex_format;
     MockFP fps[32];
     int fp_count;
     int rt_creates;
@@ -434,6 +435,7 @@ int sceGxmTextureInitSwizzled(SceGxmTexture *texture, const void *data, SceGxmTe
     texture->words[2] = (uint32_t)mipCount;
     texture->words[3] = (uint32_t)texFormat | 1u;
     m.texture_swizzled++;
+    m.last_tex_format = (unsigned)texFormat;
     return 0;
 }
 
@@ -453,6 +455,7 @@ int sceGxmTextureInitLinear(SceGxmTexture *texture, const void *data, SceGxmText
     texture->words[2] = (uint32_t)mipCount;
     texture->words[3] = (uint32_t)texFormat;
     m.texture_linear++;
+    m.last_tex_format = (unsigned)texFormat;
     return 0;
 }
 
@@ -709,6 +712,7 @@ int gxm_mock_stencil_ref_calls(void) { return m.stencil_ref_calls; }
 int gxm_mock_cull_calls(void) { return m.cull_calls; }
 int gxm_mock_texture_swizzled_count(void) { return m.texture_swizzled; }
 int gxm_mock_texture_linear_count(void) { return m.texture_linear; }
+unsigned gxm_mock_last_texture_format(void) { return m.last_tex_format; }
 int gxm_mock_texture_bind_calls(void) { return m.texture_binds; }
 int gxm_mock_texture_validate_calls(void) { return m.texture_validate; }
 int gxm_mock_texture_min_filter(void) { return m.tex_min_filter; }

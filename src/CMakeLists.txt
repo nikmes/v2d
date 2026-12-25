@@ -18,7 +18,25 @@ add_library(v2d STATIC
     core/v2d_image.c
     core/v2d_texload.c
     core/v2d_pool.c
+    core/v2d_stbtt.c
+    core/v2d_font.c
+    core/v2d_text.c
 )
+
+set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(V2D_FONT_C ${V2D_GEN_DIR}/v2d_builtin_font.c)
+set(V2D_FONT_H ${V2D_GEN_DIR}/v2d_builtin_font.h)
+add_custom_command(
+    OUTPUT ${V2D_FONT_C} ${V2D_FONT_H}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_blob.py
+            --input ${CMAKE_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
+            --out ${V2D_FONT_C} --header ${V2D_FONT_H} --symbol v2d_default_font_ttf
+    DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_blob.py
+            ${CMAKE_SOURCE_DIR}/third_party/fonts/DejaVuSans-subset.ttf
+    VERBATIM
+)
+target_sources(v2d PRIVATE ${V2D_FONT_C})
 
 target_include_directories(v2d PUBLIC
     ${CMAKE_SOURCE_DIR}/include
@@ -26,11 +44,11 @@ target_include_directories(v2d PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/core
     ${CMAKE_SOURCE_DIR}/third_party/stb
+    ${V2D_GEN_DIR}
 )
 target_link_libraries(v2d PUBLIC m)
 
 if(VITA)
-    set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
     set(V2D_SHADERS_C ${V2D_GEN_DIR}/v2d_builtin_shaders.c)
     set(V2D_SHADERS_H ${V2D_GEN_DIR}/v2d_builtin_shaders.h)
     set(V2D_CG_FILES
@@ -39,13 +57,14 @@ if(VITA)
         ${CMAKE_SOURCE_DIR}/shaders/quad_v.cg
         ${CMAKE_SOURCE_DIR}/shaders/solid_f.cg
         ${CMAKE_SOURCE_DIR}/shaders/rgba_f.cg
+        ${CMAKE_SOURCE_DIR}/shaders/mask_f.cg
     )
     add_custom_command(
         OUTPUT ${V2D_SHADERS_C} ${V2D_SHADERS_H}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py
                 --out ${V2D_SHADERS_C} --header ${V2D_SHADERS_H}
-                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg
+                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg mask_f.cg
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
         VERBATIM
     )
@@ -58,6 +77,7 @@ if(VITA)
         platform/vita/v2d_vita_window.c
         platform/vita/v2d_vita_texture.c
         platform/vita/v2d_vita_rt.c
+        platform/vita/v2d_vita_text.c
         gfx/vita/v2d_gfx_program.c
         gfx/vita/v2d_gfx_state.c
         gfx/vita/v2d_gfx_submit.c

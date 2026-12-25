@@ -265,11 +265,11 @@ Fixed program family, all sharing the quad vertex program:
   parameter's resource index must be 0 (validated at program init) because
   `sceGxmSetFragmentTexture` binds unit 0. `mask_f` also samples unit 0 and returns
   `half4(vColor.rgb * t.a, vColor.a * t.a)`; since vertex tints are premultiplied, the
-  sampled coverage multiplies both colour and alpha. Glyph atlas pages use the legacy
-  A8 format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; `gxm.h` aliases:
-  `A8 = U8_R000`, `R8 = U8_000R`) or `U8_R000` if the T0 hardware spike shows the mask
-  shader behaves identically; both put coverage in `.a`. Atlas pages are linear
-  1024×1024 POT, 1 mip, POINT filter, CLAMP wrap.
+  sampled coverage multiplies both colour and alpha. Glyph atlas pages use
+  `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; `gxm.h` aliases: `A8 =
+  U8_R000`, `R8 = U8_000R`). S06-T0 verified both `U8_R111` and `U8_R000` put coverage
+  in `.a` on hardware; `U8_R111` is used. Atlas pages are linear 1024×1024 POT, 1 mip,
+  POINT filter, CLAMP wrap.
 - **Compilation (v1, verified on hardware in S00):** load `libshacccg.suprx`
   (`ur0:data/external/`, then `ur0:data/`) with `sceKernelLoadStartModule`, call
   `sceShaccCgSetDefaultAllocator(malloc, free)`, then compile the fixed Cg sources with
@@ -343,8 +343,10 @@ Fixed program family, all sharing the quad vertex program:
   DejaVu Sans subset (ASCII + Latin-1 + U+2588/U+2192/U+2665/U+2022/U+2605/U+2713 = 197
   codepoints; Bitstream Vera licence, `third_party/fonts/`, `third_party/NOTICE`),
   baseSize 10, padding 4, pre-rasterized into one 1024×1024 page. `UnloadFont` retires
-  atlas pages through the fence-deferred texture path; shutdown logs
-  `text: fonts=%u glyphs=%u pages=%u bytes=%u`.
+  atlas pages through the fence-deferred texture path; hardware-verified on Vita (S06: `text_spike`, `text_simple`, `text_font_loading`,
+  `text_unicode`, `text_soak`); shutdown unloads all fonts and logs
+  `text: fonts=0 glyphs=0 pages=0 bytes=0` before the texture defer drain reports
+  `textures: live=0`. Every app owns the default font's 1 MiB page.
 - **Render targets (S05)**: `LoadRenderTexture(width, height)` (raylib 5.5 has no depth
   parameter; 1..4096) creates a `SceGxmRenderTarget` (`scenesPerFrame = 2`), a LINEAR
   `A8B8G8R8` color surface (stride `align(width, 8)`, color buffer `stride*h*4` from the
@@ -517,5 +519,6 @@ code.
 | D-030 | Vita executables link with `-Wl,--defsym=__sce_headroom=0x1000`: the `armvita.x` script then moves `.data` to the next 64 KiB page (0x81020000), leaving room for `vita-elf-create` SCE metadata after the text segment grows past 62 KiB (LL-033). |
 | D-031 | raylib compatibility baseline is **6.2** (latest, 2026-10-15; verified 2026-12-25). The 2D subset's structs and functions are unchanged from 5.5; 6.2 font loading stores only glyphs present in the font; `Vector2*`/`Clamp`/`Lerp` and `GetTextureWidth/Height` stay in `raylib.h` as a 5.5 superset. |
 | D-032 | Text pipeline: stb_truetype, glyphs rasterized once at `LoadFontEx`/`LoadFontFromMemory` (`baseSize = fontSize`, `glyphPadding = 4`, raylib 6.2 metrics formulas, only found codepoints stored, default list 32..126); no on-demand rasterization, no allocation/upload in the frame path; glyphs packed at load into linear 1024×1024 A8 pages (cap 8, no eviction), atlas textures POINT/CLAMP, 1 mip; missing codepoint renders as `'?'`; `Font` fields kept with page-0 texture handle as registry key, `recs`/`glyphs` owned by the font entry, `glyphs[i].image` zeroed; default font = embedded DejaVu Sans subset (197 codepoints, baseSize 10, Bitstream Vera licence, `third_party/fonts/` + `NOTICE`); `UnloadFont` fence-defers page release; shutdown logs `text: fonts/glyphs/pages/bytes`. |
-| D-033 | Glyph atlas format: `mask` program (`mask_f`, sampler on TEXUNIT0, `rgb*t.a`, `a*t.a`) × 6 blends → 19 fragment programs total (+2 vertex programs), patcher buffer 256 KiB; A8 texture format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1) or `U8_R000` per S06-T0 hardware spike (`U8_000R` is R8, not A8); atlas layout linear POT 1 mip. |
+| D-033 | Glyph atlas format: `mask` program (`mask_f`, sampler on TEXUNIT0, `rgb*t.a`, `a*t.a`) × 6 blends → 19 fragment programs total (+2 vertex programs), patcher buffer 256 KiB; A8 texture format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; confirmed on hardware, `U8_R000` also works; `U8_000R` is R8, not A8); atlas layout linear POT 1024×1024, 1 mip, POINT/CLAMP. |
+| D-035 | S06 results (2026-12-25): `text_spike` proved linear A8 upload + mask sampling (probes `0xFF000080/0xFF000020/0xFF404040/0xFF808080`) for `U8_R111`/`U8_R000`; default font 197 glyphs = 1 MiB page built at `InitWindow` (every example shows `created/freed` +1, peak ≥ 1 MiB); 60 s soak stable (`fonts=2 glyphs=292 pages=2 bytes=2097152`, after unload `fonts=1`, shutdown all zero, `textures: live=0`); `text_font_loading` proves upright orientation with a 128 px 'F'; remaining detail limits: whitespace has no atlas cell, `glyphs[i].image` zeroed, `recs` page-0 only, only `.ttf`/`.otf`, 8-page cap drops overflow glyphs. |
 | D-034 | raylib 6.2 compatibility pass (2026-12-25): `Draw*LinesEx` outline shapes support negative `thick` and filled fallbacks (incenter-scaled `DrawTriangleLinesEx`, ellipse/ring/sector rules as 6.2), `DrawRing`/`DrawRingLines`/`DrawCircleLinesEx` pass radii through (`DrawRingLines` falls back to sector lines when `innerRadius <= 0`), `ColorFromHSV` truncates, `SetConfigFlags` ORs flags and warns after init, `GetFPS` uses the 30-sample rolling frame-time average, Camera2D uses raw zoom. Implemented subset matches 6.2 types/enums/signatures; documented subset limits: RGBA8-only `LoadTextureFromImage`, 6 image decoders, default mip chain; the remaining 6.2 2D helpers (`CheckCollision*`, rounded rects, splines, image ops, colour/text extras, `LoadRenderTextureEx`, `GetRenderWidth/Height`, `DrawTextPro`, `DrawTextCodepoints`) are folded into S10-T0; 3D collision, BDF/FNT and heavy image filters stay out. |

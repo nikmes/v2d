@@ -19,6 +19,9 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-render-targets-and-blend-modes.md](gxm-render-targets-and-blend-modes.md) | Offscreen RTs, multi-scene frames and raylib blend mode factors |
 | [vita-linker-headroom.md](vita-linker-headroom.md) | Fix `vita-elf-create` text/data segment overlap when text passes 64 KiB |
 | [raylib-62-compatibility-audit.md](raylib-62-compatibility-audit.md) | Check/align our API and behaviour against a raylib release (6.2 baseline, outline/colour/FPS deltas) |
+| [gxm-a8-glyph-atlases-and-mask-shader.md](gxm-a8-glyph-atlases-and-mask-shader.md) | A8 single-channel textures (U8_R111), linear glyph atlas upload and the mask shader |
+| [vita-font-loading-and-ttf-subset.md](vita-font-loading-and-ttf-subset.md) | Embedded default TTF subset, load-time glyph atlas, font registry and lifetime |
+| [raylib-text-metrics-and-probes.md](raylib-text-metrics-and-probes.md) | raylib 6.2 text metrics and host-computed hardware text probes |
 
 ## Recipe format
 

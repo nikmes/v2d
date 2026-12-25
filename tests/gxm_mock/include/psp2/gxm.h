@@ -47,7 +47,10 @@ typedef struct SceGxmFragmentProgram SceGxmFragmentProgram;
 typedef struct SceGxmTexture { uint32_t words[4]; } SceGxmTexture;
 
 typedef enum SceGxmTextureFormat {
-    SCE_GXM_TEXTURE_FORMAT_U8_000R = 0x000C0000u,
+    SCE_GXM_TEXTURE_FORMAT_U8_000R = 0x00001000u,
+    SCE_GXM_TEXTURE_FORMAT_U8_111R = 0x00002000u,
+    SCE_GXM_TEXTURE_FORMAT_U8_R000 = 0x00006000u,
+    SCE_GXM_TEXTURE_FORMAT_U8_R111 = 0x00007000u,
     SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR = 0x0C000000u
 } SceGxmTextureFormat;
 

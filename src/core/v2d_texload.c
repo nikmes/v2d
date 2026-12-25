@@ -218,3 +218,16 @@ int v2d_tex_build_rgba8(const uint8_t *rgba, int w, int h, int mips, int swizzle
     free(next);
     return 0;
 }
+
+int v2d_tex_build_a8(const uint8_t *a8, int w, int h, uint8_t *dst, uint32_t dst_size)
+{
+    if (!a8 || !dst || w <= 0 || h <= 0) return -1;
+    uint32_t need = v2d_tex_chain_size(w, h, 1, V2D_TEX_A8, 0);
+    if (need == 0u || need > dst_size) return -1;
+    int stride = align_int(w, 8);
+    memset(dst, 0, need);
+    for (int y = 0; y < h; y++) {
+        memcpy(dst + (size_t)y * (size_t)stride, a8 + (size_t)y * (size_t)w, (size_t)w);
+    }
+    return 0;
+}

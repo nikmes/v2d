@@ -4,6 +4,11 @@
 
 _Static_assert(sizeof(V2dDrawCmd) == V2D_DRAWCMD_SIZE, "V2dDrawCmd must be 32 bytes");
 
+static int program_uses_texture(uint8_t program)
+{
+    return program == V2D_PROG_RGBA || program == V2D_PROG_MASK;
+}
+
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
                     void *cmd_mem, uint32_t cmd_bytes, int width, int height)
 {
@@ -80,7 +85,7 @@ static void batch_close_run(V2dBatch *b)
     cmd->first_vertex = b->run_first_vertex;
     cmd->vertex_count = b->run_quads * 4u;
     cmd->quad_count = b->run_quads;
-    cmd->u.run.texture = (b->program == V2D_PROG_RGBA) ? b->texture : 0u;
+    cmd->u.run.texture = program_uses_texture(b->program) ? b->texture : 0u;
 
     b->run_open = 0;
     b->run_first_vertex = 0;
@@ -95,7 +100,7 @@ void v2d_batch_flush(V2dBatch *b)
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
 {
     if (b->error) return;
-    uint32_t texture = (program == V2D_PROG_RGBA) ? b->texture : 0u;
+    uint32_t texture = program_uses_texture(program) ? b->texture : 0u;
     if (b->run_open && b->program == program && b->blend == blend) return;
     batch_close_run(b);
     if (b->error) return;

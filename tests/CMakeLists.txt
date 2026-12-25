@@ -20,6 +20,12 @@ v2d_add_test(test_shapes test_shapes.c)
 v2d_add_test(test_sprites test_sprites.c)
 v2d_add_test(test_blend test_blend.c)
 v2d_add_test(test_texture test_texture.c)
+v2d_add_test(test_font test_font.c)
+v2d_add_test(test_text test_text.c)
+target_include_directories(test_font PRIVATE
+    ${CMAKE_BINARY_DIR}/src/generated
+    ${CMAKE_SOURCE_DIR}/third_party/stb)
+target_include_directories(test_text PRIVATE ${CMAKE_BINARY_DIR}/src/generated)
 
 add_executable(test_image test_image.c)
 target_link_libraries(test_image PRIVATE v2d)

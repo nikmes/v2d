@@ -78,6 +78,23 @@ void v2d_draw_quad(float x, float y, float w, float h, unsigned int rgba)
     v2d_batch_add_quad(b, x, y, w, h, rgba);
 }
 
+void v2d__draw_mask_quad(uint32_t texture, float x, float y, float w, float h, Color tint)
+{
+    V2dBatch *b = s_batch;
+    if (!b || texture == 0u) return;
+    v2d_batch_set_state(b, V2D_PROG_MASK, s_blend);
+    v2d_batch_set_texture(b, texture);
+    uint32_t rgba = ((uint32_t)tint.r << 24) | ((uint32_t)tint.g << 16) |
+                    ((uint32_t)tint.b << 8) | (uint32_t)tint.a;
+    V2dBatchVert v[4] = {
+        { x, y, 0.0f, 0.0f, rgba },
+        { x + w, y, 1.0f, 0.0f, rgba },
+        { x, y + h, 0.0f, 1.0f, rgba },
+        { x + w, y + h, 1.0f, 1.0f, rgba },
+    };
+    v2d_batch_add_quad_verts(b, v);
+}
+
 void v2d_flush(void)
 {
     if (s_batch) v2d_batch_flush(s_batch);

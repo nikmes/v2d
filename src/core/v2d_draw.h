@@ -3,11 +3,13 @@
 
 #include <stdint.h>
 
+#include "raylib.h"
 #include "v2d_batch.h"
 
 void v2d__draw_set_batch(V2dBatch *batch);
 V2dBatch *v2d__draw_batch(void);
 void v2d__draw_set_blend(uint8_t blend);
 uint8_t v2d__draw_blend(void);
+void v2d__draw_mask_quad(uint32_t texture, float x, float y, float w, float h, Color tint);
 
 #endif /* V2D_DRAW_H */

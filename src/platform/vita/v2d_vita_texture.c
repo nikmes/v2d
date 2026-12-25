@@ -100,6 +100,56 @@ void UnloadTexture(Texture2D texture)
     v2d__gpu_pool_free_deferred(pool, data, slot);
 }
 
+uint32_t v2d__vita_texture_create_a8(const uint8_t *pixels, int w, int h, int point_filter,
+                                     int format_variant)
+{
+    if (!pixels || w <= 0 || h <= 0) return 0u;
+    if (!v2d__gxm_is_initialized()) {
+        TraceLog(LOG_WARNING, "TEXTURES: A8 texture create called before InitWindow");
+        return 0u;
+    }
+    uint32_t size = v2d_tex_chain_size(w, h, 1, V2D_TEX_A8, 0);
+    if (size == 0u) return 0u;
+    int pool = 0;
+    uint8_t *mem = (uint8_t *)v2d__gpu_pool_alloc(size, 16u, &pool);
+    if (!mem) {
+        TraceLog(LOG_WARNING, "TEXTURES: out of GPU pool memory for A8 %dx%d (%u bytes)", w, h,
+                 (unsigned int)size);
+        return 0u;
+    }
+    if (v2d_tex_build_a8(pixels, w, h, mem, size) != 0) {
+        v2d__gpu_pool_free(pool, mem);
+        return 0u;
+    }
+    v2d__gpu_pool_sync(pool, mem, size);
+    uint32_t handle = v2d__gfx_texture_create(mem, w, h, 1, 0, format_variant, pool, size);
+    if (handle == 0u) {
+        v2d__gpu_pool_free(pool, mem);
+        return 0u;
+    }
+    if (point_filter) v2d__gfx_texture_set_filter(handle, TEXTURE_FILTER_POINT);
+    v2d__gfx_texture_set_wrap(handle, TEXTURE_WRAP_CLAMP);
+    return handle;
+}
+
+void v2d__vita_texture_unload(uint32_t handle)
+{
+    if (handle == 0u) return;
+    void *data = NULL;
+    int pool = 0;
+    uint32_t slot = 0;
+    int r = v2d__gfx_texture_release(handle, &data, &pool, &slot);
+    if (r == -2) {
+        TraceLog(LOG_WARNING, "TEXTURES: unload: texture is owned by a render texture");
+        return;
+    }
+    if (r < 0) {
+        TraceLog(LOG_WARNING, "TEXTURES: unload: invalid handle 0x%08X", (unsigned int)handle);
+        return;
+    }
+    v2d__gpu_pool_free_deferred(pool, data, slot);
+}
+
 bool IsTextureValid(Texture2D texture)
 {
     return v2d__gfx_texture_is_valid(texture.id) != 0;

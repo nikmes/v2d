@@ -8,6 +8,18 @@ static V2dGfxTexture s_tex[V2D_GFX_TEXTURE_CAPACITY];
 static V2dGfxTextureStats s_stats;
 static int s_aniso_logged;
 
+static SceGxmTextureFormat gxm_format_for(int format)
+{
+    switch (format) {
+    case 1:
+        return SCE_GXM_TEXTURE_FORMAT_U8_R111; /* A8 glyph coverage in .a, rgb = 1 */
+    case 2:
+        return SCE_GXM_TEXTURE_FORMAT_U8_R000; /* alternate A8 (byte in .a, rgb = 0) */
+    default:
+        return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    }
+}
+
 static V2dGfxTexture *find_alive(uint32_t handle)
 {
     if (handle == 0u) return NULL;
@@ -69,9 +81,7 @@ uint32_t v2d__gfx_texture_create(void *data, int width, int height, int mips, in
     memset(e, 0, sizeof(*e));
     e->generation = generation;
 
-    SceGxmTextureFormat gxm_format = (format == 1)
-        ? SCE_GXM_TEXTURE_FORMAT_U8_000R
-        : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    SceGxmTextureFormat gxm_format = gxm_format_for(format);
     int ret;
     if (swizzled) {
         ret = sceGxmTextureInitSwizzled(&e->tex, data, gxm_format, (unsigned int)width,
@@ -146,9 +156,7 @@ uint32_t v2d__gfx_texture_create_external(void *data, int width, int height, int
     memset(e, 0, sizeof(*e));
     e->generation = generation;
 
-    SceGxmTextureFormat gxm_format = (format == 1)
-        ? SCE_GXM_TEXTURE_FORMAT_U8_000R
-        : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    SceGxmTextureFormat gxm_format = gxm_format_for(format);
     int ret = sceGxmTextureInitLinear(&e->tex, data, gxm_format, (unsigned int)width,
                                       (unsigned int)height, 1u);
     if (ret < 0) {

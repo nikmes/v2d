@@ -64,7 +64,7 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
                 stats->vertices += 3u;
             }
         } else if (c->kind == V2D_CMD_RUN) {
-            if (c->program == V2D_PROG_RGBA) {
+            if (c->program == V2D_PROG_RGBA || c->program == V2D_PROG_MASK) {
                 const V2dGfxTexture *t = v2d__gfx_texture_lookup(c->u.run.texture);
                 if (!t) {
                     if (stats && stats->stale_texture_logged != c->u.run.texture) {

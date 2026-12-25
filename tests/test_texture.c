@@ -225,6 +225,34 @@ static void test_pool(void)
     CHECK(v2d_pool_used(&p) == 0);
 }
 
+static void test_build_a8(void)
+{
+    uint8_t src[1024];
+    for (int i = 0; i < 1024; i++) src[i] = (uint8_t)(i & 0xFF);
+    uint8_t out[2048];
+    memset(out, 0xAA, sizeof(out));
+    CHECK(v2d_tex_level_size(32, 32, 0, 1, V2D_TEX_A8, 0) == 32u * 32u);
+    CHECK(v2d_tex_chain_size(32, 32, 1, V2D_TEX_A8, 0) == 1024u);
+    CHECK(v2d_tex_build_a8(src, 32, 32, out, sizeof(out)) == 0);
+    CHECK(memcmp(out, src, 1024) == 0);
+    CHECK(out[1024] == 0xAA);
+
+    /* NPOT width rows are padded to an 8-pixel stride; padding bytes stay zero. */
+    uint8_t small[40 * 4];
+    for (int i = 0; i < (int)sizeof(small); i++) small[i] = (uint8_t)(i + 1);
+    uint8_t small_out[64 * 4];
+    memset(small_out, 0x55, sizeof(small_out));
+    CHECK(v2d_tex_chain_size(10, 4, 1, V2D_TEX_A8, 0) == 16u * 4u);
+    CHECK(v2d_tex_build_a8(small, 10, 4, small_out, sizeof(small_out)) == 0);
+    for (int y = 0; y < 4; y++) {
+        CHECK(memcmp(small_out + y * 16, small + y * 10, 10) == 0);
+        for (int x = 10; x < 16; x++) CHECK(small_out[y * 16 + x] == 0);
+    }
+    CHECK(v2d_tex_build_a8(small, 10, 4, small_out, 10) < 0);
+    CHECK(v2d_tex_build_a8(NULL, 10, 4, small_out, sizeof(small_out)) < 0);
+    CHECK(v2d_tex_build_a8(small, 0, 4, small_out, sizeof(small_out)) < 0);
+}
+
 int main(void)
 {
     test_layout();
@@ -232,6 +260,7 @@ int main(void)
     test_build_linear_and_swizzled();
     test_premultiply();
     test_pool();
+    test_build_a8();
     if (s_failures) {
         fprintf(stderr, "test_texture: %d failure(s)\n", s_failures);
         return 1;

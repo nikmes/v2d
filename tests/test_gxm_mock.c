@@ -26,6 +26,7 @@ static const uint32_t g_solid_f[4] = { 5, 6, 7, 8 };
 static const uint32_t g_clear_v[4] = { 9, 10, 11, 12 };
 static const uint32_t g_clear_f[4] = { 13, 14, 15, 16 };
 static const uint32_t g_rgba_f[4] = { 17, 18, 19, 20 };
+static const uint32_t g_mask_f[4] = { 21, 22, 23, 24 };
 
 static int s_free_hooks;
 static void texture_free_hook(void *ctx, void *data, int pool, uint32_t slot)
@@ -63,14 +64,15 @@ int main(void)
         .clear_v = (const SceGxmProgram *)(const void *)g_clear_v,
         .clear_f = (const SceGxmProgram *)(const void *)g_clear_f,
         .rgba_f = (const SceGxmProgram *)(const void *)g_rgba_f,
+        .mask_f = (const SceGxmProgram *)(const void *)g_mask_f,
     };
 
     CHECK(v2d__gfx_programs_init(patcher, &shaders) == 0);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(gxm_mock_vp_count() == 2);
-    CHECK(gxm_mock_fragment_programs_without_blend() == 3);
-    CHECK(gxm_mock_fragment_programs_with_blend() == 10);
-    CHECK(gxm_mock_fp_count() == 13);
+    CHECK(gxm_mock_fragment_programs_without_blend() == 4);
+    CHECK(gxm_mock_fragment_programs_with_blend() == 15);
+    CHECK(gxm_mock_fp_count() == 19);
 
     /* clear VP: stride 8, one F32x2 attribute at offset 0. */
     CHECK(gxm_mock_vp_stride(0) == 8);
@@ -95,10 +97,14 @@ int main(void)
     const V2dGfxProgram *clear = v2d__gfx_program_get(V2D_PROG_CLEAR, V2D_BLEND_NONE);
     const V2dGfxProgram *rgba = v2d__gfx_program_get(V2D_PROG_RGBA, V2D_BLEND_NORMAL);
     const V2dGfxProgram *rgba_none = v2d__gfx_program_get(V2D_PROG_RGBA, V2D_BLEND_NONE);
-    CHECK(solid && solid_none && clear && rgba && rgba_none);
+    const V2dGfxProgram *mask = v2d__gfx_program_get(V2D_PROG_MASK, V2D_BLEND_NORMAL);
+    const V2dGfxProgram *mask_none = v2d__gfx_program_get(V2D_PROG_MASK, V2D_BLEND_NONE);
+    CHECK(solid && solid_none && clear && rgba && rgba_none && mask && mask_none);
     CHECK(solid->u_screen != NULL);
     CHECK(clear->u_clear_color != NULL);
     CHECK(rgba->u_screen != NULL && rgba->u_tex != NULL);
+    CHECK(mask->u_screen != NULL && mask->u_tex != NULL);
+    CHECK(mask->fp != rgba->fp && mask->fp != solid->fp);
 
     /* Blend-info mapping per fragment program. */
     {
@@ -125,12 +131,14 @@ int main(void)
         for (int i = 0; i < 5; i++) {
             const V2dGfxProgram *ps = v2d__gfx_program_get(V2D_PROG_SOLID, (uint8_t)expect[i].blend);
             const V2dGfxProgram *pr = v2d__gfx_program_get(V2D_PROG_RGBA, (uint8_t)expect[i].blend);
-            CHECK(ps && pr);
+            const V2dGfxProgram *pm = v2d__gfx_program_get(V2D_PROG_MASK, (uint8_t)expect[i].blend);
+            CHECK(ps && pr && pm);
             CHECK(ps->fp != pr->fp);
             for (int j = 0; j < i; j++) CHECK(ps->fp != fps[j]);
             fps[i] = ps->fp;
-            for (int which = 0; which < 2; which++) {
-                const void *fp = which == 0 ? (const void *)ps->fp : (const void *)pr->fp;
+            for (int which = 0; which < 3; which++) {
+                const void *fp = which == 0 ? (const void *)ps->fp
+                                            : (which == 1 ? (const void *)pr->fp : (const void *)pm->fp);
                 int mask = 0, cfunc = 0, afunc = 0, csrc = 0, cdst = 0, asrc = 0, adst = 0;
                 CHECK(gxm_mock_fp_blend(fp, &mask, &cfunc, &afunc, &csrc, &cdst, &asrc, &adst) == 1);
                 CHECK(mask == SCE_GXM_COLOR_MASK_ALL);
@@ -367,10 +375,48 @@ int main(void)
     CHECK(gxm_mock_texture_u_addr() == SCE_GXM_TEXTURE_ADDR_MIRROR_CLAMP);
     CHECK(gxm_mock_texture_v_addr() == SCE_GXM_TEXTURE_ADDR_MIRROR_CLAMP);
 
+    /* A8 glyph atlas texture: U8_R111, linear, POINT/CLAMP, then a mask run. */
+    static uint8_t a8mem[64 * 64];
+    uint32_t a8 = v2d__gfx_texture_create(a8mem, 64, 64, 1, 0, 1, 0, sizeof(a8mem));
+    CHECK(a8 != 0u);
+    CHECK(gxm_mock_last_texture_format() == SCE_GXM_TEXTURE_FORMAT_U8_R111);
+    CHECK(v2d__gfx_texture_set_filter(a8, TEXTURE_FILTER_POINT) == 0);
+    CHECK(v2d__gfx_texture_set_wrap(a8, TEXTURE_WRAP_CLAMP) == 0);
+    CHECK(gxm_mock_texture_min_filter() == SCE_GXM_TEXTURE_FILTER_POINT);
+    CHECK(gxm_mock_texture_mag_filter() == SCE_GXM_TEXTURE_FILTER_POINT);
+    CHECK(gxm_mock_texture_u_addr() == SCE_GXM_TEXTURE_ADDR_CLAMP);
+    static uint8_t m_vmem[4096];
+    static uint8_t m_cmem[1024];
+    gxm_mock_register_buffer(m_vmem, sizeof(m_vmem));
+    V2dBatch mbatch;
+    v2d_batch_init(&mbatch, m_vmem, sizeof(m_vmem), m_cmem, sizeof(m_cmem), 960, 544);
+    v2d_batch_set_state(&mbatch, V2D_PROG_MASK, V2D_BLEND_NORMAL);
+    v2d_batch_set_texture(&mbatch, a8);
+    CHECK(v2d_batch_add_quad(&mbatch, 0, 0, 10, 10, 0xFFFFFFFFu) == 0);
+    v2d_batch_flush(&mbatch);
+    CHECK(v2d_batch_command_count(&mbatch) == 1u);
+    CHECK(v2d_batch_commands(&mbatch)[0].program == V2D_PROG_MASK);
+    CHECK(v2d_batch_commands(&mbatch)[0].u.run.texture == a8);
+    int binds = gxm_mock_texture_bind_calls();
+    v2d__gfx_state_reset(&st);
+    v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+    V2dGfxStats mstats;
+    memset(&mstats, 0, sizeof(mstats));
+    v2d__gfx_submit(ctx, &st, m_vmem, v2d_batch_commands(&mbatch), 1, g_ib, g_clear_geom,
+                    g_clear_geom + 64, 960, 544, &mstats);
+    CHECK(gxm_mock_error_count() == 0);
+    CHECK(mstats.draw_calls == 1u && mstats.vertices == 4u);
+    CHECK(gxm_mock_texture_bind_calls() == binds + 1);
+    CHECK(gxm_mock_current_fp() == (const void *)mask->fp);
+    /* Alternate A8 variant maps to U8_R000. */
+    uint32_t a8b = v2d__gfx_texture_create(a8mem, 64, 64, 1, 0, 2, 0, sizeof(a8mem));
+    CHECK(a8b != 0u);
+    CHECK(gxm_mock_last_texture_format() == SCE_GXM_TEXTURE_FORMAT_U8_R000);
+
     /* Linear NPOT texture. */
     uint32_t th2 = v2d__gfx_texture_create(texmem + 1024, 40, 24, 1, 0, 0, 0, 4096);
     CHECK(th2 != 0u);
-    CHECK(gxm_mock_texture_linear_count() == 1);
+    CHECK(gxm_mock_texture_linear_count() == 3); /* a8, a8b, th2 */
 
     /* Release: handle is dead immediately; stale draws are skipped and logged once. */
     void *rdata = NULL;
@@ -382,6 +428,8 @@ int main(void)
     int draws_before = gxm_mock_draw_count();
     int binds_before = gxm_mock_texture_bind_calls();
     tstats.stale_texture_logged = 0;
+    v2d__gfx_state_reset(&st);
+    v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
                     g_clear_geom + 64, 960, 544, &tstats);
     CHECK(gxm_mock_draw_count() == draws_before);
@@ -397,11 +445,11 @@ int main(void)
 
     V2dGfxTextureStats tstx;
     v2d__gfx_texture_stats(&tstx);
-    CHECK(tstx.live == 2u); /* th2 and th3 */
+    CHECK(tstx.live == 4u); /* th2, th3, a8, a8b */
 
     s_free_hooks = 0;
     v2d__gfx_textures_shutdown(texture_free_hook, &s_free_hooks);
-    CHECK(s_free_hooks == 2);
+    CHECK(s_free_hooks == 4);
     v2d__gfx_texture_stats(&tstx);
     CHECK(tstx.live == 0u && tstx.bytes == 0u);
     CHECK(gxm_mock_error_count() == 0);

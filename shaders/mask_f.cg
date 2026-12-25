@@ -1,0 +1,7 @@
+/* v2d mask fragment program: A8 glyph coverage (.a) x premultiplied vertex tint. */
+half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,
+           uniform sampler2D uTex : TEXUNIT0) : COLOR
+{
+    half4 t = (half4)tex2D(uTex, vUV);
+    return half4(vColor.rgb * t.a, vColor.a * t.a);
+}

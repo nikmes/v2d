@@ -243,6 +243,29 @@ GXM single-channel texture formats use A,B,G,R suffix order: `A8 = U8_R000`,
 `R8 = U8_000R`, `U8_R111` samples `(1,1,1,coverage)` (byte in alpha) — the format a glyph
 atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 
+## Text and fonts on GXM (from v2d Sprint 06)
+
+- Single-channel GXM textures use A,B,G,R suffix order: `A8 = U8_R000`, `R8 = U8_000R`,
+  `U8_R111` = rgb 1 with byte in `.a`. Both `U8_R000` and `U8_R111` sample coverage in
+  `.a` on hardware (verified); a mask shader `half4(vColor.rgb*t.a, vColor.a*t.a)`
+  works for premultiplied tints. `[measured: fw 3.70]`
+- Linear POT A8 pages (row-major, 1 mip, POINT/CLAMP) need no 8bpp swizzle formula and
+  sample upright 1:1; 1024×1024 = 1 MiB per page. `[measured: fw 3.70]`
+- Rasterize glyphs at **load time** (stb_truetype into A8 pages), never on first draw:
+  on-demand rasterization allocates and uploads inside the frame loop. Draw/measure
+  must be pure table lookups; whitespace needs no atlas cell. `[derived]`
+- An embedded default font costs one 1 MiB atlas page in every app from `InitWindow`;
+  expect texture stats `created/freed` +1 and `peak` ≥ 1 MiB even for non-text
+  examples. Unload fonts before shutdown texture reporting. `[measured: fw 3.70]`
+- Compute text probe positions on the host from stb_truetype metrics (centre a U+2588
+  block on the probe; use a big 'F' for orientation where a vertical flip changes the
+  probe from 255 to 0), and predict premultiplied blend words (white alpha 128 over
+  bg (20,20,30) → `0xFF8F8A8A`). `[measured: fw 3.70]`
+- raylib 6.2 font semantics: found-only glyphs, `baseSize = fontSize`, glyph padding 4,
+  advance `advanceX*scale + spacing` (spacing unscaled), line step
+  `fontSize + textLineSpacing` (default 2), `DrawFPS` `"%2i FPS"` size 20 LIME/ORANGE/
+  RED; `IsFontValid` stays true on a stale `Font` value after unload. `[public: raylib 6.2]`
+
 ## Pitfalls (seeded from v2d)
 
 - Aligned buffer helper must reserve room for its bookkeeping word — writing at `p[-1]` of a
@@ -284,6 +307,10 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   `DrawFPS` numbers differ between the two algorithms.
 - `DrawTextureNPatch`/`DrawRectangleLinesEx` edge rules changed between raylib versions;
   re-read the current body before calling a port "compatible".
+- A8 format names are easy to invert: `U8_000R` is R8 (red), `A8` is `U8_R000`; for a
+  white-plus-coverage mask texture use `U8_R111` (LL-035).
+- Glyph atlas pages are owned textures: if you unload a font, free its pages through the
+  fence-deferred texture path or `textures: live` will never reach 0.
 
 ## Where the full material lives during v2d development
 

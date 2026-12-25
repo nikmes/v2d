@@ -33,6 +33,7 @@ int gxm_mock_stencil_event_ref(int index);
 int gxm_mock_stencil_ref_calls(void);
 int gxm_mock_texture_swizzled_count(void);
 int gxm_mock_texture_linear_count(void);
+unsigned gxm_mock_last_texture_format(void);
 int gxm_mock_texture_bind_calls(void);
 int gxm_mock_texture_validate_calls(void);
 int gxm_mock_texture_min_filter(void);

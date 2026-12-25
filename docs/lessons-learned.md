@@ -490,3 +490,67 @@ assertions for outline thickness/fill fallbacks/raw zoom), `ctest` 17/17; Vita b
 **Action:** `src/core/v2d_shapes.c`, `v2d_color.c`, `v2d_camera.c`, `v2d_time.c/.h`,
 `src/platform/vita/v2d_vita_window.c`; tests `test_time.c`, `test_math_color.c`,
 `test_shapes.c`; design D-031/D-034; recipe `raylib-62-compatibility-audit.md`.
+
+### LL-035 — GXM A8 format naming + linear glyph atlas verified on hardware
+
+GXM single-channel formats use suffix order A,B,G,R: `A8 = U8_R000` (byte in `.a`,
+rgb 0), `R8 = U8_000R` (byte in `.r`), `U8_R111` (rgb 1, byte in `.a`). The S06-T0
+`text_spike` example drew the same 256×256 quadrant coverage pattern (255/128/64)
+with `U8_R111` and `U8_R000`, linearly laid out (row-major, POT, no swizzle) at
+POINT/CLAMP through `mask_f` (`half4(vColor.rgb * t.a, vColor.a * t.a)`). Both formats
+put the byte in alpha on hardware and every probe matched: `0xFF000080` (premultiplied
+red alpha-128 × 255 coverage), `0xFF000020` (× 64), `0xFF404040` (white × 64),
+`0xFF808080` (white × 128). v2d uses `U8_R111` for glyph atlases. Linear POT removes
+the need for an 8bpp swizzle formula; 1024×1024 = 1 MiB per page.
+**Evidence:** `text_spike` log `framebuffer check: pixel0=0xFF000080
+probe_100_100=0xFF000080 center=0xFF404040 probe_700_400=0xFF404040`;
+`framebuffer extra: probe_240_420=0xFF000020 probe_760_150=0xFF808080`;
+`textures: live=0 bytes=0 peak=1179648 created=3 freed=3`; `test_gxm_mock` checks the
+`U8_R111`/`U8_R000` descriptor formats and mask run.
+**Action:** `src/gfx/vita/v2d_gfx_texture.c` (`gxm_format_for`), `shaders/mask_f.cg`,
+`src/core/v2d_texload.c` (`v2d_tex_build_a8`); recipe `gxm-a8-glyph-atlases-and-mask-shader.md`.
+
+### LL-036 — Fonts are rasterized at load time; default font costs 1 MiB in every app
+
+Text follows raylib 6.2 semantics without lazy rasterization: `LoadFontEx`/`LoadFont`/
+`LoadFontFromMemory` rasterize the requested codepoints once at `baseSize` (STB
+metrics: `scale = stbtt_ScaleForPixelHeight`, `advance = (int)(adv*scale)`,
+`offsetY = box_y0 + (int)(ascent*scale)`, found-only glyphs), pack them into
+1024×1024 linear A8 pages (`padding = 4`, shelf packer, cap 8 pages) and upload them
+before returning. Draw/measure only read the glyph table, so the frame path never
+allocates or uploads (D-014). The embedded DejaVu Sans subset (197 codepoints,
+26,892 B, Bitstream Vera licence) builds the default font at `InitWindow` into one
+1 MiB page; every example now shows `textures: created/freed` +1 and `peak` ≥ 1 MiB
+even when it draws no text. Whitespace glyphs carry advance only (no atlas cell).
+`IsFontValid` stays field-based (raylib semantics) after `UnloadFont`; stale handles
+are rejected by the registry lookup and fall back to the default font (logged once).
+**Evidence:** `test_font` (metrics/bitmap vs direct stb_truetype, padding rings zero,
+no cell overlap, multi-page + cap overflow), `test_text` (load/unload/stats, multi-page
+run split), hardware `text_font_loading` (`64 px | 197 glyphs | 1 page`,
+`128 px | 1 glyph`, `32 px | 95 glyphs`, peak 4 MiB, live 0) and `text_soak`
+(`fonts=2 glyphs=292 pages=2 bytes=2097152` stable for 3600 frames, after unload
+`fonts=1 ... bytes=1048576`, shutdown `text: fonts=0 ...`).
+**Action:** `src/core/v2d_font.c/.h`, `src/platform/vita/v2d_vita_text.c`,
+`tools/subset_font.py`, `tools/embed_blob.py`, `third_party/fonts/`;
+recipe `vita-font-loading-and-ttf-subset.md`.
+
+### LL-037 — Text pipeline, host-computed probes and soak stability
+
+The 19-program pipeline (clear 1 + solid 6 + rgba 6 + mask 6, patcher buffer 256 KiB)
+draws glyphs as `mask` runs keyed by the page texture handle (runs split on page/page
+change, order preserved). Probe positions for examples were computed on the host from
+the stb_truetype reference instead of guessed: a U+2588 block centred on a probe at
+128 px (default font) or 64 px (loaded font) gives 255 coverage, and a loaded-font
+'F' (base 128, drawn 256 at (660,200)) puts 255 coverage on probe_700_400 while a
+vertical flip would leave it background — that is the orientation check. Alpha-128
+tint over bg (20,20,30) gives premultiplied 128 + bg·(127/255) = `0xFF8F8A8A`.
+Hardware results: `text_simple` 60.08 fps, `text_unicode` 60.04 fps (measure
+`92.0x72.0` = fontSize + 2·(fontSize+6)), `text_font_loading` 58.94 fps avg with asset
+load, `text_soak` 3600 frames / 60.111 s / 59.89 fps avg with stable counters; all
+probes matched the host-computed words. Regressions (`hello_pipeline`,
+`core_render_texture`, `textures_basic`) kept their previous probes.
+**Evidence:** `test_text` (quad layout/UV/tint, measure vs advances, DrawFPS colours),
+`test_gxm_mock` (19 FPs), hardware probe table and soak log in the S06 sprint notes.
+**Action:** `src/core/v2d_text.c/.h`, `src/gfx/vita/v2d_gfx_program.c`,
+`src/gfx/vita/v2d_gfx_submit.c`, `examples/text_*`; recipe
+`raylib-text-metrics-and-probes.md`.

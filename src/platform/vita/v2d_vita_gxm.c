@@ -540,7 +540,7 @@ int v2d__gxm_init(void)
         goto fail;
     }
 
-    const unsigned int patcher_buffer_size = 128u * 1024u;
+    const unsigned int patcher_buffer_size = 256u * 1024u;
     const unsigned int patcher_usse_size = 64u * 1024u;
     g.patcher_buffer = v2d__gpu_alloc("v2d_patcher_buf", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
                                       patcher_buffer_size, &g.patcher_buffer_uid, 1);
@@ -585,8 +585,9 @@ int v2d__gxm_init(void)
         shaders.clear_v = (const SceGxmProgram *)v2d__shader_blob("clear_v", &blob_size);
         shaders.clear_f = (const SceGxmProgram *)v2d__shader_blob("clear_f", &blob_size);
         shaders.rgba_f = (const SceGxmProgram *)v2d__shader_blob("rgba_f", &blob_size);
+        shaders.mask_f = (const SceGxmProgram *)v2d__shader_blob("mask_f", &blob_size);
         if (!shaders.quad_v || !shaders.solid_f || !shaders.clear_v || !shaders.clear_f ||
-            !shaders.rgba_f) {
+            !shaders.rgba_f || !shaders.mask_f) {
             v2d__log("GXM: missing shader blob");
             goto fail;
         }
@@ -597,6 +598,10 @@ int v2d__gxm_init(void)
     }
 
     g.initialized = 1;
+    if (v2d__text_init() < 0) {
+        v2d__log("GXM: text init failed");
+        goto fail;
+    }
     v2d__log("GXM: ready (%dx%d stride %d, %d display buffers)", V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT,
              V2D_SCREEN_STRIDE, V2D_DISPLAY_COUNT);
     return 0;
@@ -893,6 +898,8 @@ void v2d__gxm_shutdown(void)
     }
     v2d__log("render targets: live=%u", v2d__gfx_rt_live_count());
     v2d__gfx_rt_shutdown();
+
+    v2d__text_shutdown();
 
     if (v2d_defer_pending(&g.tex_defer)) {
         v2d_defer_drain(&g.tex_defer, defer_texture_cb);

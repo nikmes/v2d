@@ -1,6 +1,6 @@
 # Sprint 06 — Text and fonts
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S04, S05 · Deliverable: TrueType
+> Status: done (2026-12-25) · Depends on: S04, S05 · Deliverable: TrueType
 > font loading, A8 glyph atlases, raylib `DrawText`/`DrawTextEx`/`MeasureText*`/
 > `DrawFPS`, embedded default font
 
@@ -108,42 +108,44 @@ rasterization (see Review finding 3), mipmaps for atlases, swizzled 8bpp layout.
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S06-T0 | **A8 atlas + mask spike (hardware, before the API):** create a small POT linear A8 texture (e.g. 256×256, 64 KiB) using the legacy A8 format `SCE_GXM_TEXTURE_FORMAT_U8_R000` (byte in alpha; confirmed from `gxm.h` aliases: `A8 = U8_R000`, `R8 = U8_000R`) and `U8_R111` (sampled RGB=1, A=coverage), linear layout, no mips; upload an asymmetric coverage pattern (distinct blocks: 0, 64, 128, 255, plus a top-left L-shape) and draw it full-screen with the new `mask_f` shader (`half4(vColor.rgb*t.a, vColor.a*t.a)`) under `BLEND_ALPHA`; probe expected pixels for both formats at 4+ positions (orientation, coverage → premultiplied tint, alpha-tint 128 case); confirm `U8_R111` samples as (1,1,1,coverage) and `U8_R000` as (0,0,0,coverage), POINT vs LINEAR filter on a 1:1 draw, and `sceGxmTextureValidate` acceptance; log probe words and chosen format/layout | hardware probes match expected premultiplied words for the chosen format; log records format, layout, filter, probe words; decision written into review notes; no full text API yet | planned |
-| S06-T1 | **Vendor stb_truetype + portable font core:** add `third_party/stb/stb_truetype.h` (same pinned stb commit as stb_image, licence kept, README updated, `STB_TRUETYPE_IMPLEMENTATION` in one TU); `third_party/NOTICE` (stb + DejaVu licence/provenance); `src/core/v2d_font.c/.h`: parse TTF from memory (`stbtt_InitFont`), resolve codepoint list → glyph table (6.2 semantics: only `stbtt_FindGlyphIndex > 0` glyphs stored, `glyphCount = found`; default list 32..126 when `codepoints == NULL`/count 0); rasterize each glyph once at `baseSize` with the raylib formulas (scale, advance truncation, `offsetY += (int)(ascent*scale)`, space = empty image with advance); `'?'` fallback index lookup; UTF-8 decoder matching `GetCodepointNext` (invalid byte → `'?'`, size 1); shelf atlas packer over 1024×1024 A8 pages with `padding = 4` cells (rec = inner glyph rect; padding rows/cols zero), page count computed from glyph set at load, cap 8 pages (log + skip overflow); texture-provider callback (`create_page(data,w,h)` / `destroy_page`) so host tests use a fake provider; no allocation outside load/unload | `tests/test_font.c`: metrics (advance/offset/size/ascent) equal a direct stb_truetype reference for known glyphs; 6.2 found-only glyph count; space handling; `'?'` fallback; UTF-8 valid/invalid/2–4 byte cases; atlas pages have no overlapping padded cells and stay in bounds; padding cells are zero; a glyph set large enough to overflow 1024² allocates page 2; cap/overflow logs; deterministic layout for a fixed input | planned |
-| S06-T2 | **A8 texture path + `mask` fragment program + mock:** implement `v2d_tex_build_a8` (linear POT row-major copy, row stride = width since 1024 POT; validate size = w*h) and A8 layout tests; map `V2D_TEX_A8` → `SCE_GXM_TEXTURE_FORMAT_U8_111R`-or-`U8_R111` per T0 (fix the placeholder: legacy A8 is `U8_R000`, legacy R8 is `U8_000R`); `v2d__gfx_texture_create` for A8 accepts filter/wrap (atlas pages: POINT, CLAMP) and 1 mip; add `shaders/mask_f.cg` (`uniform sampler2D uTex : TEXUNIT0`; returns `half4(vColor.rgb * t.a, vColor.a * t.a)`), add `V2D_PROG_MASK = 3` (`V2D_PROG_COUNT = 4`), create `mask` × 6 blends like solid/rgba (total fragment programs 19: clear 1 + solid 6 + rgba 6 + mask 6; vertex programs 2); validate sampler resource index 0; raise patcher buffer 128 → 256 KiB and log the allocation; extend mock (`U8_R000`/`U8_R111` constants, mask FP blend-info recording, `uTex` sampler param, expected FP count 19) | `test_gxm_mock`: 19 fragment programs with correct blend info (mask × 6 matches the D-029 mapping), mask sampler param validation, A8 texture descriptor format/filter/wrap/mips, external A8 create/retire; `test_texture`: `v2d_tex_build_a8` copies rows, rejects size mismatch, `v2d_tex_level_size/chain_size` for A8 linear; Vita build + `check_no_gl.sh` pass | planned |
-| S06-T3 | **Font registry, load/unload, embedded default font:** vendor `third_party/fonts/DejaVuSans-subset.ttf` (DejaVu Sans subset: ASCII 0x20–0x7E, Latin-1 0xA0–0xFF, U+2588, U+2192, U+2665, U+2022, U+2605, U+2713 — all 197 codepoints verified present; subset 26,892 bytes, 229 glyphs via fontTools 4.46.0) with `third_party/fonts/LICENSE` (Bitstream Vera licence + DejaVu provenance), `PROVENANCE.md` (source file sha256, tool version, codepoint list) and committed `tools/subset_font.py` reproducing the subset; public `Font`/`GlyphInfo` in `include/raylib.h` and `GetFontDefault`, `LoadFont`, `LoadFontEx`, `LoadFontFromMemory`, `UnloadFont`, `IsFontValid`, `TextFormat`; `src/platform/vita/v2d_vita_text.c`: font registry keyed by the page-0 texture handle (generation handle; internal entry holds glyph table, page handles, `V2dFontTex` provider); `LoadFontEx` allocates recs/glyphs arrays (`glyphCount` entries, `IS_FONT_VALID`-compatible; `glyphs[i].image` zeroed — images are not kept in RAM, documented), creates pages via the CDRAM pool + texture registry (A8, POINT, CLAMP, 1 mip); `font.texture` = page 0; glyphs on pages > 0 are addressed internally by page index (`recs`/`glyphs` expose page-0 coordinates; multi-page glyph `recs` are zero, documented); missing file/invalid TTF → warning + `GetFontDefault()`; `UnloadFont` kills the handle immediately, retires atlas pages through the existing fence-deferred texture path (new font-defer queue if needed), frees recs/glyphs; `GetFontDefault` returns the embedded font (baseSize 10, padding 4, POINT, all 197 glyphs, 1024×1024 page), created once on first use after `InitWindow` (and at `InitWindow` to log at startup); `fonts:`/`text:` counters | host/mock: font registry create/resolve/unload/stale-handle; default font loads with no files and logs glyph/page counts; `IsFontValid`; LoadFont default parameters (32, 95, padding 4); LoadFontEx codepoint subset and found-only glyphCount; deferred page release; shutdown leaves `textures: live=0` | planned |
-| S06-T4 | **Text drawing and measuring:** `src/core/v2d_text.c` (portable layout/draw over the batcher + font glyph table): `DrawText`, `DrawTextEx`, `DrawTextCodepoint`, `MeasureText`, `MeasureTextEx`, `SetTextLineSpacing`, `TextFormat`, `DrawFPS` with the exact 6.2 formulas pinned above; glyph quads reuse the sprite quad path with the `mask` program and the active blend (premultiplied vertex tint × coverage); each glyph records src/dst rects with `glyphPadding` expansion and samples the glyph's atlas page (batch key texture = page handle; draws consecutive same-page glyphs without splitting, page change splits the run); UTF-8 decode in the core; line breaks and line spacing; `DrawFPS` uses default font size 20 and `TextFormat("%2i FPS", GetFPS())` with LIME/ORANGE/RED; no allocation, no file I/O and no lock in draw/measure | `tests/test_text.c`: quad order, dst positions, src rects/UVs, tint for ASCII and UTF-8 strings; `MeasureTextEx` equals drawn extents for single/multi-line and spacing cases; `SetTextLineSpacing` affects both draw and measure; `DrawText` min-size 10 and spacing rule; default-font fallback when `texture.id == 0`; invalid UTF-8 → `'?'`; `DrawFPS` emits the formatted string; strided glyphs across two pages split runs and keep order; `TextFormat` basic formatting/truncation | planned |
-| S06-T5 | **Lifetime, stats and soak:** shutdown log `text: fonts=%u glyphs=%u pages=%u bytes=%u` (live fonts, total glyphs, live atlas pages, atlas bytes) alongside `textures: live=...`; `v2d_font` stats accessor; verify `UnloadFont` while drawing (deferred page release, handle dead immediately, subsequent draws fall back/log); 60 s text-heavy soak example (`text_soak`, 3600 frames) using default font + one loaded font, drawing many strings per frame, logging `text:` counters every 600 frames and at shutdown; counters stable after warmup, no packet/heap growth (`textures: live=0`, `text: fonts=0 ... pages=0 bytes=0` after unload) | mock test: font unload retires pages via fence and frees recs/glyphs once; soak on hardware: log shows stable glyph/page/bytes and counts, clean shutdown; host test: no allocations in draw path (fake allocator counter) | planned |
-| S06-T6 | **Examples and hardware evidence:** `examples/text_simple` (default font: `DrawText` sample lines, `DrawFPS(10,10)`, large U+2588 block tinted (255,0,0,255) over a known background + a second block tinted (255,255,255,128) over black, large "L" orientation markers — probe coordinates/expected words computed from the host reference test, not guessed); `examples/text_font_loading` (load `assets/DejaVuSans-subset.ttf` via `APP_FILES` at size 64 with `LoadFontEx` and via `LoadFont`; draw; log glyph/page counts and `IsFontValid`; unload both and log `textures: live=0`; `deploy.sh install` once); `examples/text_unicode` (UTF-8 Latin-1 + symbols → × ÷ ± ° © ½ ♥ █, newline + `SetTextLineSpacing`, `MeasureTextEx` logged and compared to drawn extents; probes on a block glyph tint); `examples/text_soak` (60 s, `--log-wait=70`); run S02–S05 regressions; record device/firmware/clocks/build id + probe words + `text:`/`textures:` lines | all examples build and pass `check_vpk.py`; probes match expected words on hardware; 60 fps; clean shutdown; regressions unchanged; evidence in sprint notes | planned |
-| S06-T7 | **Docs close:** `docs/design.md` (5.4 mask program/19 FPs/patcher, 5.5 text pipeline, D-031..D-033), `docs/sprints/README.md`/`plan.md` status, `docs/lessons-learned.md` entries with evidence, `docs/recipes/` (A8 glyph atlases + mask shader; font loading/unload lifecycle; raylib text metrics/probe recipe), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 06 section; commit | sprint note + lessons + recipes + skill updated; commit clean | planned |
+| S06-T0 | **A8 atlas + mask spike (hardware, before the API):** create a small POT linear A8 texture (e.g. 256×256, 64 KiB) using the legacy A8 format `SCE_GXM_TEXTURE_FORMAT_U8_R000` (byte in alpha; confirmed from `gxm.h` aliases: `A8 = U8_R000`, `R8 = U8_000R`) and `U8_R111` (sampled RGB=1, A=coverage), linear layout, no mips; upload an asymmetric coverage pattern (distinct blocks: 0, 64, 128, 255, plus a top-left L-shape) and draw it full-screen with the new `mask_f` shader (`half4(vColor.rgb*t.a, vColor.a*t.a)`) under `BLEND_ALPHA`; probe expected pixels for both formats at 4+ positions (orientation, coverage → premultiplied tint, alpha-tint 128 case); confirm `U8_R111` samples as (1,1,1,coverage) and `U8_R000` as (0,0,0,coverage), POINT vs LINEAR filter on a 1:1 draw, and `sceGxmTextureValidate` acceptance; log probe words and chosen format/layout | hardware probes match expected premultiplied words for the chosen format; log records format, layout, filter, probe words; decision written into review notes; no full text API yet | done |
+| S06-T1 | **Vendor stb_truetype + portable font core:** add `third_party/stb/stb_truetype.h` (same pinned stb commit as stb_image, licence kept, README updated, `STB_TRUETYPE_IMPLEMENTATION` in one TU); `third_party/NOTICE` (stb + DejaVu licence/provenance); `src/core/v2d_font.c/.h`: parse TTF from memory (`stbtt_InitFont`), resolve codepoint list → glyph table (6.2 semantics: only `stbtt_FindGlyphIndex > 0` glyphs stored, `glyphCount = found`; default list 32..126 when `codepoints == NULL`/count 0); rasterize each glyph once at `baseSize` with the raylib formulas (scale, advance truncation, `offsetY += (int)(ascent*scale)`, space = empty image with advance); `'?'` fallback index lookup; UTF-8 decoder matching `GetCodepointNext` (invalid byte → `'?'`, size 1); shelf atlas packer over 1024×1024 A8 pages with `padding = 4` cells (rec = inner glyph rect; padding rows/cols zero), page count computed from glyph set at load, cap 8 pages (log + skip overflow); texture-provider callback (`create_page(data,w,h)` / `destroy_page`) so host tests use a fake provider; no allocation outside load/unload | `tests/test_font.c`: metrics (advance/offset/size/ascent) equal a direct stb_truetype reference for known glyphs; 6.2 found-only glyph count; space handling; `'?'` fallback; UTF-8 valid/invalid/2–4 byte cases; atlas pages have no overlapping padded cells and stay in bounds; padding cells are zero; a glyph set large enough to overflow 1024² allocates page 2; cap/overflow logs; deterministic layout for a fixed input | done |
+| S06-T2 | **A8 texture path + `mask` fragment program + mock:** implement `v2d_tex_build_a8` (linear POT row-major copy, row stride = width since 1024 POT; validate size = w*h) and A8 layout tests; map `V2D_TEX_A8` → `SCE_GXM_TEXTURE_FORMAT_U8_111R`-or-`U8_R111` per T0 (fix the placeholder: legacy A8 is `U8_R000`, legacy R8 is `U8_000R`); `v2d__gfx_texture_create` for A8 accepts filter/wrap (atlas pages: POINT, CLAMP) and 1 mip; add `shaders/mask_f.cg` (`uniform sampler2D uTex : TEXUNIT0`; returns `half4(vColor.rgb * t.a, vColor.a * t.a)`), add `V2D_PROG_MASK = 3` (`V2D_PROG_COUNT = 4`), create `mask` × 6 blends like solid/rgba (total fragment programs 19: clear 1 + solid 6 + rgba 6 + mask 6; vertex programs 2); validate sampler resource index 0; raise patcher buffer 128 → 256 KiB and log the allocation; extend mock (`U8_R000`/`U8_R111` constants, mask FP blend-info recording, `uTex` sampler param, expected FP count 19) | `test_gxm_mock`: 19 fragment programs with correct blend info (mask × 6 matches the D-029 mapping), mask sampler param validation, A8 texture descriptor format/filter/wrap/mips, external A8 create/retire; `test_texture`: `v2d_tex_build_a8` copies rows, rejects size mismatch, `v2d_tex_level_size/chain_size` for A8 linear; Vita build + `check_no_gl.sh` pass | done |
+| S06-T3 | **Font registry, load/unload, embedded default font:** vendor `third_party/fonts/DejaVuSans-subset.ttf` (DejaVu Sans subset: ASCII 0x20–0x7E, Latin-1 0xA0–0xFF, U+2588, U+2192, U+2665, U+2022, U+2605, U+2713 — all 197 codepoints verified present; subset 26,892 bytes, 229 glyphs via fontTools 4.46.0) with `third_party/fonts/LICENSE` (Bitstream Vera licence + DejaVu provenance), `PROVENANCE.md` (source file sha256, tool version, codepoint list) and committed `tools/subset_font.py` reproducing the subset; public `Font`/`GlyphInfo` in `include/raylib.h` and `GetFontDefault`, `LoadFont`, `LoadFontEx`, `LoadFontFromMemory`, `UnloadFont`, `IsFontValid`, `TextFormat`; `src/platform/vita/v2d_vita_text.c`: font registry keyed by the page-0 texture handle (generation handle; internal entry holds glyph table, page handles, `V2dFontTex` provider); `LoadFontEx` allocates recs/glyphs arrays (`glyphCount` entries, `IS_FONT_VALID`-compatible; `glyphs[i].image` zeroed — images are not kept in RAM, documented), creates pages via the CDRAM pool + texture registry (A8, POINT, CLAMP, 1 mip); `font.texture` = page 0; glyphs on pages > 0 are addressed internally by page index (`recs`/`glyphs` expose page-0 coordinates; multi-page glyph `recs` are zero, documented); missing file/invalid TTF → warning + `GetFontDefault()`; `UnloadFont` kills the handle immediately, retires atlas pages through the existing fence-deferred texture path (new font-defer queue if needed), frees recs/glyphs; `GetFontDefault` returns the embedded font (baseSize 10, padding 4, POINT, all 197 glyphs, 1024×1024 page), created once on first use after `InitWindow` (and at `InitWindow` to log at startup); `fonts:`/`text:` counters | host/mock: font registry create/resolve/unload/stale-handle; default font loads with no files and logs glyph/page counts; `IsFontValid`; LoadFont default parameters (32, 95, padding 4); LoadFontEx codepoint subset and found-only glyphCount; deferred page release; shutdown leaves `textures: live=0` | done |
+| S06-T4 | **Text drawing and measuring:** `src/core/v2d_text.c` (portable layout/draw over the batcher + font glyph table): `DrawText`, `DrawTextEx`, `DrawTextCodepoint`, `MeasureText`, `MeasureTextEx`, `SetTextLineSpacing`, `TextFormat`, `DrawFPS` with the exact 6.2 formulas pinned above; glyph quads reuse the sprite quad path with the `mask` program and the active blend (premultiplied vertex tint × coverage); each glyph records src/dst rects with `glyphPadding` expansion and samples the glyph's atlas page (batch key texture = page handle; draws consecutive same-page glyphs without splitting, page change splits the run); UTF-8 decode in the core; line breaks and line spacing; `DrawFPS` uses default font size 20 and `TextFormat("%2i FPS", GetFPS())` with LIME/ORANGE/RED; no allocation, no file I/O and no lock in draw/measure | `tests/test_text.c`: quad order, dst positions, src rects/UVs, tint for ASCII and UTF-8 strings; `MeasureTextEx` equals drawn extents for single/multi-line and spacing cases; `SetTextLineSpacing` affects both draw and measure; `DrawText` min-size 10 and spacing rule; default-font fallback when `texture.id == 0`; invalid UTF-8 → `'?'`; `DrawFPS` emits the formatted string; strided glyphs across two pages split runs and keep order; `TextFormat` basic formatting/truncation | done |
+| S06-T5 | **Lifetime, stats and soak:** shutdown log `text: fonts=%u glyphs=%u pages=%u bytes=%u` (live fonts, total glyphs, live atlas pages, atlas bytes) alongside `textures: live=...`; `v2d_font` stats accessor; verify `UnloadFont` while drawing (deferred page release, handle dead immediately, subsequent draws fall back/log); 60 s text-heavy soak example (`text_soak`, 3600 frames) using default font + one loaded font, drawing many strings per frame, logging `text:` counters every 600 frames and at shutdown; counters stable after warmup, no packet/heap growth (`textures: live=0`, `text: fonts=0 ... pages=0 bytes=0` after unload) | mock test: font unload retires pages via fence and frees recs/glyphs once; soak on hardware: log shows stable glyph/page/bytes and counts, clean shutdown; host test: no allocations in draw path (fake allocator counter) | done |
+| S06-T6 | **Examples and hardware evidence:** `examples/text_simple` (default font: `DrawText` sample lines, `DrawFPS(10,10)`, large U+2588 block tinted (255,0,0,255) over a known background + a second block tinted (255,255,255,128) over black, large "L" orientation markers — probe coordinates/expected words computed from the host reference test, not guessed); `examples/text_font_loading` (load `assets/DejaVuSans-subset.ttf` via `APP_FILES` at size 64 with `LoadFontEx` and via `LoadFont`; draw; log glyph/page counts and `IsFontValid`; unload both and log `textures: live=0`; `deploy.sh install` once); `examples/text_unicode` (UTF-8 Latin-1 + symbols → × ÷ ± ° © ½ ♥ █, newline + `SetTextLineSpacing`, `MeasureTextEx` logged and compared to drawn extents; probes on a block glyph tint); `examples/text_soak` (60 s, `--log-wait=70`); run S02–S05 regressions; record device/firmware/clocks/build id + probe words + `text:`/`textures:` lines | all examples build and pass `check_vpk.py`; probes match expected words on hardware; 60 fps; clean shutdown; regressions unchanged; evidence in sprint notes | done |
+| S06-T7 | **Docs close:** `docs/design.md` (5.4 mask program/19 FPs/patcher, 5.5 text pipeline, D-031..D-033), `docs/sprints/README.md`/`plan.md` status, `docs/lessons-learned.md` entries with evidence, `docs/recipes/` (A8 glyph atlases + mask shader; font loading/unload lifecycle; raylib text metrics/probe recipe), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 06 section; commit | sprint note + lessons + recipes + skill updated; commit clean | done |
 
 ## Exit criteria
 
-- [ ] T0 spike proves A8 format (`U8_R111` vs `U8_R000`), linear layout upload,
+- [x] T0 spike proves A8 format (`U8_R111` vs `U8_R000`), linear layout upload,
       orientation and mask-shader sampling on hardware.
-- [ ] `LoadFont`/`LoadFontEx`/`LoadFontFromMemory`/`GetFontDefault`/`UnloadFont`/
+- [x] `LoadFont`/`LoadFontEx`/`LoadFontFromMemory`/`GetFontDefault`/`UnloadFont`/
       `IsFontValid` and embedded default font work without external files; licence and
       provenance committed.
-- [ ] Text draws through the batcher with the `mask` program, active blend and per-page
+- [x] Text draws through the batcher with the `mask` program, active blend and per-page
       texture keys; UTF-8, padding expansion, line breaks and spacing follow raylib 6.2.
-- [ ] `MeasureText`/`MeasureTextEx` match drawn extents; `SetTextLineSpacing` affects
+- [x] `MeasureText`/`MeasureTextEx` match drawn extents; `SetTextLineSpacing` affects
       both; `DrawFPS` matches 6.2 (`"%2i FPS"`, size 20, colour thresholds).
-- [ ] No allocation/locks/file I/O in the draw or measure path (host allocator counter +
+- [x] No allocation/locks/file I/O in the draw or measure path (host allocator counter +
       code review).
-- [ ] 60 s soak shows stable glyph/page/byte counters; unload retires atlas pages;
+- [x] 60 s soak shows stable glyph/page/byte counters; unload retires atlas pages;
       shutdown logs `text: fonts=0 ... pages=0 bytes=0` and `textures: live=0`.
-- [ ] Examples build and match hardware probes/fps; S02–S05 regressions green; host
+- [x] Examples build and match hardware probes/fps; S02–S05 regressions green; host
       tests, `check_no_gl.sh` and `check_vpk.py` pass.
-- [ ] Lessons learned, recipes and `psvitadeveloper` skill updated.
+- [x] Lessons learned, recipes and `psvitadeveloper` skill updated.
 
 ## Lessons and recipes
 
-- LL-NNN entries (A8 format naming `U8_R000` vs `U8_000R` vs `U8_R111`; linear A8 atlas
-  sampling/mask math; pre-rasterized glyph tables vs frame-path rule; default font
-  subset/licence; raylib 6.2 text metrics/probes) in `docs/lessons-learned.md`.
-- Recipes: `gxm-a8-glyph-atlases-and-mask-shader.md`, `vita-font-loading-and-ttf-subset.md`,
-  `raylib-text-metrics-and-probes.md`; update `docs/recipes/README.md`.
-- `docs/skill/psvitadeveloper/SKILL.md` Sprint 06 section.
+- `LL-035` (A8 format naming + hardware `text_spike` proof, linear layout, mask math),
+  `LL-036` (font build at load time, 6.2 semantics, default font, registry/lifetime,
+  texture stats include atlas pages), `LL-037` (text probe technique, soak stability,
+  19-FP pipeline) in `docs/lessons-learned.md`.
+- Recipes added: `gxm-a8-glyph-atlases-and-mask-shader.md`,
+  `vita-font-loading-and-ttf-subset.md`, `raylib-text-metrics-and-probes.md`;
+  `docs/recipes/README.md` updated.
+- `docs/skill/psvitadeveloper/SKILL.md` updated with the Sprint 06 section.
 
 ## Review findings applied (2026-12-25)
 
@@ -230,3 +232,105 @@ rasterization (see Review finding 3), mipmaps for atlases, swizzled 8bpp layout.
     regressions re-run; `deploy.sh install` once for `text_font_loading` assets.
 
 ## Notes
+
+## Evidence (2026-12-25, physical Vita)
+
+Device `model=0x10000`, firmware 3.70; log clocks line `arm=333 bus=222 gpu=0 xbar=111 MHz`
+(`gpu=0` is the known `scePowerGetGpuClockFrequency` quirk); build ids recorded in each
+run log (`v2d-0f7e058-...`, then the sprint commit build). Host: `ctest --preset host`
+**19/19** pass (`test_font` and `test_text` new, `test_texture` A8 checks added,
+`test_gxm_mock` 19 fragment programs). `scripts/check_no_gl.sh` OK; `scripts/check_vpk.py`
+0 errors for all five text VPKs.
+
+### S06-T0 — A8 + mask spike (`text_spike`, 600 frames)
+
+Pattern quadrant coverage TL=255, TR=128, BL=64, BR=64; left quad `U8_R111` with tint
+(255,0,0,128), right quad `U8_R000` with white tint, both linear POT 256×256, POINT,
+CLAMP, drawn through `mask_f` (`half4(vColor.rgb * t.a, vColor.a * t.a)`).
+
+| Probe | Expected | Actual |
+|---|---|---|
+| pixel0 (left TL, tint premult 128,0,0 × 255) | `0xFF000080` | `0xFF000080` |
+| probe_100_100 (same) | `0xFF000080` | `0xFF000080` |
+| probe_240_420 (left BR coverage 64) | `0xFF000020` | `0xFF000020` |
+| center (right BL coverage 64, white) | `0xFF404040` | `0xFF404040` |
+| probe_700_400 (right BL coverage 64) | `0xFF404040` | `0xFF404040` |
+| probe_760_150 (right TR coverage 128) | `0xFF808080` | `0xFF808080` |
+
+Both formats put the byte in `.a` on linear POT textures; **adopted `U8_R111`** (rgb =
+1, coverage in alpha). Shutdown: `text: fonts=0 ...`, `textures: live=0 bytes=0
+peak=1179648 created=3 freed=3` (default font page 1 MiB + two 64 KiB spike textures).
+`60 fps`, 600 frames.
+
+### S06-T1..T5 — host tests
+
+- `test_font`: metrics equal a direct stb_truetype reference (bitmap pixels compared);
+  found-only 6.2 glyph count; space advance-only; `'?'` fallback; UTF-8 valid/invalid;
+  padding rings zero, no cell overlap; 197-glyph default subset fits one 1024² page;
+  multi-page build with 128 px pages; page-cap overflow; upload provider callbacks.
+- `test_text`: DrawTextEx quad order/positions/padding expansion/UVs/premultiplied
+  tint; scaling; line breaks + `SetTextLineSpacing`; `MeasureTextEx` 6.2 formula and
+  advance consistency with drawn quads; UTF-8 and invalid-byte fallback; `DrawText`
+  min size 10/spacing=size/10; `DrawText`/`MeasureText` default-font paths; `DrawFPS`
+  size/colour thresholds; zero/stale font fallback; `TextFormat`; multi-page run
+  splitting with page handles and order; unload destroys pages; default unload rejected;
+  stats; `LoadFontEx`/`LoadFont`/`LoadFontFromMemory` success and failure paths.
+- `test_gxm_mock`: 19 fragment programs (clear 1 + solid 6 + rgba 6 + mask 6), mask
+  blend table, sampler index 0, A8 texture `U8_R111`/`U8_R000` formats, POINT/CLAMP,
+  mask run binds texture and selects the mask FP.
+- `test_texture`: `v2d_tex_build_a8` copies rows, pads NPOT rows to 8, rejects bad args.
+
+### S06-T6 — hardware evidence
+
+| Example | Probes (`pixel0 / 100_100 / center / 700_400 / 240_420 / 760_150`) | Result |
+|---|---|---|
+| `text_simple` | `0xFF1E1414 / 0xFF0000FF / 0xFF00FF00 / 0xFF1E1414 / 0xFF8F8A8A / 0xFF1E1414` | exact; 60.08 fps; `textures: live=0 peak=1048576 created=1 freed=1`; default font `10 px | 197 glyphs | 1 page` |
+| `text_unicode` | `0xFF1E1414 / 0xFF1E1414 / 0xFF00FF00 / 0xFF1E1414 / 0xFF0080FF / 0xFF1E1414` | exact; `symbols=364.0x32.0 latin=413.2x24.0 multiline=92.0x72.0`, `measure check ok`; 60.04 fps |
+| `text_font_loading` | `0xFF1E1414 / 0xFF8F8A8A / 0xFF0000FF / 0xFF0000FF / 0xFF1E1414 / 0xFF1E1414` | exact; loaded `64 px | 197 glyphs`, `128 px | 1 glyph`, `32 px | 95 glyphs`; big `F` proves upright orientation; peak 4 MiB, `live=0 created=4 freed=4`; 58.94 fps avg (asset load) |
+| `text_soak` (3600 frames, 60 s) | (text fullscreen; probes not asserted) | frames 0–3000: `text fonts=2 glyphs=292 pages=2 bytes=2097152; textures live=2 bytes=2097152 peak=2097152 created=2 freed=0` (stable); after unload `fonts=1 glyphs=197 pages=1 bytes=1048576`, `live=1 freed=1`; shutdown `text: fonts=0 ...`, `textures: live=0 created=2 freed=2`; 60.111 s, avg 59.89 fps |
+
+Probe coordinates were computed on the host from the stb_truetype reference (U+2588
+128 px block centred on a probe; `F` at 128 px base drawn 256 px at (660,200)), not
+guessed: e.g. the white alpha-128 block over bg (20,20,30) gives premultiplied
+128 + bg·(127/255) = `0xFF8F8A8A`.
+
+### Regressions
+
+| Example | Result |
+|---|---|
+| `hello_pipeline` | probes unchanged `0xFFA06020/0xFFA06020/0xFF0000FF/0xFFA06020`; 60.06 fps; `textures: live=0 peak=1048576 created=1 freed=1` |
+| `core_render_texture` | probes unchanged; 59.68 fps; `render targets: live=0`; `textures: live=0 peak=1048576 created=4 freed=4` |
+| `textures_basic` (install for assets) | probes unchanged; 59.72 fps; `textures: live=0 peak=1103208 created=4 freed=4` |
+
+Every example now creates and frees the default font's 1 MiB atlas page at
+InitWindow/shutdown (`created`/`freed` +1, `peak` ≥ 1 MiB).
+
+## Deviations from the review
+
+1. **A8 format confirmed:** both `U8_R111` and `U8_R000` sampled coverage in `.a` on
+   linear POT pages; adopted `U8_R111` (rgb = 1, coverage in `.a`). Linear layout needs
+   no 8bpp swizzle formula; 1024×1024 POT linear, 1 mip, POINT/CLAMP.
+2. **Whitespace glyphs have no atlas cell** (raylib allocates a zero-filled image of
+   width=advance, height=fontSize and packs it): metrics/advance identical; `recs` for
+   whitespace is zero; saves atlas space.
+3. **Spike helpers stay internal:** `text_spike` includes `v2d_draw.h` /
+   `v2d_vita_internal.h` to call `v2d__vita_texture_create_a8` (format variant 2 =
+   `U8_R000`) and `v2d__draw_mask_quad`; kept as a diagnostic example.
+4. **`LoadFontEx` failure returns `GetFontDefault()`** (review) for missing/unreadable
+   files and bad data; only `.ttf`/`.otf` are accepted (`.fnt`/`.bdf`/image fonts are
+   absent, listed for S10-T0).
+5. **Default font is built at InitWindow** (10 px, padding 4, 197 glyphs, 1 page) and
+   `InitWindow` fails if it cannot load; `UnloadFont(GetFontDefault())` logs a warning
+   and is ignored. `IsFontValid` is field-based like raylib, so it stays true on a
+   stale `Font` value after `UnloadFont`; drawing/measuring with a stale handle logs
+   once and falls back to the default font.
+6. **Memory/representation:** `glyphs[i].image` is zeroed (no CPU copies); `recs` holds
+   page-0 rects and is zero for glyphs on pages > 0; atlas pages are normal owned
+   textures (counted in `textures:` stats with `bytes`); `text:` logs live font stats
+   at shutdown after unload (all zeros).
+7. **Pipeline:** 19 fragment programs (mask × 6), patcher buffer 256 KiB, shader cache
+   entry `mask_f_*.gxp` (268 B). `v2d_batch` treats `V2D_PROG_MASK` as texture-keyed
+   (runs split on page changes, order preserved).
+8. **Test hook stubs:** `test_font`/`test_text` provide host stubs for `GetFontDefault`,
+   `GetFPS`, `LoadFileData`/`UnloadFileData` (weak in the library) to exercise the
+   public API on the host.
