@@ -106,7 +106,7 @@ open and the reason is written down.
 | S00 | Done |
 | S01 | Done |
 | S02 | Done |
-| S03 | Planned |
+| S03 | Ready |
 | S04 | Planned |
 | S05 | Planned |
 | S06 | Planned |

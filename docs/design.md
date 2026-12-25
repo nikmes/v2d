@@ -164,13 +164,24 @@ reported by `v2d_stats()`.
   uncached MAIN. A full run is 16,000 × 48 B = 768,000 B, so the vertex ring segment is
   1 MiB.
 - Draw recording: the batcher keeps one open run keyed by (fragment program/blend,
-  texture, scissor rect) and records vertices + a 32-byte `V2dDrawCmd` into the per-frame
-  rings; a call with the same key appends 4 vertices (48 B); a different key, a clear
-  command, a full run (16,000 quads) or `v2d_flush` closes the run. `ClearBackground`
-  records a CLEAR command in order. GXM draw calls happen only in `EndDrawing`,
-  walking the command ring before `sceGxmEndScene`.
-- Draw order is never reordered. CPU transforms (rotation/scale/origin) produce the 4
-  corners; NEON is used where it matters (S11).
+  texture) and records vertices + a 32-byte `V2dDrawCmd` into the per-frame rings; a call
+  with the same key appends vertices; a different key, a clear/scissor command, a full
+  run (16,000 quad slots) or `v2d_flush` closes the run. `ClearBackground` records a
+  CLEAR command in order. GXM draw calls happen only in `EndDrawing`, walking the command
+  ring before `sceGxmEndScene`.
+- Shapes rasterize to triangles/quads: a triangle is a 4-vertex quad (4th vertex duplicates
+  the 3rd; the static IB's second triangle is degenerate) and consumes one quad slot /
+  48 B. Shapes live in portable `src/core/v2d_shapes.c` and use the active batch hook.
+- Camera2D transforms vertices on the CPU at record time:
+  `screen = offset + rotate((world - target) * zoom, rotation)`. Draw order is never
+  reordered. NEON is used where it matters (S11).
+- Scissor (`BeginScissorMode`/`EndScissorMode`, absolute replace, no stack) is pixel-exact
+  via the stencil buffer, because `sceGxmSetRegionClip` clips 32×32 tiles: the batch
+  records `SCISSOR_SET`/`SCISSOR_OFF` commands (clamped to the screen); submit clears the
+  stencil with a full-screen transparent solid quad, marks the scissor rect with a second
+  transparent quad, draws with stencil `EQUAL`, and restores `ALWAYS` on `SCISSOR_OFF`.
+  Helper vertices are packed into `clear_geom+128` (2×4 vertices, colour 0). Clear and
+  solid draws respect the active stencil.
 
 ### 5.4 Programs and shaders
 
@@ -230,11 +241,14 @@ Fixed program family, all sharing the quad vertex program:
 
 ### 5.6 State cache
 
-A small cache (reset at the start of each scene) stores the last-set viewport, scissor,
+A small cache (reset at the start of each scene) stores the last-set viewport, cull mode,
+two-sided, depth write/function, stencil function/ops/masks/ref, scissor bookkeeping,
 program pair, vertex stream, texture unit and blend; setters compare first and emit only
-on change. Every `sceGxm*` state call goes through this cache so the submit path stays
-cheap (measured switch cost ~2.5 µs). The program/state/submit files live in
-`src/gfx/vita/` and are GXM-only so a host mock can compile the real code.
+on change. At `BeginDrawing` the scene state is set explicitly: viewport enabled, cull
+NONE, two-sided off, depth write off, depth func ALWAYS, stencil ALWAYS/keep, stencil ref
+1. Every `sceGxm*` state call goes through this cache so the submit path stays cheap
+(measured switch cost ~2.5 µs). The program/state/submit files live in `src/gfx/vita/`
+and are GXM-only so a host mock can compile the real code.
 
 ## 6. Audio
 
@@ -358,3 +372,6 @@ cheap (measured switch cost ~2.5 µs). The program/state/submit files live in
 | D-019 | Frame fences use 8 u32 GXM notification slots with 1-based frame ids, `slot = id % 8`, `value = id`; `begin_frame(f)` waits for `f-3`; deferred frees retire when `completed >= tag`; both state machines are portable (`src/core/`) and host-tested. |
 | D-020 | Frame recording: `ClearBackground` and draws append vertices/commands to per-frame rings (3 × 1 MiB vertex + 64 KiB command, segment `(frame-1) % 3`); GXM draw calls happen only in `EndDrawing` before `sceGxmEndScene`; `v2d_flush()` closes the open run without submitting. |
 | D-021 | GXM-only program/state/submit code lives in `src/gfx/vita/` and compiles on host against `tests/gxm_mock` (`V2D_GXM_MOCK=1`); device/display/rings and the `SceShaccCg` provider stay in `src/platform/vita/`. The shader cache key is source hash + cache format tag (compiler version logged), so cache hits never load `libshacccg`. |
+| D-022 | Scissor is pixel-exact via the stencil buffer (`SCISSOR_SET`/`SCISSOR_OFF` commands, two transparent solid helper quads, `EQUAL`/`KEEP` while active, `ALWAYS`/`KEEP` when off); `sceGxmSetRegionClip` is tile-granular and not used. |
+| D-023 | Shapes rasterize to triangles/quads; a triangle is a 4-vertex degenerate quad on the static IB; shapes are portable (`src/core/v2d_shapes.c`) over an active `VdBatch`; Camera2D transforms vertices on the CPU at record time (`offset + rotate((world-target)*zoom, rotation)`); `DrawFPS` waits for S06 text, `Matrix`/`GetCameraMatrix2D` are out of scope. |
+| D-024 | Scene state is explicitly applied at `BeginDrawing` through the state cache (viewport enabled, cull NONE, two-sided off, depth write off, depth func ALWAYS, stencil ALWAYS/keep, stencil ref 1); S02 had relied on GXM defaults. |

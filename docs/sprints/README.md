@@ -13,7 +13,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S00](sprint-00-kickoff.md) | Kickoff and hello GXM | — | ready |
 | [S01](sprint-01-platform-frame.md) | Platform services and frame loop | S00 | done |
 | [S02](sprint-02-gxm-pipeline-batcher.md) | GXM pipeline and batcher | S01 | done |
-| [S03](sprint-03-shapes-camera.md) | Shapes and camera | S02 | planned |
+| [S03](sprint-03-shapes-camera.md) | Shapes and camera | S02 | ready |
 | [S04](sprint-04-textures-images-sprites.md) | Textures, images and sprites | S02 | planned |
 | [S05](sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | planned |
 | [S06](sprint-06-text-fonts.md) | Text and fonts | S04 | planned |
