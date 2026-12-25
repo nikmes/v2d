@@ -514,6 +514,8 @@ void v2d__mixer_render(V2dMixer *m, int16_t *out, int frames)
             }
         }
 
+        if (acc_l > 32767.0f || acc_l < -32768.0f) m->clipped++;
+        if (acc_r > 32767.0f || acc_r < -32768.0f) m->clipped++;
         out[i * 2] = clamp_s16(acc_l);
         out[i * 2 + 1] = clamp_s16(acc_r);
     }

@@ -46,6 +46,7 @@ typedef struct V2dMixer {
     uint64_t seq;
     uint32_t stolen;
     uint32_t voices_peak;
+    uint64_t clipped;
     uint32_t render_seq;
 } V2dMixer;
 

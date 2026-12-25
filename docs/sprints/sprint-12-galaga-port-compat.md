@@ -406,15 +406,15 @@ library tasks are pinned enough to implement, with these verified details:
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S12-T0 | `DrawTexturePro` routes A8/font-page textures to the mask program (internal format lookup); host test; api.md note | mask program selected for A8 font page with tint, RGBA unchanged; host test green; hardware glyphs render correctly | planned |
-| S12-T1 | `LoadSoundAlias`/`UnloadSoundAlias` sharing base PCM with refcounting; `V2D_AUDIO_MAX_SOUNDS` 64→128; host tests; docs | 85 slots load; alias plays independently; unload orders free PCM correctly; audio block mem unchanged; tests green | planned |
-| S12-T2 | `V2D_AUDIO_MAX_MUSIC` 4→8; update `test_music` registry-limit test; docs | 6 music streams load; unit test updated; memory accounting documented | planned |
-| S12-T3 | Port scaffold `/home/psvita/vita-work/galaga-vita`: sources, CMake+v2d, title `VLGA00001`, `sce_sys`, `APP_FILES` packing, CMake switches, README, local-only assets | VPK builds and `check_vpk.py` 0 errors/warnings; assets resolve from `app0:res/` | planned |
-| S12-T4 | PlayOS Vita shim (`playos/playos.h` + `playos_vita.c`): lifecycle, saves dir, atomic write, log; `SetExitKey(KEY_NULL)` | port compiles with shim; saves/options/hiscore/continue write under `ux0:data/VLGA00001` and persist; Start never exits | planned |
-| S12-T5 | Port source edits: RT inside `BeginDrawing`; `GALAGA_CRT=0` compile-out; frame cap 120→60 Hz; perf HUD 2× scale in native 960×544; `InitWindow(960,544)` + integer 2× full-screen scale log; point filters + shake pixel snap; asset root/log/screenshot checks | builds cleanly; no shader symbols needed; logs `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`; menu/HUD readable; full-screen native output; screenshot path works | planned |
-| S12-T6 | (stretch) Native CRT post-process extension in v2d + `Game.cpp` wiring | CRT on/off screenshots differ as expected, 60 fps, host test if core code; else recorded as v1.1 backlog | planned |
-| S12-T7 | Hardware validation: native 960×544 check (log, 960×544 PNG, border probes, 2×2 blocks), boot/title, controls, pause/options/saves, 60 s DIAG autoplay, 300 s autoplay soak (audio/tex/mem stats), screenshots, NOATLAS parity, frame timing | logs + screenshots recorded with device/fw/clocks/build id; native 960×544 full-screen output verified; all functional checks pass; no errors/underruns or documented | planned |
-| S12-T8 | Release v1.1: version bump 1.1.0, release notes, api.md/design/plan/README, LLs, recipes, skill update + install, `v1.1` tag after green checks | `check_release.sh` green; tag on verified tree; skill diff empty; docs updated | planned |
+| S12-T0 | `DrawTexturePro` routes A8/font-page textures to the mask program (internal format lookup); host test; api.md note | mask program selected for A8 font page with tint, RGBA unchanged; host test green; hardware glyphs render correctly | done |
+| S12-T1 | `LoadSoundAlias`/`UnloadSoundAlias` sharing base PCM with refcounting; `V2D_AUDIO_MAX_SOUNDS` 64→128; host tests; docs | 85 slots load; alias plays independently; unload orders free PCM correctly; audio block mem unchanged; tests green | done |
+| S12-T2 | `V2D_AUDIO_MAX_MUSIC` 4→8; update `test_music` registry-limit test; docs | 6 music streams load; unit test updated; memory accounting documented | done |
+| S12-T3 | Port scaffold `/home/psvita/vita-work/galaga-vita`: sources, CMake+v2d, title `VLGA00001`, `sce_sys`, `APP_FILES` packing, CMake switches, README, local-only assets | VPK builds and `check_vpk.py` 0 errors/warnings; assets resolve from `app0:res/` | done |
+| S12-T4 | PlayOS Vita shim (`playos/playos.h` + `playos_vita.c`): lifecycle, saves dir, atomic write, log; `SetExitKey(KEY_NULL)` | port compiles with shim; saves/options/hiscore/continue write under `ux0:data/VLGA00001` and persist; Start never exits | done |
+| S12-T5 | Port source edits: RT inside `BeginDrawing`; `GALAGA_CRT=0` compile-out; frame cap 120→60 Hz; perf HUD 2× scale in native 960×544; `InitWindow(960,544)` + integer 2× full-screen scale log; point filters + shake pixel snap; asset root/log/screenshot checks (+ hardware-found: remove RT V flip, `GALAGA_STRETCH=0`, 48 kHz assets, capture poll cache) | builds cleanly; no shader symbols needed; logs `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`; menu/HUD readable; full-screen native output; screenshot path works | done |
+| S12-T6 | (stretch) Native CRT post-process extension in v2d + `Game.cpp` wiring | CRT on/off screenshots differ as expected, 60 fps, host test if core code; else recorded as v1.2 backlog | dropped (v1.2 backlog; CRT off documented) |
+| S12-T7 | Hardware validation: native 960×544 check (log, 960×544 PNG, border probes, 2×2 blocks), boot/title, controls, pause/options/saves, 60 s DIAG autoplay, 300 s autoplay soak (audio/tex/mem stats), screenshots, NOATLAS parity, frame timing | logs + screenshots recorded with device/fw/clocks/build id; native 960×544 full-screen output verified; all functional checks pass; no errors/underruns or documented | done |
+| S12-T8 | Release v1.1: version bump 1.1.0, release notes, api.md/design/plan/README, LLs, recipes, skill update + install, `v1.1` tag after green checks | `check_release.sh` green; tag on verified tree; skill diff empty; docs updated | done |
 
 ## Implementation order
 
@@ -484,12 +484,124 @@ library tasks are pinned enough to implement, with these verified details:
 - Note: after S12 library changes, `v2d` version becomes 1.1.0; the v1.0 tag stays
   untouched.
 
+### Implementation results (2026-12-25)
+
+- **T0**: `v2d__font_is_page_handle()` scans live font entries' `page_handles`;
+  `sprite_begin` selects `V2D_PROG_MASK` for A8 pages (RGBA unchanged). `GetFontDefault`
+  is now a weak symbol with an empty-font fallback so sprite-only host tests don't fail
+  to link. `test_text` asserts mask routing, texture and premultiplied tint (200,100,0,200)
+  plus an RGBA control. Hardware: Galaga's manual `DrawTexturePro(font1.texture, rec, …)`
+  renders PressStart2P correctly (upright captures).
+- **T1**: `LoadSoundAlias`/`UnloadSoundAlias` with `V2dAudioPcmGroup {used,pcm,refs}`
+  table (no dynamic refcount allocation), 128 sound slots, 256 heap chunks. `test_audio`
+  alias block: 2 aliases play concurrently (1414 = 2×707), per-alias volume/stop,
+  alias-first and source-first unload orders keep/free PCM correctly, stale handles,
+  128-slot limit, mem stays one PCM. Hardware: `loaded=85` (17 bases + 68 aliases),
+  `sounds_live=0` after close.
+- **T2**: `V2D_AUDIO_MAX_MUSIC 8`; `test_music` fills 8 and asserts the 9th fails.
+  Hardware: 6 `MUSIC: loaded type=1 rate=48000` lines; underruns/decode errors 0.
+- **T3**: `/home/psvita/vita-work/galaga-vita` (local only): 29 C++ sources, 27 PNGs,
+  `PressStart2P.ttf`, 23 WAVs packed as `app0:res/...` (VPK 57 files, 7.55 MB incl.
+  format48k; `check_vpk.py` 0 errors/warnings).
+- **T4**: PlayOS shim (`platform/playos/playos.{h,c}`) compiled into the port; saves at
+  `ux0:data/VLGA00001/`; `options`, `hiscore`, `continue`, `capture.png` written/persisted;
+  `SetExitKey(KEY_NULL)` after `InitWindow`; `sceIoRename` overwrite bug fixed with
+  `sceIoRemove` first (0 playos warnings after).
+- **T5**: RT canvas moved inside `BeginDrawing`; GLSL CRT compiled out (`GALAGA_CRT=0`,
+  `CRT shader unavailable`); option 120 maps to `SetTargetFPS(60)`; perf HUD ×2 in native
+  960×544; `InitWindow(960,544)`; integer 2× scale logged `screen=960x544
+  logical=480x272 scale=2 dst=960x544 offset=0,0`; point-filtered; shake snapped to
+  physical pixels; RT V flip removed (v2d RT is top-down); `GALAGA_STRETCH=0` (legacy
+  2.14× X stretch removed).
+- **Hardware-found fixes beyond T0–T2** (recorded as v2d changes in the same release):
+  `GetFrameTime`/`GetFPS` now measure EndDrawing→EndDrawing wall time (port had run ~9%
+  slow with 15.2 ms reported vs 16.6 ms wall); `V2dAudioStats.clipped` counter added;
+  capture-request poll cached + every 15 frames (post work 1.4 ms → 0.08 ms). Audio
+  fidelity: MAIN port rejects 44.1 kHz (`0x80260008`), linear 44.1→48 kHz measured
+  47.7 dB SNR, so Galaga's 23 WAVs were resampled offline to 48 kHz with soxr
+  (`res/audio/format48k/`, step 1.0, bit-exact).
+- **T6**: dropped (stretch) → v1.2 backlog; CRT off documented in port README.
+- **T7**: see Evidence (300 s soak lines filled below). Manual input interactions
+  (pause menu items, options change, NOATLAS A/B) were not injected on hardware — no
+  input injection available; user visual/audio check covers controls.
+- **T8**: version 1.1.0, `docs/release-notes-v1.1.md`, api/design/plan/README/index/
+  hardware/sprint/sprints README, LL-060…LL-067, recipe
+  `raylib-compat-port-gaps-and-playos-shim.md`, skill references updated + installed
+  (`install_skill` OK, diff empty). `scripts/check_release.sh` OK (host 26/26, no-GL,
+  API docs 433, 42 VPKs, frame invariant). Tag `v1.1` after commit.
+
 ### Evidence
 
-(fill during implementation: host test names/counts, Vita build output, VPK check,
-hardware logs and screenshots with device/fw/clocks/build id)
+Device: PCH-1000 (`model=0x10000`), firmware 3.70, clocks `arm=333 bus=222 gpu=0 xbar=111`
+MHz; build `v2d 1.0.0 (v2d-e8d63ce-20261225T221045Z)` during the port iterations and
+`v2d 1.1.0` for the release/`v1.1` VPKs; host tests 26/26.
+
+**Native 960×544 / captures**
+- Boot log: `InitWindow(960, 544, "Galaga")`, `screen=960x544 logical=480x272 scale=2
+  dst=960x544 offset=0,0`, `FONT: [res/font/PressStart2P.ttf] loaded successfully (8
+  pixel size | 95 glyphs | 1 page(s))`, `ATLAS 512x256 id=65544`, `CRT shader unavailable`.
+- Captures: `/tmp/galaga_capture.png` (first boot, upside down → LL-064),
+  `/tmp/galaga_game.png` (upside down + stretched), `/tmp/galaga_game2.png` (upright,
+  full width; 960×544; 0 mismatched 2×2 blocks outside native overlay).
+- Frame pacing: `frame 60: 16.710 ms (59.8 fps)`, `FRAME frames=300 fps=60.4 t=5.0
+  pre=0.13ms draw=16.38ms post=0.04ms`, `DONE frames=2708 fps=60.0 stage=1 score=1860
+  lives=1`, `CloseWindow: frames=2709 elapsed=47.628 s avg=56.88 fps`.
+- Audio (48 kHz assets): `AUDIO: port=7 grain=512 rate=48000 stereo s16; config len=512
+  freq=48000 mode=1 adopt=1; block=4096 KiB`; `MUSIC: loaded type=1 rate=48000 ch=1` ×6;
+  `AUDIO: 17 sounds + 6 tracks, volume 80`; `audio: sounds_live=0 loaded=85 voices_peak=9
+  buffers=4451 mix_us avg/max=764/2034 xruns=0 errors=0 reopens=0 stolen=0 mem=0/3750704`;
+  `music: live=0 underruns=0 decode_errors=0 mem=0/4576676`; STATS windows `clip=0`,
+  60 fps, `tex_live=9 tex_bytes=3429656` stable, audio memory flat.
+- Saves: `ux0:data/VLGA00001/` contains `options`, `hiscore`, `continue`, `capture.png`,
+  `log.txt`, `shaders/*.gxp` (read back over FTP); `playos: rename` warnings fixed to 0.
+- 45 s autoplay (`/tmp/galaga_45.log`), short 12/15 s runs (`/tmp/galaga_short*.log`),
+  48 kHz run (`/tmp/galaga_48k.log`), title runs (`/tmp/galaga_autoplay60.log`).
+
+**300 s autoplay soak** (`/tmp/galaga_soak300.log`, pre-main-pin build)
+- `DONE frames=18093 fps=59.6 stage=1 score=2600 lives=0`, `CloseWindow: frames=18094
+  elapsed=305.885 s avg=59.15 fps` (includes start-up + the frame-1500 screenshot),
+  `audio: sounds_live=0 loaded=85 voices_peak=9 buffers=28661 mix_us avg/max=774/2007
+  xruns=0 errors=0 reopens=0 stolen=0 mem=0/3750704`, `music: live=0 underruns=0
+  decode_errors=0 mem=0/4576676`; every STATS window `clip=0`, `tex_live=9
+  tex_bytes=3429656` stable; 0 warnings/errors; `shutdown: complete`.
+- **Post-validation audio fix (LL-067)**: that soak's clean counters still hid
+  audible crackle — the main thread (priority 0xA0, affinity 0x70000 all cores)
+  preempted the equal-priority mixer/decode on USER_1/2. `AUDIO: output cadence` now
+  logs submission gaps: pre-fix 30 s run `late(>12ms)=34 max_gap_us=127883`; after
+  pinning main to USER_0 (`affinity 0x70000->0x10000`) 30 s run `late=0
+  max_gap_us=10758`, 15 s run with a mid-run blocking screenshot `late=0
+  max_gap_us=10748`, mixer/decode `prio=0xA0 mask=0x20000/0x40000`, `xruns=0
+  underruns=0 clip=0` (`/tmp/galaga_ev30.log`, `/tmp/galaga_ev30b.log`,
+  `/tmp/galaga_finaltest.log`). The release VPK includes the pin and the ship resting
+  position tweak (Fighter centre y 240→256, bottom 264 = 8 px margin; Endless
+  `player_`/`attractPoint` 236→256) requested during playtest.
+
+**Manual / unverified items**
+- Real pad/touch press sequences (pause menu navigation/options/screenshot item) were not
+  injected on hardware; input mapping is host/S07-verified and the user checked the
+  running game visually/audibly.
+- Audio audibility/loop seamlessness is a manual listen check; objective stats are clean
+  and 48 kHz assets removed the linear-resampling path.
+- NOATLAS=1 parity run not executed (optional A/B).
+- T6 CRT extension not implemented (backlog).
 
 ### Deviations
 
-(record any task dropped/changed, e.g. T6 outcome, shim vs SaveStore edits, font
-rendering route, frame-cap mapping)
+1. **T0 route A** implemented (mask routing inside `DrawTexturePro`); fallback via
+   `DrawTextCodepoint` not needed. `GetFontDefault` became a weak reference in
+   `v2d_font.c` (host sprite-only tests).
+2. **T1/T2**: added `V2D_AUDIO_MAX_CHUNKS 128→256` so 128 distinct PCM allocations fit;
+   aliases share PCM via a state table (no per-alias malloc).
+3. **T6 dropped** to v1.2 backlog: no GLSL shader support; port compiles the CRT path out
+   and documents CRT-off; a native fixed GXM post-process shader is future work.
+4. **Extra v2d fixes required by hardware validation**: EndDrawing→EndDrawing frame time
+   (fixed-timestep game ran 9% slow), `V2dAudioStats.clipped`, 48 kHz MAIN-port finding
+   + port offline soxr resampling to `format48k` (44.1 kHz assets were audibly rough
+   under linear resampling), PlayOS `sceIoRename` overwrite fix, capture-request poll
+   cache, RT V-flip removal, `GALAGA_STRETCH=0`.
+5. **Assets**: 48 kHz WAVs added in the local port (`res/audio/format48k/`, 7.6 MB);
+   VPK 57 files / 7.55 MB. Port remains local only (Namco art/audio).
+6. **T7 soak length**: 45 s autoplay with STATS + 300 s autoplay soak (supersedes the
+   planned 60 s snapshot). Post-validation: main-thread pin to USER_0 fixed audible
+   audio crackle (cadence late gaps 34→0) and the ship was lowered to the bottom HUD
+   row (24 px gap → 8 px) on user request; both are in the v1.1 release tree.

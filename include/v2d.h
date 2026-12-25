@@ -7,7 +7,7 @@ extern "C" {
 
 #include "raylib.h"
 
-#define V2D_VERSION_STRING "1.0.0"
+#define V2D_VERSION_STRING "1.1.0"
 
 /* Library version string (e.g. "0.1.0"). */
 const char *v2d_version(void);
@@ -70,6 +70,7 @@ typedef struct V2dAudioStats {
     unsigned int sounds_freed_total;
     unsigned int voices_active;
     unsigned int voices_peak;
+    unsigned int clipped;
     unsigned int buffers;
     unsigned int frames;
     unsigned int mix_us_avg;

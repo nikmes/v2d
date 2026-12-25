@@ -1538,6 +1538,7 @@ void v2d_audio_stats(V2dAudioStats *out)
     out->sounds_freed_total = s.sounds_freed;
     out->voices_active = (unsigned int)v2d__mixer_active_voices(&s.mixer);
     out->voices_peak = s.mixer.voices_peak;
+    out->clipped = (unsigned int)s.mixer.clipped;
     out->buffers = __atomic_load_n(&s.buffers, __ATOMIC_RELAXED);
     out->frames = __atomic_load_n(&s.frames, __ATOMIC_RELAXED);
     uint32_t mc = __atomic_load_n(&s.mix_count, __ATOMIC_RELAXED);

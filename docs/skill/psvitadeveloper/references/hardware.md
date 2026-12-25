@@ -93,3 +93,12 @@ Batch cap: 8,192 quads/run (49,152 U16 indices, 32,768 vertices) — a 16,000-qu
 reduced accordingly. Music+SFX soak (S09/S11): 300.4 s at 59.91 avg fps, 0 xruns/underruns/
 decode errors, flat memory. Mixed sprite/text/churn soak (S11): see
 the Sprint 11 notes in the contributing repository.
+
+## Thread priorities and core placement (S12 measured)
+
+- Main thread logs `priority=0xA0` and `affinity=0x70000` (all three user cores) on
+  fw 3.70; threads created with priority `0x10000100` read back `0xA0`. Equal
+  effective priority across all cores lets main work preempt audio threads; pin the
+  main thread to USER_0 (`0x10000`) and keep mixer on USER_1 (`0x20000`), decode on
+  USER_2 (`0x40000`). `sceKernelChangeThreadCpuAffinityMask` returns the previous
+  mask (positive), not an error. `[measured: fw 3.70]`

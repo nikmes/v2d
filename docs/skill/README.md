@@ -1,7 +1,7 @@
 # Skill draft — `psvitadeveloper`
 
 This directory is the canonical source for the standalone `psvitadeveloper` skill, built
-from v2d's development (Sprints 00–11). It is self-contained: `SKILL.md` plus
+from v2d's development (Sprints 00–12). It is self-contained: `SKILL.md` plus
 `references/*.md`, no repo-relative links.
 
 ## Structure

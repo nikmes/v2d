@@ -5,7 +5,7 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** v1.0.0 — all sprints (00–11) complete — native SceGxm bring-up, runtime shader compilation
+**Status:** v1.1.0 — all sprints (00–12) complete — native SceGxm bring-up, runtime shader compilation
 with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
 pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
 quad submit), raylib 2D shapes, Camera2D, math/colour helpers, pixel-exact stencil
@@ -14,7 +14,7 @@ mips, GPU pool + generation handles, `DrawTexture*`/9-slice), and offscreen rend
 targets with multi-scene frames plus raylib blend modes, and TrueType text (embedded default
 font, load-time A8 glyph atlases, UTF-8, measuring, `DrawFPS`) and PS Vita input (Ext2 pad,
 sticks, touch, key/gamepad queries) and audio (software 32-voice mixer on
-`sceAudioOut`, WAV `Sound` API, lock-free mixer thread), streaming `Music` (OGG/MP3/QOA/WAV decoders, 64 KiB stream rings, lock-free seek epoch handshake, dedicated decode thread on USER_2, 300 s music+SFX soak), and the raylib 6.2 2D helper surface (collision, rounded shapes/splines, colour/random/memory, image ops/generators/PNG export, text/string/UTF-8 helpers, `DrawTextPro`), native extensions (`v2d_stats`, `v2d_draw_sprites`, atlas packer, `v2d_last_error`), screenshots/readback, a project template and verbatim raylib examples — all verified on hardware. Release notes and the measured performance table are in [`docs/release-notes-v1.0.md`](docs/release-notes-v1.0.md). See [`docs/api.md`](docs/api.md) for the API/absent list. The design
+`sceAudioOut`, WAV `Sound` API, lock-free mixer thread), streaming `Music` (OGG/MP3/QOA/WAV decoders, 64 KiB stream rings, lock-free seek epoch handshake, dedicated decode thread on USER_2, 300 s music+SFX soak), and the raylib 6.2 2D helper surface (collision, rounded shapes/splines, colour/random/memory, image ops/generators/PNG export, text/string/UTF-8 helpers, `DrawTextPro`), native extensions (`v2d_stats`, `v2d_draw_sprites`, atlas packer, `v2d_last_error`), screenshots/readback, a project template and verbatim raylib examples — all verified on hardware. Release notes and the measured performance table are in [`docs/release-notes-v1.0.md`](docs/release-notes-v1.0.md); the v1.1 compat fixes (font-page `DrawTexturePro`, sound aliases, 8 music streams, wall frame time) are in [`docs/release-notes-v1.1.md`](docs/release-notes-v1.1.md). See [`docs/api.md`](docs/api.md) for the API/absent list. The design
 and sprint plans are in [`docs/`](docs/index.md).
 
 ## Documentation
@@ -25,8 +25,9 @@ and sprint plans are in [`docs/`](docs/index.md).
 | [`docs/api.md`](docs/api.md) | Public API reference, quick start, raylib 6.2 compatibility/absent list |
 | [`docs/plan.md`](docs/plan.md) | Milestones, sprint map, verification and risks |
 | [`docs/release-notes-v1.0.md`](docs/release-notes-v1.0.md) | v1.0 highlights, measured performance, limitations |
+| [`docs/release-notes-v1.1.md`](docs/release-notes-v1.1.md) | v1.1 compat fixes and port validation |
 | [`docs/hardware.md`](docs/hardware.md) | PS Vita hardware limits and measured costs that drive the design |
-| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S11) |
+| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S12) |
 
 ## Build
 

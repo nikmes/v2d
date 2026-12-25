@@ -31,7 +31,15 @@
   a mask program; linear POT 1024×1024 pages, POINT/CLAMP.
 - Render targets: RGBA8 only in this library; multi-scene frames share the same per-frame
   ring segment and require `<scene>EndScene` + `<scene>BeginScene` between targets; the
-  first display scene must be started before `BeginTextureMode` switches.
+  first display scene must be started before `BeginTextureMode` switches. RT textures are
+  top-down (row 0 = top) — raylib/GL ports that flip with a negative source height come
+  out upside down; use positive height. `[measured: fw 3.70]`
+- Frame timing: `GetFrameTime`/`GetFPS` must be the wall interval between consecutive
+  `EndDrawing` calls; measuring `BeginDrawing`→`EndDrawing` excludes post-draw game work
+  and makes fixed-timestep games run slow (66 fps logged while wall 60). `[measured]`
+- Blocking screenshot (`LoadImageFromScreen` + PNG export) costs ~1.6 s on hardware;
+  keep it out of perf/soak windows and poll file-based capture requests sparsely.
+  `[measured: fw 3.70]`
 - Readback/screenshot: outside a frame, `sceGxmDisplayQueueFinish()` then
   `sceKernelSyncVMDomain(uid, front_data, size)` and copy rows from stride-1024 memory;
   encode PNG with `stb_image_write`. Blocking ≤2 frames; reject calls inside a frame.

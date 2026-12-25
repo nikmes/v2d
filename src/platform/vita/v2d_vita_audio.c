@@ -22,7 +22,15 @@ static struct {
     volatile int port;
     volatile int state; /* 0 starting/stopped, 1 ready, -1 failed */
     volatile int quit;
-} a = { -1, NULL, -1, -1, -1, 0, 0 };
+    volatile uint32_t out_calls;
+    volatile uint32_t out_late;
+    volatile uint32_t out_max_gap_us;
+    volatile int mix_prio;
+    volatile int mix_mask;
+    volatile int dec_prio;
+    volatile int dec_mask;
+    uint64_t out_last_us;
+} a = { -1, NULL, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static int16_t s_mix_buf[V2D_AUDIO_BUFFER_FRAMES * V2D_AUDIO_CHANNELS];
 
@@ -30,6 +38,8 @@ static int decode_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
+    a.dec_prio = sceKernelGetThreadCurrentPriority();
+    a.dec_mask = sceKernelGetThreadCpuAffinityMask(sceKernelGetThreadId());
     while (!v2d__audio_stop_requested() && !a.quit) {
         v2d__audio_music_service();
         sceKernelDelayThread(v2d__audio_music_busy() ? 2000u : 10000u);
@@ -42,6 +52,8 @@ static int audio_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
+    a.mix_prio = sceKernelGetThreadCurrentPriority();
+    a.mix_mask = sceKernelGetThreadCpuAffinityMask(sceKernelGetThreadId());
 
     int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, V2D_AUDIO_BUFFER_FRAMES,
                                    V2D_AUDIO_SAMPLE_RATE, SCE_AUDIO_OUT_MODE_STEREO);
@@ -56,6 +68,14 @@ static int audio_thread(SceSize args, void *argp)
 
     while (!v2d__audio_stop_requested() && !a.quit) {
         uint64_t t0 = (uint64_t)sceKernelGetProcessTimeWide();
+        if (a.out_last_us != 0) {
+            uint64_t gap = t0 - a.out_last_us;
+            uint32_t gap_us = gap > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)gap;
+            if (gap_us > a.out_max_gap_us) a.out_max_gap_us = gap_us;
+            if (gap_us > 12000u) a.out_late++;
+        }
+        a.out_last_us = t0;
+        a.out_calls++;
         v2d__audio_process_commands();
         v2d__audio_render(s_mix_buf, V2D_AUDIO_BUFFER_FRAMES);
         uint64_t t1 = (uint64_t)sceKernelGetProcessTimeWide();
@@ -116,6 +136,16 @@ static void platform_stop_thread(void *ctx)
         sceKernelDeleteThread(a.tid);
         a.tid = -1;
     }
+    if (a.out_calls > 0) {
+        TraceLog(LOG_INFO,
+                 "AUDIO: output cadence calls=%u late(>12ms)=%u max_gap_us=%u; mixer prio=0x%X "
+                 "mask=0x%05X; decode prio=0x%X mask=0x%05X",
+                 (unsigned)a.out_calls, (unsigned)a.out_late, (unsigned)a.out_max_gap_us,
+                 (unsigned)a.mix_prio, (unsigned)a.mix_mask, (unsigned)a.dec_prio,
+                 (unsigned)a.dec_mask);
+    }
+    a.out_calls = a.out_late = a.out_max_gap_us = 0;
+    a.out_last_us = 0;
     v2d__audio_set_thread_mode(0);
 }
 

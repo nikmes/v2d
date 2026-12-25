@@ -93,3 +93,28 @@ Batch cap: 8,192 quads/run (49,152 U16 indices, 32,768 vertices) — a 16,000-qu
 reduced accordingly. Music+SFX soak (S09/S11): 300.4 s at 59.91 avg fps, 0 xruns/underruns/
 decode errors, flat memory. Mixed sprite/text/churn soak (S11): see
 `docs/sprints/sprint-11-performance-release.md`.
+
+## Audio and frame timing (S12 port validation, PCH-1000 fw 3.70)
+
+- `SCE_AUDIO_OUT_PORT_TYPE_MAIN` is 48 kHz only: `sceAudioOutOpenPort(MAIN, 512, 44100,
+  STEREO)` fails `0x80260008` (`INVALID_SAMPLE_FREQ`). Sound/music at 44.1 kHz are
+  resampled linearly by the v2d mixer; measured against `scipy.signal.resample_poly` the
+  44.1→48 kHz output of the Galaga chiptune music was 47.7 dB SNR (sounds ~43 dB) —
+  audible as roughness. Resampling assets offline to 48 kHz (soxr) makes the mixer step
+  1.0 (bit-exact); 23 WAVs, PCM 7.47 MiB including music, 3.2 MiB sound PCM + 0.375 MiB
+  six rings = 3.58 MiB of the 4 MiB block.
+- `GetFrameTime`/`GetFPS` measured `BeginDrawing`→`EndDrawing` excluded post-draw work:
+  Galaga's 1.4 ms/frame post work made v2d report 15.2 ms (66 fps) while wall frames were
+  16.6 ms (60.2 fps) and the fixed-step game ran ~9% slow. Measuring EndDrawing→EndDrawing
+  gives 16.68 ms / 60 fps and wall-matching simulation time.
+- Galaga port (local, `VLGA00001`): 960×544 captures (upright, full width, point-filtered
+  2×2 blocks), 45 s autoplay 60.0 fps wall, 9 voices peak, `clipped=0`, `xruns=0`,
+  `music_underruns=0`, `decode_errors=0`, `mix_us` avg/max 764/2034 µs, audio memory flat;
+  blocking screenshot readback + PNG export ~1.6 s (keep out of perf windows).
+
+- Thread placement: main thread logs `priority=0xA0 affinity=0x70000`; audio threads
+  created at `0x10000100` read back `0xA0`, so main work preempts them on cores 1/2.
+  Pinning main to USER_0 gives output cadence `late=0 max_gap_us≈10.75 ms` (pre-fix
+  34 gaps >12 ms / 127,883 µs max in 30 s, audible crackle). Cadence is measured as
+  the gap between successive blocking `sceAudioOutOutput` submission starts (nominal
+  10.67 ms for 512 frames at 48 kHz).

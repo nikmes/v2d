@@ -363,6 +363,9 @@ int main(void)
         PlaySound(b);
         render(40);
         CHECK(s_out[39 * 2] == 32767 && s_out[39 * 2 + 1] == 0);
+        V2dAudioStats clipst;
+        v2d_audio_stats(&clipst);
+        CHECK(clipst.clipped > 0);
         StopSound(a);
         StopSound(b);
         render(40);

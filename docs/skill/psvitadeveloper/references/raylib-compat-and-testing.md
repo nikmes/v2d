@@ -56,3 +56,39 @@
   mixed sprites/text/resource churn (expect stable texture/font/pool counters); log every
   10 s and verify clean shutdown, no core dump. Audibility and suspend/resume remain a
   manual checklist.
+
+## Porting a real raylib 2D game (S12 Galaga port evidence)
+
+- Survey first: list every raylib call the game makes against your header. The gaps
+  are usually few and specific (Galaga: 69 calls, 61 already implemented, 4 shader
+  calls + 2 sound-alias calls missing + platform layer).
+- Font atlases drawn with `DrawTexturePro(font.texture, rec, …)`: raylib's atlas is
+  RGBA, yours may be A8 mask pages. Either route A8/font-page handles to the mask
+  program inside `DrawTexturePro` (tracked against live font page handles) or use
+  `DrawTextCodepoint`. `[measured: v2d S12 host test + hardware captures]`
+- Sound aliases: `LoadSoundAlias` needs its own slot/voice (own playing/volume/pitch/
+  pan) sharing the source PCM; refcount the PCM in a small table and free it on the
+  last unload. Check registries and block budgets against the game's load-all
+  patterns (17 sounds × 5 instances = 85 slots; 6 music streams loaded at init).
+- Frame time semantics matter: `GetFrameTime`/`GetFPS` must measure the wall interval
+  between consecutive `EndDrawing` calls. Measuring `BeginDrawing`→`EndDrawing`
+  excludes game update/file/audio work; a fixed-60-Hz accumulator then runs ~9% slow
+  while the engine log claims 66 fps. `[measured: fw 3.70 Galaga, 15.2 ms measured vs
+  16.6 ms wall → 13.4 s game time over 18.2 s wall; 16.68 ms after fix]`
+- Render target orientation: native GXM RT textures are top-down; raylib/GL games
+  draw them with a negative source height to flip, which makes them upside down on
+  GXM. Use the positive-height source rect. `[measured: fw 3.70 capture]`
+- Check legacy resolution/stretch flags in a ported codebase: a `STRETCH` flag that
+  multiplies X by 480/224 on top of an already 480-px world pushes half the frame
+  off-screen ("needs two screens"). `[measured: fw 3.70]`
+- Native 960×544: keep the logical canvas (e.g. 480×272), compute integer
+  `scale = min(screenW/canvasW, screenH/canvasH)`, derive destination/offset from it,
+  point-filter all textures, snap shake offsets to whole physical pixels, and draw
+  overlays in native coordinates. Verify captures are 960×544 and 2×2 blocks match
+  (except native overlays).
+- Per-frame file polling (`access` + mkdir) cost ~1.4 ms/frame; cache the path and
+  poll every ~15 frames. A blocking screenshot (`LoadImageFromScreen` + `ExportImage`)
+  costs ~1.6 s on hardware — keep it out of perf/soak windows.
+- Custom lifecycle shims: call `SetExitKey(KEY_NULL)` after init when the platform
+  default exit key is also a pause button (START=KEY_ESCAPE). `sceIoRename` does not
+  overwrite an existing file: remove the target first in atomic-write helpers.

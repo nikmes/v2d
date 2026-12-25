@@ -5,6 +5,8 @@
 - Port: `sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, 512, 48000,
   SCE_AUDIO_OUT_MODE_STEREO)` returns port 7 on test units; grain must be a multiple of 64
   (480 fails `0x80260006`); config reads len/freq 48000/mode 1; `GetAdopt(MAIN)` = 1.
+  MAIN accepts **48000 Hz only** — 44100 fails `0x80260008` (INVALID_SAMPLE_FREQ, SDK
+  header: "for main audio output, freq must be 48000 Hz"). `[measured: fw 3.70]`
 - Pacing: the first `sceAudioOutOutput` returns immediately (~0.15 ms); later calls block
   ~10.4 ms per 512-frame buffer (48 kHz) / ~20.3 ms per 1024. Drain with
   `sceAudioOutOutput(port, NULL)` before `ReleasePort`; rest sample drops to 0.
@@ -13,6 +15,30 @@
   round+saturate S16; loop (whole/range) and oldest-voice steal. Keep the mixer thread
   free of allocation, locks and logging; diagnostics through atomics; queue commands
   through an SPSC ring (`cmd_ring`, 16-byte entries; producer main only; full waits).
+  Linear 44.1→48 kHz resampling measured 47.7 dB SNR vs polyphase on chiptune music
+  (sounds ~43 dB) and was audible as roughness: for fidelity resample 44.1 kHz assets
+  offline to 48 kHz with soxr (then step = 1.0, bit-exact) or implement a better
+  resampler. `[measured: host vs scipy resample_poly; fw 3.70 listening]`
+- Load-all patterns & limits: games often load every music track at init and many
+  aliases per sound. Keep the music stream cap ≥ the game's track count (Galaga 6 →
+  cap 8) and make `LoadSoundAlias` share the source PCM (own slot/voice, refcounted
+  PCM group) rather than copying (17 sounds × 5 = 85 slots; copies would need ~3× the
+  audio block). Watch both registry sizes and the audio-block chunk table (N
+  allocations need N+1 chunks). `[measured: v2d S12]`
+- Objective mix diagnostics: expose `clipped` (saturated samples) in audio stats and
+  log `clipped/xruns/music_underruns/decode_errors/mix_us/mem` periodically; a 45 s
+  autoplay soak with up to 9 voices showed clip=0, 0 drops. Audibility itself stays a
+  manual listen item. `[measured: fw 3.70]`
+- **Audio crackle with clean counters = scheduling.** Measure the gap between
+  successive blocking `sceAudioOutOutput` submissions (nominal 512/48000 = 10.67 ms);
+  count >12 ms gaps and log max. Main thread priority is `0xA0` with affinity
+  `0x70000` (all cores); threads created at `0x10000100` read back `0xA0`, so main
+  work (asset decode, frame work, a 1.6 s screenshot) can preempt mixer/decode on
+  USER_1/USER_2: 34 late gaps, max 128 ms in 30 s → audible pops. Pin main to USER_0
+  in init (`sceKernelChangeThreadCpuAffinityMask(tid, SCE_KERNEL_CPU_MASK_USER_0)`,
+  returns the old mask); main=USER_0, mixer=USER_1, decode=USER_2 gives `late=0`,
+  max gap ≈10.75 ms even across a blocking screenshot. `xrun` only measures render
+  time, not scheduling delay. `[measured: fw 3.70]`
 - Threads: pass the CPU affinity mask as `sceKernelCreateThread`'s 6th argument (a
   dormant-thread `sceKernelChangeThreadCpuAffinityMask` is discarded at start — see
   hardware notes); mixer on USER_1 (0x20000), decode on USER_2 (0x40000); priority
@@ -32,6 +58,8 @@
 
 - Snapshot model: poll once per frame in `BeginDrawing` (`PollInputEvents` re-polls against
   the same previous state so edges survive); all queries read the snapshot.
+- Default exit key is `KEY_ESCAPE`, mapped to START on the pad; if a port's lifecycle or
+  pause menu uses START, call `SetExitKey(KEY_NULL)` after init. `[measured: fw 3.70]`
 - Pad: `sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE)`; poll ports 0..3 with
   `sceCtrlPeekBufferPositiveExt2` falling back to `Positive2`/`Positive`; gamepad 0 =
   internal pad, ports 1..3 = PS TV paired controllers.

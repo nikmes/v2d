@@ -42,3 +42,4 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 - **Steps** — the concrete calls/edits, with repo paths.
 - **Verify** — how to prove it worked (log line, test, pixel value, measurement).
 - **Pitfalls** — what failed and why (link the lesson).
+- [raylib-compat-port-gaps-and-playos-shim.md](raylib-compat-port-gaps-and-playos-shim.md) — closing raylib 2D gaps found by a real port (font-page `DrawTexturePro`, shared-PCM sound aliases, music stream cap), PlayOS-style Vita shim + exit-key trap, RT ordering/frame-cap/native 2x output, verification checklist (LL-060..LL-065).

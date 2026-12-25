@@ -221,7 +221,9 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   `ux0:data/<title>/`.
 - There is no Vita exit callback in VitaSDK (`sceKernelRegisterExitCallback` is PSP-only).
   Drive `WindowShouldClose` from your own request flag/exit key; `CloseWindow` cleans up,
-  closes logs, then calls `sceKernelExitProcess(0)`.
+  closes logs, then calls `sceKernelExitProcess(0)`. The default exit key maps to START
+  — call `SetExitKey(KEY_NULL)` when START is a game button/pause. `sceIoRename` does not
+  overwrite: remove the target first in atomic-write helpers. `[measured: fw 3.70]`
 
 ## API compatibility baseline
 
@@ -324,6 +326,18 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   with `-Wl,--wrap=` to prove the render path never allocates. `[practice]`
 - Audio audibility cannot be automated: verify port/config/cadence/stats by log and
   leave tone/pan/pitch perception as a recorded manual listen checklist. `[practice]`
+- Crackle with clean audio counters is usually scheduling: log output cadence gaps
+  (>12 ms late submissions, max gap) and pin the main thread to USER_0 — main runs at
+  priority 0xA0 on all cores, same as audio threads, and preempts them on USER_1/2
+  (34 late gaps / 128 ms max in 30 s before pinning; 0 late after). `[measured]`
+- MAIN audio port is 48000 Hz only (44100 → `0x80260008`); linear 44.1→48 kHz resampling
+  measured 47.7 dB SNR and was audible as roughness — resample 44.1 kHz assets offline
+  with soxr to 48 kHz (step 1.0) for clean playback. `[measured: fw 3.70]`
+- `LoadSoundAlias` should share PCM (own slot/voice, refcounted group), not copy it;
+  check the game's load-all counts against slot caps and the audio-block budget
+  (aliases add no PCM; music rings + sound PCM must fit the 4 MiB block). `[measured]`
+- Report a `clipped` sample counter in audio stats; mix diagnostics (clipped/xruns/
+  underruns/mix_us/mem) caught that distortion was resampling, not clipping. `[measured]`
 
 ## Pitfalls (seeded from v2d)
 
@@ -368,6 +382,16 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   re-read the current body before calling a port "compatible".
 - A8 format names are easy to invert: `U8_000R` is R8 (red), `A8` is `U8_R000`; for a
   white-plus-coverage mask texture use `U8_R111` (LL-035).
+- Font pages drawn with `DrawTexturePro(font.texture, …)` need the mask program (raylib's
+  atlas is RGBA; A8 pages must route to the mask program or render wrong). `[measured]`
+- Render targets are top-down: remove raylib/GL's negative-source-height V flip, or the
+  whole frame renders upside down. `[measured: fw 3.70]`
+- `GetFrameTime`/`GetFPS` must measure EndDrawing→EndDrawing wall time; Begin→End timing
+  hides post-draw work and makes fixed-timestep games ~9% slow. `[measured]`
+- A blocking screenshot costs ~1.6 s; per-frame `access`/mkdir polling costs ~1.4 ms —
+  cache paths, poll sparsely, never screenshot inside perf/soak windows. `[measured]`
+- Port code may carry a stale `STRETCH` flag on top of an already 480-px world: half the
+  frame goes off-screen. Check framing with a 960×544 capture. `[measured]`
 - Glyph atlas pages are owned textures: if you unload a font, free its pages through the
   fence-deferred texture path or `textures: live` will never reach 0.
 - Input: `IsTouchDown` does not exist in raylib 6.2; use `GetTouchPointCount()`.

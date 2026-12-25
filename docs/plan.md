@@ -1,7 +1,6 @@
 # v2d plan
 
-> Status: v1.0.0 released — S00–S11 done (tag `v1.0`); S12 (Galaga port and raylib
-> compatibility closeout) planned
+> Status: v1.1.0 released — S00–S12 done (tags `v1.0`, `v1.1`)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port.
 
@@ -119,4 +118,4 @@ open and the reason is written down.
 | S09 | Done |
 | S10 | Done |
 | S11 | Done |
-| S12 | Planned |
+| S12 | Done |

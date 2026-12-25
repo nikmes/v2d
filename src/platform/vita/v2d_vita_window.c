@@ -15,14 +15,16 @@
 
 #include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/cpu.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 
 static int s_ready;
 static int s_width = V2D_SCREEN_WIDTH;
 static int s_height = V2D_SCREEN_HEIGHT;
 static SceUInt64 s_start_us;
-static SceUInt64 s_frame_start_us;
+static SceUInt64 s_frame_prev_us;
 static float s_frame_time;
 static V2dFpsCounter s_fps;
 static unsigned int s_frames_logged;
@@ -43,6 +45,14 @@ static void log_platform_info(void)
              scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
              scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
     TraceLog(LOG_INFO, "build: v2d %s (%s)", v2d_version(), v2d_build_id());
+    SceUID tid = sceKernelGetThreadId();
+    int old_mask = sceKernelGetThreadCpuAffinityMask(tid);
+    int pin_rc = sceKernelChangeThreadCpuAffinityMask(tid, SCE_KERNEL_CPU_MASK_USER_0);
+    TraceLog(LOG_INFO,
+             "main thread: tid=0x%08X priority=0x%08X affinity=0x%05X->0x%05X (pin rc=0x%08X)",
+             (unsigned)tid, (unsigned)sceKernelGetThreadCurrentPriority(),
+             (unsigned)old_mask, (unsigned)sceKernelGetThreadCpuAffinityMask(tid),
+             (unsigned)pin_rc);
 }
 
 void InitWindow(int width, int height, const char *title)
@@ -69,7 +79,7 @@ void InitWindow(int width, int height, const char *title)
     v2d__vita_input_init();
 
     s_start_us = sceKernelGetProcessTimeWide();
-    s_frame_start_us = s_start_us;
+    s_frame_prev_us = s_start_us;
     s_width = V2D_SCREEN_WIDTH;
     s_height = V2D_SCREEN_HEIGHT;
     s_frame_time = 0.0f;
@@ -135,7 +145,6 @@ void BeginDrawing(void)
     if (!s_ready) return;
     if (v2d__input_frame_begin()) v2d__vita_input_poll();
     v2d__draw_set_blend(V2D_BLEND_ALPHA);
-    s_frame_start_us = sceKernelGetProcessTimeWide();
     if (v2d__gxm_begin() < 0) {
         s_ready = 0;
     }
@@ -147,8 +156,11 @@ void EndDrawing(void)
 
     v2d__gxm_end();
 
+    /* Wall frame interval (EndDrawing to EndDrawing), matching raylib: time spent
+     * outside BeginDrawing..EndDrawing counts toward GetFrameTime/GetFPS. */
     SceUInt64 now = sceKernelGetProcessTimeWide();
-    float dt = (float)v2d_us_to_seconds(now - s_frame_start_us);
+    float dt = (float)v2d_us_to_seconds(now - s_frame_prev_us);
+    s_frame_prev_us = now;
     if (dt > 0.0f) s_frame_time = dt;
     v2d_fps_tick(&s_fps, now, dt);
 

@@ -88,7 +88,11 @@ The first run compiles the fixed shader set and caches GXP files in
   (own playing/paused/volume/pitch/pan state, 1 slot, own mixer voice) that shares the
   source's decoded PCM — the PCM is freed when the last reference (`UnloadSound` /
   `UnloadSoundAlias`, either order) unloads. Public `AudioStream` API, FLAC/XM/MOD and
-  wave editing are absent.
+  wave editing are absent. Output is fixed at the Vita MAIN-port rate 48 kHz (the
+  device rejects 44.1 kHz on MAIN, `0x80260008`); sources at other rates are resampled
+  linearly in the mixer, so 44.1 kHz assets should be resampled to 48 kHz offline for
+  best fidelity. `v2d_audio_stats()` reports `clipped` (output samples that saturated
+  at full scale; summed voices are clamped, not normalised).
 - **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
   touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors,
   clipboard and dropped files are absent. Physical mapping: CROSS=KEY_SPACE,

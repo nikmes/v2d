@@ -1076,3 +1076,163 @@ Release gate: `scripts/check_release.sh` green (host 26/26, no-GL, API docs 431,
 **Evidence:** `/tmp/ev_stress_soak.log`, `/tmp/ev_audio_soak_v1.log`; sprint 11 notes.
 **Action:** `examples/stress_soak`, `scripts/check_release.sh`; recipe
 `vita-release-and-skill-promotion.md`.
+
+### LL-060 — Font atlas drawn through `DrawTexturePro` (A8 page → mask program)
+
+raylib's `Font.texture` is an RGBA atlas, so game code can draw glyphs manually with
+`DrawTexturePro(font.texture, rec, dst, …)`. v2d's glyph pages are A8 mask textures and
+only `DrawText*` picked `V2D_PROG_MASK`; `DrawTexturePro` always used `V2D_PROG_RGBA`,
+so manual text rendered wrong (Galaga's `Renderer::drawText1` does exactly this).
+Fix: `v2d__font_is_page_handle(id)` scans live font entries' `page_handles`; `sprite_begin`
+selects `V2D_PROG_MASK` for those handles. Colour packing is already shared (straight
+tint premultiplied once in `v2d_batch_add_quad_verts`). The host `test_text` registers a
+font through the fake page provider and asserts `DrawTexturePro(font.texture, glyph rec,
+tint)` records one `V2D_PROG_MASK` run with the page handle and premultiplied tint, while
+an RGBA texture stays `V2D_PROG_RGBA`. Sprite-only host tests pull `v2d_font.o` through
+this query, so `GetFontDefault` is now a weak reference with an empty-font fallback
+(`font_default_or_empty()`) — without it `test_sprites`/`test_blend` failed to link.
+**Evidence:** host 26/26; Galaga title/gameplay captures show PressStart2P glyphs at
+8 px base scaled 2× with correct colours/tints on hardware.
+**Action:** `src/core/v2d_sprites.c`, `src/core/v2d_font.c/.h`, `tests/test_text.c`,
+`docs/api.md`.
+
+### LL-061 — Sound aliases share PCM; registry and heap-chunk limits
+
+Galaga loads 17 sounds × (1 base + 4 aliases) = 85 sound instances; the S08 registry held
+64, and copying PCM per alias would need ~12 MiB against a 4 MiB audio block. Rule:
+`LoadSoundAlias` allocates a new slot (own playing/paused/volume/pitch/pan, own mixer
+voice because the mixer keys voices by slot → real polyphony) that points at the same
+PCM through a small `V2dAudioPcmGroup {used, pcm, refs}` table in the audio state; free
+the PCM only when the last reference unloads (either unload order works). No dynamic
+allocation for the refcount. Raise `V2D_AUDIO_MAX_SOUNDS` to 128 and the block
+allocator's `V2D_AUDIO_MAX_CHUNKS` to 256: N distinct allocations need N+1 chunks in the
+first-fit list, so 128 sounds fail at the 128th load with 128 chunks.
+**Evidence:** `test_audio` alias block (independent voices mix 1414 = 2×707, per-alias
+volume, both unload orders, stale handles, 128-slot limit, mem stays one PCM); hardware
+log `AUDIO: 17 sounds + 6 tracks` and `sounds_live=0 loaded=85`; audio heap
+`mem=0/3477888` with 44.1k PCM (3.32 MiB) and `0/3750704` with 48k PCM (3.58 MiB) of
+the 4 MiB block.
+**Action:** `src/core/v2d_audio.c/.h`, `include/raylib.h`, `tests/test_audio.c`,
+`docs/api.md`.
+
+### LL-062 — Music load-all pattern vs the stream cap
+
+Games often load every track at init even though one plays at a time: Galaga loads 6
+`Music` streams; v2d's 4-stream cap silently returned empty handles for streams 5–6
+(`game_over`, `hiscore`). Raise `V2D_AUDIO_MAX_MUSIC` to 8 (rings 8 × 64 KiB = 512 KiB;
+worst case 8 rings + 3.58 MiB 48k sounds = ~4.08 MiB > 4 MiB block — watch the budget
+if both are maximised; Galaga loads 6 rings = 3.58 + 0.375 = 3.96 MiB < 4 MiB). Update
+`test_music` to fill 8, assert the 9th fails, unload one and reuse. When budgeting,
+count rings + sound PCM + chunk alignment, not just compressed sizes (compressed WAVs
+are ~7 MB in malloc but that is not the audio block).
+**Evidence:** `test_music` registry case; hardware log shows 6 `MUSIC: loaded type=1
+rate=48000` lines and final `music: live=0 underruns=0 decode_errors=0
+mem=0/4576676`, `amem=.../3750704` inside the 4 MiB block.
+**Action:** `src/core/v2d_music.h`, `tests/test_music.c`, `docs/api.md`, `docs/design.md`.
+
+### LL-063 — PlayOS-style shim on Vita: exit key, saves before InitWindow, no overwrite rename
+
+- v2d's default exit key is `KEY_ESCAPE`, which the pad map assigns to **Start** — the
+  same button Galaga uses to pause. A port with its own lifecycle/quit menu must call
+  `SetExitKey(KEY_NULL)` after `InitWindow`, or Start quits the app. (Raylib-compatible
+  behaviour, but a port with custom input handling has to remember it.)
+- `ol::loadSaveData()` ran **before** `InitWindow`; the shim's saves path
+  (`v2d_user_dir()` = `ux0:data/VLGA00001`) is a constant string, so the shim must
+  create `ux0:data` and the title dir with `sceIoMkdir` itself; newlib `fopen`/`mkdir`/
+  `access`/`unlink` work on `ux0:` paths (verified: `options`, `hiscore`, `continue`,
+  `capture.png` all written/read).
+- `sceIoRename` does **not** overwrite an existing target (returns error); an atomic
+  write helper must `sceIoRemove(path)` before `sceIoRename(tmp, path)`. Without it the
+  logs showed `WARNING: playos: rename ux0:data/VLGA00001/hiscore.tmp -> ... failed`
+  and updates never replaced the file.
+**Evidence:** hardware logs with/without the fix; `hiscore`/`continue`/`options` persisted
+across runs; 0 playos warnings after the fix.
+**Action:** Galaga port `platform/playos/playos_vita.c`, `Game.cpp` (`SetExitKey`).
+
+### LL-064 — Render-target orientation and the legacy stretch trap
+
+- v2d RT textures are **top-down** (row 0 is the top row; no sync flags); OpenGL/raylib
+  render targets are bottom-up, so a raylib game's `DrawTexturePro(rt.texture, {0,0,w,-h})`
+  flip makes the image **upside down** on v2d. Use the positive-height source rect on
+  v2d. The first Galaga capture proved it (credits at top, title at bottom).
+- PlayOS Galaga's `Util.hpp` widens the world to `SCREEN_WIDTH = 480` (paths convert
+  224→480 internally), but `PortConfig.hpp` still has the PSP-era `GALAGA_STRETCH` gate:
+  when the build defines `GALAGA_STRETCH=1`, `Renderer` multiplies every X by
+  `480/224 = 2.14` on top of the 480-wide world → content ~1,024 px wide on the 480 px
+  canvas/960 px display ("half the screen missing"). Keep `GALAGA_STRETCH=0`; the
+  Makefile's `?= 1` default is a stale PSP leftover.
+- Native 960×544: canvas 480×272 → integer 2× (min of screen ratios), `dst=0,0,960,544`,
+  all textures point-filtered, screen-space overlays in 960×544 coords, shake snapped to
+  whole physical pixels. Hardware captures were 960×544 with 0 mismatched 2×2 blocks
+  outside the native HUD. Perf HUD using v2d's default 10 px font at 56 px size looks
+  soft (linear-sampled mask); acceptable for a debug overlay.
+**Evidence:** `/tmp/galaga_capture.png` (flipped), `/tmp/galaga_game.png` (flipped,
+stretched), `/tmp/galaga_game2.png` (upright, full width; 2×2 mismatch 0 outside HUD);
+log `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`.
+**Action:** Galaga `Game.cpp`, `CMakeLists.txt` (`GALAGA_STRETCH=0`).
+
+### LL-065 — `GetFrameTime` must measure the wall interval between frames
+
+`v2d`'s `EndDrawing` computed `dt = now - BeginDrawing start`. That excludes everything
+between `EndDrawing` and the next `BeginDrawing` (game update, file polling, input,
+audio update). Galaga's loop spent ~1.4 ms outside the measured window, so `GetFrameTime`
+reported 15.2 ms while wall frames were 16.6 ms (60.2 fps) — the game's fixed 60 Hz
+accumulator ran ~9% slow (game time 13.4 s over 18.2 s wall) and v2d logged 66 fps.
+Fix: measure `EndDrawing`-to-`EndDrawing` wall time (`s_frame_prev_us` updated each
+`EndDrawing`), matching raylib. After the fix the port logged `frame 60: 16.710 ms
+(59.8 fps)`, `FRAME frames=300 fps=60.4 … t=5.0`, `DONE frames=2708 fps=60.0`; game
+time tracks wall time. Two related costs measured on the port: a blocking screenshot
+(`LoadImageFromScreen` + `ExportImage`) took ~1.6 s (one 300-frame window's `post`
+average rose 1.4→6.8 ms), and polling a save-dir `capture.request` with `saveDir()` +
+`access()` every frame cost ~1.4 ms/frame; caching the path and polling every 15 frames
+cut `post` to 0.08 ms.
+**Evidence:** `/tmp/galaga_45.log`, `/tmp/galaga_short.log` (before/after), `/tmp/galaga_48k.log`.
+**Action:** `src/platform/vita/v2d_vita_window.c`, Galaga `Game.cpp` (`captureFileRequested`).
+
+### LL-066 — Audio fidelity: 48 kHz MAIN port and 44.1 kHz assets
+
+- `sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, …, 44100, …)` fails with
+  `0x80260008` (`INVALID_SAMPLE_FREQ`); the SDK header notes freq must be 48000 for
+  MAIN. A temporary v2d output-rate option was removed; `V2D_AUDIO_SAMPLE_RATE` stays
+  48000.
+- v2d resamples other rates linearly: on Galaga's 44.1 kHz chiptune music, host
+  comparison vs `scipy.signal.resample_poly(…,160,147)` measured **47.7 dB SNR**
+  (sounds 43 dB); the PSP port played the same assets at native 44.1 kHz. Linear
+  resampling was audible as roughness ("distorted"). Fix for the port: resample the 23
+  WAVs offline once with `ffmpeg -af aresample=resampler=soxr:precision=28 -ar 48000`
+  into `res/audio/format48k/` (23 files, PCM 7.47 MiB including music; sound PCM
+  3.20 MiB) and load from there — v2d's mixer step is 1.0, bit-exact. Keep
+  `format44k/` for the PSP build.
+- Objective playback checks on device: `clip=0` in a 45 s autoplay (voices peak 9),
+  `xruns=0`, `music underruns=0`, `decode_errors=0`, `mix_us avg/max=764/2034`,
+  `amem=3477888/3477888` flat (44.1k) / `3750704` (48k), 60 fps. Audibility is still a
+  manual listen item; with 48k assets the mixer no longer interpolates.
+**Evidence:** `/tmp/galaga_45.log` (44.1k linear, clip=0/0 drops — resampling was the
+audible cause), `/tmp/galaga_48k.log` (48k assets, port 48000, no warnings), host sims
+`/tmp/audio_sim*`, `tests/test_audio` (golden resampling tests unchanged).
+**Action:** Galaga `AudioPlayer.cpp` (format48k path), `res/audio/format48k/`, port
+`CMakeLists.txt`; v2d `docs/api.md` (48 kHz requirement and resampling note).
+
+### LL-067 — Audio crackle: pin the main thread off the audio cores; measure output cadence
+
+Symptom: with all audio stats clean (`xruns=0`, `underruns=0`, `clipped=0`, mix
+avg 0.6 ms/10.67 ms), Galaga still crackled continuously ("like old vinyl"). Instrumenting
+the platform output path exposed it: the mixer thread measures the gap between
+successive `sceAudioOutOutput` submission starts (nominal 10.67 ms at 512 frames/48 kHz).
+The 30 s pre-fix run logged `calls=3042 late(>12ms)=34 max_gap_us=127883` — i.e. missed
+buffer deadlines with up to 128 ms gaps. Cause: the main thread runs at priority `0xA0`
+with affinity `0x70000` (all three user cores), the same effective priority as the audio
+threads (`0x10000100` clamps/reads back as `0xA0`); during startup WAV decode, frame
+work and the 1.6 s PNG screenshot the main thread landed on USER_1/USER_2 and preempted
+the mixer/decode threads. Fix: pin the main thread to USER_0 in `InitWindow`
+(`sceKernelChangeThreadCpuAffinityMask(tid, SCE_KERNEL_CPU_MASK_USER_0)`; return value
+is the previous mask `0x70000`, not an error) — placement is now deliberate: main
+USER_0, mixer USER_1, decode USER_2. Result: 30 s run `late=0 max_gap_us=10758`; 15 s
+run with a blocking screenshot mid-run `late=0 max_gap_us=10748`; stats still
+`xruns=0 underruns=0 clipped=0`. Lesson: `xrun` only counts mixer render time, not
+thread-scheduling delays — publish an output-cadence gap counter in the audio platform
+thread (and log thread priorities/affinity readbacks) whenever a port reports crackle.
+**Evidence:** `/tmp/galaga_ev30.log` (34 late, 127883 µs), `/tmp/galaga_ev30b.log` and
+`/tmp/galaga_finaltest.log` (0 late, ~10.75 ms max gap), `/tmp/galaga_soak300.log`.
+**Action:** `src/platform/vita/v2d_vita_window.c` (main pin + log),
+`src/platform/vita/v2d_vita_audio.c` (cadence counters + thread prio/mask log).

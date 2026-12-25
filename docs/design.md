@@ -160,7 +160,10 @@ Additions that raylib cannot express, all optional for raylib-style code:
   depth/stencil surface bound (S8D24 tiled in uncached MAIN, background depth 1.0; depth
   write and test disabled — a NULL depth surface makes `sceGxmDraw` fail with
   `0x805B001F`), sets the viewport and clears via a clear program (GXM has no clear
-  command). `EndDrawing` ends the final scene with a fragment notification
+  command). `GetFrameTime`/`GetFPS` measure the wall interval between consecutive
+`EndDrawing` calls (S12: previously BeginDrawing→EndDrawing, which excluded post-draw
+work and made fixed-timestep games run slow; see LL-065). `EndDrawing` ends the final
+scene with a fragment notification
   `SceGxmNotification{ &slots[id % 8], id }` (8 u32 slots from
   `sceGxmGetNotificationRegion()`, ids start at 1), queues the flip once, and returns.
 - **Multiple scenes per frame (S05):** `BeginTextureMode`/`EndTextureMode` switch targets
@@ -449,13 +452,17 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   10 ms when idle. `CloseAudioDevice` joins the decode thread first, then the mixer.
 - **Mixer** (`src/core/v2d_mixer.c`): 32 voices, one active voice per Sound (re-play
   restarts from frame 0); linear-interpolation resampling with combined step
-  `source_rate * pitch / 48000` (Hermite deferred until measured); mono→stereo upmix;
+  `source_rate * pitch / 48000` (Hermite deferred until measured — S12 measured linear
+  44.1k→48k at 47 dB SNR vs polyphase on chiptune music, so 44.1 kHz assets should be
+  resampled offline to 48 kHz; the MAIN port only accepts 48 kHz, `0x80260008`); mono→stereo upmix;
   stereo→stereo; equal-power pan `L = cos((pan+1)π/4)`, `R = sin((pan+1)π/4)`; per-voice
   volume × master volume; 32-frame linear attack/release ramp on play/stop (click-free;
   pause freezes); float accumulation then round + saturate to `[-32768, 32767]`; loop
   (whole and start/end) implemented for S09 Music and tested; voice stealing by oldest
   start when all 32 voices are busy. `xrun` = command drain + render > 10.67 ms or an
-  output error; mix time measured on the mixer thread.
+  output error; mix time measured on the mixer thread. S12 adds a `clipped` counter
+  (samples that saturated at full scale) to `V2dAudioStats`; the Galaga 45 s autoplay
+  logged 0 clipped samples with up to 9 voices.
 - **Sources**: WAV (`dr_wav` v0.14.7, pinned commit) decoded to native S16 mono/stereo
   at the source sample rate (`LoadWave*`, `LoadSound*`); sounds copy PCM into the
   audio block at load; `Sound.stream.sampleRate/sampleSize=16/channels` and
@@ -465,8 +472,14 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   `Music.looping` and is otherwise optional (the decode thread keeps playing rings
   topped up).
 - **Handles/lifecycle**: `Sound.stream.buffer` carries an opaque generation handle
-  `(gen<<16)|(slot+1)` (64-entry registry; `processor = NULL`); stale handles are
-  rejected, `IsSoundValid` checks the handle. `PlaySound` restarts; `StopSound` resets
+  `(gen<<16)|(slot+1)` (128-entry registry in S12, up from 64; `processor = NULL`);
+  stale handles are rejected, `IsSoundValid` checks the handle. **Sound aliases (S12)**:
+  `LoadSoundAlias` allocates a new slot (own playing/paused/volume/pitch/pan state,
+  own mixer voice keyed by slot) sharing the source PCM through a
+  `V2dAudioPcmGroup {used, pcm, refs}` table; `UnloadSound`/`UnloadSoundAlias` share
+  one unload path and free the PCM only when the last reference unloads (either
+  order); aliases add no PCM allocation. The audio-block chunk table is 256 entries
+  so 128 distinct PCM allocations still fit. `PlaySound` restarts; `StopSound` resets
   if playing; `IsSoundPlaying = playing && !paused`; defaults volume 1/pitch 1/pan 0;
   v2d clamps volume `[0,1]`, pan `[-1,1]`, pitch `[0.01,8]`, ignores pitch <= 0.
   `UnloadSound` kills the handle immediately, enqueues `FREE_SOUND` and waits (bounded
@@ -476,7 +489,8 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
 - **Budget**: 4 MiB MAIN audio block (`V2D_AUDIO_BLOCK_BYTES`) with a simple 16-byte
   best-fit allocator (OOM → warning + zero Sound; leak report at close); stats via
   `v2d_audio_stats()` (`V2dAudioStats`: sounds live/loaded/freed, voices active/peak,
-  buffers/frames, mix_us avg/max, xruns, output_errors, reopens, stolen, mem used/peak).
+  clipped, buffers/frames, mix_us avg/max, xruns, output_errors, reopens, stolen, mem
+  used/peak, music stats).
 - **Hardware note**: port rets, blocking cadence, affinity readback, buffer/xrun
   counters and 60 fps display are log-verifiable; audibility/clicks/pan perception are
   a manual listen checklist (the build machine cannot listen).
@@ -486,7 +500,8 @@ Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
   total source frames, `looping` default true). Compression source is copied into a
   heap buffer at load (sequential read once; 32 MiB cap; memory-only decoders, no
   file I/O during playback). Per-stream 64 KiB ring from the 4 MiB audio block
-  (max 4 streams = 256 KiB; power-of-two frame capacity). A second thread
+  (S09: max 4 streams = 256 KiB; **S12: 8 streams = 512 KiB**; power-of-two frame
+  capacity). A second thread
   `v2d_decode` (priority `0x10000100`, 64 KiB stack, pinned `USER_2` 0x40000, sleep
   2 ms busy / 10 ms idle) tops up rings and owns decoder contexts; main→decode SPSC
   command ring (32: SEEK/REWIND/UNLOAD) and `MUSIC_*` mixer ops. Seek/rewind uses a
@@ -675,3 +690,5 @@ Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
 | D-045 | S11 pinned (2026-12-25 review): benchmark protocol = `examples/bench_suite` routes (bunnymark 1k/5k/10k/20k with rotation on/off, shapes, text, blit; warm-up 60 + 300-frame windows; CPU `BeginDrawing..EndDrawing` ms + wall fps + `v2d_stats`/`v2d_memory_stats` deltas; machine-readable `BENCH` log line; recorded with device/fw/clocks/build id); clock changes are benchmark-only opt-in via `scePowerSet*` with readback probe (default 333/222/0/111 logged; 444/222/222/166 target), library never changes clocks; no public GXM GPU timer — bottleneck attribution uses CPU ms vs wall time + controlled count/fill deltas (psp2-tooling GPU Razor optional only); baseline S10 5k bunnymark 57 fps @333 → target ≥60 fps @444; optimisations require before/after hardware numbers; soaks = existing `audio_soak` 300 s + new `stress_soak` 300 s (sprites+text+resource churn), host zero-alloc frame test, `scripts/check_release.sh` (ctest/check_no_gl/check_api_docs/check_vpk/sceGxmFinish-in-shutdown-only); release = version 1.0.0, `docs/release-notes-v1.0.md`, commit then annotated tag `v1.0` only on verified tree; skill promotion = self-contained `docs/skill/psvitadeveloper/{SKILL.md,references/*}` installed to `~/.kimi-code/skills/psvitadeveloper/` via `scripts/install_skill.sh` (frontmatter + no repo-relative links + diff check). |
 | D-046 | S11 results (2026-12-25): clocks probe default 333/222/111/111, opt-in set 444/222/222/166 (all `scePowerSet*` return 0, readback matches; GPU readback varied 0/111 on retail); vblank=0 short probe ~0.9–1.4 ms trivial frame but sustained uncapped runs stalled around 1,000–1,200 frames → benchmarks run capped 60 Hz and use CPU record (`draw`) ms for headroom; `examples/bench_suite` routes bunnymark 1k/5k/10k/20k rot on/off + shapes/text/blit with `BENCH` log lines; optimisations: inline vertex helpers + UV 0/1 & alpha 255/0 fast paths, per-quad colour premultiply once, identity-camera fast path, aligned staging + NEON stores to the uncached ring, `v2d_draw_sprites` rotation==0 skips trig, `DrawCircleSector` incremental rotation, `V2D_BATCH_MAX_QUADS` 16,000→8,192 (16k/96k-index run hung the GPU in 20k benchmark; 8,192 stable, tests use macro); results: 5k sprites 17.0→13.3 ms draw @333 (capped 54.6→59.9 fps) and 12.6→9.9 ms @444; shapes 60.8→36.5 ms; text 5.46→4.73 ms; rot0 14.8→9.9 ms; typical 60 fps frames unchanged; release gate `scripts/check_release.sh` (host 26/26 incl zero-alloc `test_frame_alloc`, no-GL, API docs 431, 42 VPKs, `sceGxmFinish` only in shutdown); soaks: `audio_soak` 300 s + new `stress_soak` 300 s (1500 sprites + 15 text lines + texture/RT/font churn every 10 s); version 1.0.0, `docs/release-notes-v1.0.md`, annotated tag `v1.0`; skill promoted self-contained to `~/.kimi-code/skills/psvitadeveloper/` (SKILL.md + 6 references, validated/installed by `scripts/install_skill.sh`, repo/install diff empty, appeared in session catalog). |
 | D-047 | S12 pinned (2026-12-25 review): Galaga port (`/tmp/galaga-psp` → local `galaga-vita`) is the compat test. T0: `DrawTexturePro` routes A8/font-page textures to the `mask` program (RGBA unchanged; host test for state/tint; fallback port `DrawTextCodepoint`). T1: `LoadSoundAlias`/`UnloadSoundAlias` share the source PCM with refcounting (own playing/volume/pitch/pan per alias), `V2D_AUDIO_MAX_SOUNDS` 64→128 (85 slots needed; PCM 2.94 MiB, 4× copy rejected >4 MiB block), host tests for independent play/unload orders/mem. T2: `V2D_AUDIO_MAX_MUSIC` 4→8 (game loads 6; rings 8×64 KiB + sounds 3.44 MiB < 4 MiB), `test_music` limit updated. T3–T5: port scaffold `VLGA00001` with assets at `app0:res/...` (`v2d_add_vpk` APP_FILES, local-only art), PlayOS shim (lifecycle via `v2d_lifecycle_close_requested`/`WindowShouldClose`, `SetExitKey(KEY_NULL)` because v2d's default exit key maps to Start, saves=`v2d_user_dir()`, atomic write, `PLAYOS_LOG_I`→TraceLog), RT canvas moved inside `BeginDrawing`, shader GLSL path compiled out (`GALAGA_CRT=0`, existing fallback), option frame cap 120→`SetTargetFPS(60)` (never 0, LL-055), perf HUD 2× scale. T6 stretch: native CRT post-process extension (curvature/scanlines/vignette/glow/fringing, fixed Cg program + uniforms; dropped → CRT off documented). T7: hardware validation (title/stage/pause/options/saves, 60 s DIAG autoplay, 300 s autoplay soak with audio/mem stats, screenshots, NOATLAS parity, frame timing) with device/fw/clocks/build id. T8: v1.1.0 additive release notes, api.md/design/plan/README, LL-060+, recipe `raylib-compat-port-gaps-and-playos-shim.md`, skill update + install, tag `v1.1` on green verified tree. Native resolution: display is fixed at Vita native 960×544; port keeps the 480×272 logical canvas and presents it at exact integer 2× full-screen (`dst=0,0,960,544`, point filter, no letterbox), `InitWindow(960,544)` + logged `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`, overlays (perf HUD/LOADING/power line) in native 960×544 coords ×2, screen-shake offsets snapped to whole physical pixels, screenshots/readback 960×544 verified with border probes and 2×2 block crispness. |
+| D-048 | S12 results (2026-12-25): raylib compat closed for the Galaga port — `DrawTexturePro` routes A8 font pages to the mask program (`v2d__font_is_page_handle`, weak `GetFontDefault` fallback for sprite-only host binaries), `LoadSoundAlias`/`UnloadSoundAlias` with shared-PCM refcount groups + 128 sound slots + 256 heap chunks, `V2D_AUDIO_MAX_MUSIC` 8; `GetFrameTime`/`GetFPS` now measure EndDrawing→EndDrawing wall interval (fixed-timestep port had run ~9% slow); `V2dAudioStats.clipped` counter; MAIN audio port rejects 44.1 kHz (`0x80260008`), linear 44.1→48k resampling is 47 dB SNR vs polyphase, so Galaga assets were resampled offline to 48 kHz with soxr and play bit-exact; port `/home/psvita/vita-work/galaga-vita` (title `VLGA00001`, PlayOS shim with `SetExitKey(KEY_NULL)`, saves under `ux0:data/VLGA00001`, atomic write `sceIoRemove`+`sceIoRename` because `sceIoRename` does not overwrite, RT canvas inside `BeginDrawing`, v2d RT is top-down so the GL negative-height source flip was removed, `GALAGA_STRETCH=0` — the 480-px world already fits, legacy 2.14× stretch pushed half the screen off, GLSL CRT compiled out `GALAGA_CRT=0`, frame cap 120→60 Hz, integer 2× 480×272→960×544 point-scaled full screen, shake snapped to physical pixels, native 960×544 overlays, screenshot request poll cached/15 frames). Hardware (PCH-1000 fw 3.70): title/gameplay captures 960×544, 0 mismatched 2×2 blocks outside native HUD; 45 s autoplay 60.0 fps wall, 9 voices, clip=0, xruns=0, underruns=0, decode_errors=0, audio mem flat 3,750,704; 300 s soak in sprint notes. T6 native CRT post-process dropped to v1.1 backlog (CRT off documented). |
+| D-049 | S12 post-validation audio/UX fixes (2026-12-25): audible crackle with clean audio counters was thread placement — main thread priority 0xA0, affinity 0x70000 (all cores) vs audio threads' effective priority 0xA0 (`0x10000100` readback) preempted mixer/decode on USER_1/USER_2 (30 s cadence: 34 gaps >12 ms, max 127,883 µs). `InitWindow` now pins the main thread to USER_0 (`SCE_KERNEL_CPU_MASK_USER_0`; return = previous mask) and logs it; placement is main USER_0, mixer USER_1, decode USER_2; the audio platform thread tracks submission cadence (`late>12ms`, `max_gap_us`, logged at close with mixer/decode prio/mask readbacks) → post-fix 30 s `late=0 max_gap_us=10758`, 15 s with a 1.6 s screenshot `late=0 max_gap_us=10748`. Galaga port: Fighter resting centre y 240→256 (sprite bottom 264, 8 px margin; Endless player/attract 236→256) on user playtest feedback; 300 s soak (pre-pin) 18,093 frames / 305.885 s / 59.6 avg fps, 0 xruns/underruns/decode_errors/clipped, flat memory, 0 warnings. |
