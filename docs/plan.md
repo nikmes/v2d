@@ -1,6 +1,6 @@
 # v2d plan
 
-> Status: Sprints 00–10 done; next S11 (performance and release gate)
+> Status: Sprints 00–10 done; S11 ready (reviewed 2026-12-25)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input).
 
 ## 1. Goal and success criteria
@@ -114,4 +114,4 @@ open and the reason is written down.
 | S08 | Done |
 | S09 | Done |
 | S10 | Done |
-| S11 | Planned |
+| S11 | Ready |
