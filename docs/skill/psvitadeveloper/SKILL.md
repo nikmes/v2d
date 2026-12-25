@@ -294,6 +294,36 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   raylib examples, START = `KEY_ESCAPE` default exit key, `SetExitKey(KEY_NULL)`
   disables); `WindowShouldClose` = close flag or exit key press. `[practice]`
 
+## Audio on PS Vita (from v2d Sprint 08)
+
+- Measured (PCH-1000 fw 3.70): `sceAudioOutOpenPort(MAIN, 512|1024, 48000, STEREO)`
+  returns the port (7); `GetConfig` reads len/freq 48000/mode 1; `GetAdopt(MAIN)` = 1;
+  the first `sceAudioOutOutput` returns immediately (0.15 ms), later calls block
+  ~10.4 ms (512) / ~20.3 ms (1024) per buffer; `GetRestSample` 256/768 before a
+  `NULL` drain, 0 after; a thread pinned to `SCE_KERNEL_CPU_MASK_USER_1` reads back
+  `0x20000`. `[measured: fw 3.70]`
+- Mixer thread pattern: blocking `sceAudioOutOutput` paces the loop; render into a
+  static 512-frame S16 stereo buffer, no logging/allocation/locks in the thread,
+  publish counters via atomics and log from the main thread at close. `[practice]`
+- A `__attribute__((weak))` platform-ops reference does **not** extract the platform
+  object from a static archive: the link succeeds and audio silently reports "no
+  device". Use a strong reference and give host tests a stub. `[measured: fw 3.70]`
+- Update the sound's volatile playing/paused flags synchronously in Play/Stop/Pause/
+  Resume so `IsSoundPlaying` matches raylib immediately while the mixer applies the
+  command asynchronously (~10 ms). `[measured: fw 3.70]`
+- Store WAV PCM native S16 mono/stereo at source rate; resample linearly
+  (`rate*pitch/48000`), upmix mono→stereo, equal-power pan, 32-frame attack/release
+  ramps, round+saturate S16. raylib instead converts to device f32 stereo at load.
+  `[public: raudio.c; derived]`
+- dr_wav `drwav_init_memory` clamps truncated data chunks to the available frames
+  (no error) — pre-check the RIFF `data` size to reject truncated WAVs; u8→s16 is
+  `(v-128)*256`. `[measured: host test]`
+- Golden mixer tests: compare frames after the 32-frame attack ramp, test pitch/rate
+  interpolation with hand-computed positions, and wrap `malloc/calloc/realloc/free`
+  with `-Wl,--wrap=` to prove the render path never allocates. `[practice]`
+- Audio audibility cannot be automated: verify port/config/cadence/stats by log and
+  leave tone/pan/pitch perception as a recorded manual listen checklist. `[practice]`
+
 ## Pitfalls (seeded from v2d)
 
 - Aligned buffer helper must reserve room for its bookkeeping word — writing at `p[-1]` of a
@@ -343,6 +373,10 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 - Input: poll once at `InitWindow` and guard per-frame polls so `PollInputEvents()`
   cannot erase press/release edges; front and rear touch panels have different panel
   info (rear active area Y differs).
+- Audio: the first `sceAudioOutOutput` does not block; the second and later calls pace
+  at one buffer (~10.4 ms for 512 frames at 48 kHz). Drain with `NULL` before release.
+- Audio: weak platform-ops references in a static lib silently disable the device;
+  make them strong and stub them in host tests.
 
 ## Where the full material lives during v2d development
 

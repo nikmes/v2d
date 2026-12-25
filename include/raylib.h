@@ -167,6 +167,32 @@ typedef struct Font {
     GlyphInfo *glyphs;
 } Font;
 
+typedef void (*AudioCallback)(void *bufferData, unsigned int frames);
+
+typedef struct Wave {
+    unsigned int frameCount;
+    unsigned int sampleRate;
+    unsigned int sampleSize;
+    unsigned int channels;
+    void *data;
+} Wave;
+
+typedef struct rAudioBuffer rAudioBuffer;
+typedef struct rAudioProcessor rAudioProcessor;
+
+typedef struct AudioStream {
+    rAudioBuffer *buffer;
+    rAudioProcessor *processor;
+    unsigned int sampleRate;
+    unsigned int sampleSize;
+    unsigned int channels;
+} AudioStream;
+
+typedef struct Sound {
+    AudioStream stream;
+    unsigned int frameCount;
+} Sound;
+
 /* Standard raylib palette */
 #define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
 #define GRAY       (Color){ 130, 130, 130, 255 }
@@ -506,6 +532,29 @@ int GetTouchY(void);
 Vector2 GetTouchPosition(int index);
 int GetTouchPointId(int index);
 int GetTouchPointCount(void);
+
+/* Audio: device, waves and sounds */
+void InitAudioDevice(void);
+void CloseAudioDevice(void);
+bool IsAudioDeviceReady(void);
+void SetMasterVolume(float volume);
+float GetMasterVolume(void);
+Wave LoadWave(const char *fileName);
+Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);
+bool IsWaveValid(Wave wave);
+void UnloadWave(Wave wave);
+Sound LoadSound(const char *fileName);
+Sound LoadSoundFromWave(Wave wave);
+bool IsSoundValid(Sound sound);
+void UnloadSound(Sound sound);
+void PlaySound(Sound sound);
+void StopSound(Sound sound);
+void PauseSound(Sound sound);
+void ResumeSound(Sound sound);
+bool IsSoundPlaying(Sound sound);
+void SetSoundVolume(Sound sound, float volume);
+void SetSoundPitch(Sound sound, float pitch);
+void SetSoundPan(Sound sound, float pan);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

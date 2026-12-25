@@ -61,6 +61,27 @@ typedef struct V2dInputState {
     unsigned int gamepad_ready_mask;
 } V2dInputState;
 
+/* Audio statistics (S08); zeroed when the audio device is not initialized. */
+typedef struct V2dAudioStats {
+    unsigned int sounds_live;
+    unsigned int sounds_loaded_total;
+    unsigned int sounds_freed_total;
+    unsigned int voices_active;
+    unsigned int voices_peak;
+    unsigned int buffers;
+    unsigned int frames;
+    unsigned int mix_us_avg;
+    unsigned int mix_us_max;
+    unsigned int xruns;
+    unsigned int output_errors;
+    unsigned int reopens;
+    unsigned int stolen;
+    unsigned int mem_used;
+    unsigned int mem_peak;
+} V2dAudioStats;
+
+void v2d_audio_stats(V2dAudioStats *out);
+
 /* Pointer to the current frame's input snapshot (valid until the next poll). */
 const V2dInputState *v2d_input(void);
 

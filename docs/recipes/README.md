@@ -24,6 +24,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [raylib-text-metrics-and-probes.md](raylib-text-metrics-and-probes.md) | raylib 6.2 text metrics and host-computed hardware text probes |
 | [vita-pad-and-touch-mapping.md](vita-pad-and-touch-mapping.md) | Vita pad/stick/touch hardware mapping (Ext2 bits, panel info, deadzone, touch scaling) |
 | [input-snapshot-edges-and-host-tests.md](input-snapshot-edges-and-host-tests.md) | Portable input snapshot, frame-guarded edges, key queue and host raw injection tests |
+| [vita-audioout-device-and-mixer-thread.md](vita-audioout-device-and-mixer-thread.md) | Vita `sceAudioOut` port, blocking pacing, pinned mixer thread and shutdown drain |
+| [audio-sound-registry-and-golden-mixer-tests.md](audio-sound-registry-and-golden-mixer-tests.md) | Sound registry/command ring, WAV storage, golden PCM mixing tests and zero-alloc check |
 
 ## Recipe format
 

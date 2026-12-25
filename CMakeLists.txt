@@ -65,6 +65,8 @@ if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/input_spike)
     add_subdirectory(examples/core_input_gamepad)
     add_subdirectory(examples/core_input_touch)
+    add_subdirectory(examples/audio_spike)
+    add_subdirectory(examples/audio_sound_loading)
 endif()
 
 if(V2D_BUILD_TESTS AND NOT VITA)

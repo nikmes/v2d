@@ -1,0 +1,189 @@
+/*
+ * v2d Vita audio device: 4 MiB audio block, mixer thread pinned to a second user
+ * core, sceAudioOut MAIN port (512 frames, 48 kHz, stereo S16) and blocking output.
+ */
+#include "v2d_vita_internal.h"
+#include "v2d_audio.h"
+#include "raylib.h"
+
+#include <string.h>
+
+#include <psp2/audioout.h>
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+
+static struct {
+    SceUID block_uid;
+    void *block;
+    SceUID tid;
+    volatile int port;
+    volatile int state; /* 0 starting/stopped, 1 ready, -1 failed */
+    volatile int quit;
+} a = { -1, NULL, -1, -1, 0, 0 };
+
+static int16_t s_mix_buf[V2D_AUDIO_BUFFER_FRAMES * V2D_AUDIO_CHANNELS];
+
+static int audio_thread(SceSize args, void *argp)
+{
+    (void)args;
+    (void)argp;
+
+    int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, V2D_AUDIO_BUFFER_FRAMES,
+                                   V2D_AUDIO_SAMPLE_RATE, SCE_AUDIO_OUT_MODE_STEREO);
+    if (port < 0) {
+        a.port = port;
+        a.state = -1;
+        sceKernelExitThread(0);
+        return 0;
+    }
+    a.port = port;
+    a.state = 1;
+
+    while (!v2d__audio_stop_requested() && !a.quit) {
+        uint64_t t0 = (uint64_t)sceKernelGetProcessTimeWide();
+        v2d__audio_process_commands();
+        v2d__audio_render(s_mix_buf, V2D_AUDIO_BUFFER_FRAMES);
+        uint64_t t1 = (uint64_t)sceKernelGetProcessTimeWide();
+        v2d__audio_record_mix((uint32_t)(t1 - t0));
+
+        int e = sceAudioOutOutput(port, s_mix_buf);
+        if (e >= 0) continue;
+
+        v2d__audio_record_output_error();
+        sceAudioOutReleasePort(port);
+        port = -1;
+        a.port = -1;
+        while (!v2d__audio_stop_requested() && !a.quit) {
+            sceKernelDelayThread(250000);
+            port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, V2D_AUDIO_BUFFER_FRAMES,
+                                       V2D_AUDIO_SAMPLE_RATE, SCE_AUDIO_OUT_MODE_STEREO);
+            if (port >= 0) {
+                a.port = port;
+                v2d__audio_record_reopen();
+                break;
+            }
+            v2d__audio_record_output_error();
+        }
+    }
+
+    if (port >= 0) {
+        sceAudioOutOutput(port, NULL); /* drain the last buffer */
+        sceAudioOutReleasePort(port);
+    }
+    a.port = -1;
+    a.state = 0;
+    sceKernelExitThread(0);
+    return 0;
+}
+
+static void platform_free_block(void *ctx)
+{
+    (void)ctx;
+    if (a.block_uid >= 0) {
+        sceKernelFreeMemBlock(a.block_uid);
+        a.block_uid = -1;
+    }
+    a.block = NULL;
+}
+
+static void platform_stop_thread(void *ctx)
+{
+    (void)ctx;
+    v2d__audio_request_shutdown();
+    a.quit = 1;
+    if (a.tid >= 0) {
+        sceKernelWaitThreadEnd(a.tid, NULL, NULL);
+        sceKernelDeleteThread(a.tid);
+        a.tid = -1;
+    }
+    v2d__audio_set_thread_mode(0);
+}
+
+static int platform_start(void *ctx)
+{
+    (void)ctx;
+    a.block_uid = sceKernelAllocMemBlock("v2d_audio_buf", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW,
+                                         V2D_AUDIO_BLOCK_BYTES, NULL);
+    if (a.block_uid < 0) {
+        TraceLog(LOG_ERROR, "AUDIO: audio memory block alloc failed 0x%08X",
+                 (unsigned)a.block_uid);
+        return -1;
+    }
+    if (sceKernelGetMemBlockBase(a.block_uid, &a.block) < 0 || !a.block) {
+        TraceLog(LOG_ERROR, "AUDIO: audio memory block base failed");
+        platform_free_block(NULL);
+        return -1;
+    }
+    if (v2d__audio_core_attach(a.block, V2D_AUDIO_BLOCK_BYTES) < 0) {
+        platform_free_block(NULL);
+        return -1;
+    }
+
+    a.state = 0;
+    a.quit = 0;
+    a.tid = sceKernelCreateThread("v2d_audio", audio_thread, 0x10000100, 0x10000, 0, 0, NULL);
+    if (a.tid < 0) {
+        TraceLog(LOG_ERROR, "AUDIO: mixer thread create failed 0x%08X", (unsigned)a.tid);
+        v2d__audio_core_shutdown();
+        platform_free_block(NULL);
+        return -1;
+    }
+    int cr = sceKernelChangeThreadCpuAffinityMask(a.tid, SCE_KERNEL_CPU_MASK_USER_1);
+    int mask = sceKernelGetThreadCpuAffinityMask(a.tid);
+    TraceLog(LOG_INFO,
+             "AUDIO: mixer thread 0x%08X priority=0x%08X stack=%u KiB affinity ret=0x%08X mask=0x%05X",
+             (unsigned)a.tid, 0x10000100u, 64u, (unsigned)cr, (unsigned)mask);
+
+    int sr = sceKernelStartThread(a.tid, 0, NULL);
+    if (sr < 0) {
+        TraceLog(LOG_ERROR, "AUDIO: mixer thread start failed 0x%08X", (unsigned)sr);
+        sceKernelDeleteThread(a.tid);
+        a.tid = -1;
+        v2d__audio_core_shutdown();
+        platform_free_block(NULL);
+        return -1;
+    }
+
+    for (int i = 0; i < 2000 && a.state == 0; i++) sceKernelDelayThread(1000);
+    if (a.state != 1) {
+        TraceLog(LOG_ERROR, "AUDIO: mixer thread failed to open port (port ret=0x%08X state=%d)",
+                 (unsigned)a.port, a.state);
+        platform_stop_thread(NULL);
+        v2d__audio_core_shutdown();
+        platform_free_block(NULL);
+        return -1;
+    }
+    v2d__audio_set_thread_mode(1);
+
+    int len = sceAudioOutGetConfig(a.port, SCE_AUDIO_OUT_CONFIG_TYPE_LEN);
+    int freq = sceAudioOutGetConfig(a.port, SCE_AUDIO_OUT_CONFIG_TYPE_FREQ);
+    int mode = sceAudioOutGetConfig(a.port, SCE_AUDIO_OUT_CONFIG_TYPE_MODE);
+    int adopt = sceAudioOutGetAdopt(SCE_AUDIO_OUT_PORT_TYPE_MAIN);
+    TraceLog(LOG_INFO,
+             "AUDIO: port=%d grain=%u rate=%u stereo s16; config len=%d freq=%d mode=%d adopt=%d; block=%u KiB",
+             a.port, (unsigned)V2D_AUDIO_BUFFER_FRAMES, (unsigned)V2D_AUDIO_SAMPLE_RATE, len,
+             freq, mode, adopt, (unsigned)(V2D_AUDIO_BLOCK_BYTES / 1024u));
+    return 0;
+}
+
+static void platform_sleep_ms(void *ctx, int ms)
+{
+    (void)ctx;
+    if (ms <= 0) ms = 1;
+    sceKernelDelayThread((SceUInt)ms * 1000u);
+}
+
+static const V2dAudioPlatformOps k_ops = {
+    .ctx = NULL,
+    .start = platform_start,
+    .stop_thread = platform_stop_thread,
+    .free_block = platform_free_block,
+    .sleep_ms = platform_sleep_ms,
+};
+
+const V2dAudioPlatformOps *v2d__platform_audio_ops(void)
+{
+    return &k_ops;
+}

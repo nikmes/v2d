@@ -23,6 +23,11 @@ v2d_add_test(test_texture test_texture.c)
 v2d_add_test(test_font test_font.c)
 v2d_add_test(test_text test_text.c)
 v2d_add_test(test_input test_input.c)
+v2d_add_test(test_audio test_audio.c)
+target_include_directories(test_audio PRIVATE ${CMAKE_SOURCE_DIR}/third_party/dr_wav)
+target_compile_definitions(test_audio PRIVATE V2D_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_link_options(test_audio PRIVATE
+    -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)
 target_include_directories(test_font PRIVATE
     ${CMAKE_BINARY_DIR}/src/generated
     ${CMAKE_SOURCE_DIR}/third_party/stb)

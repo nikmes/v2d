@@ -621,3 +621,78 @@ raylib 6.2; `WindowShouldClose` logic unit-tested via `v2d__input_exit_requested
 (physical START press is a manual check item).
 **Action:** `include/raylib.h`, `include/v2d.h`, `src/core/v2d_input.c`,
 `docs/design.md` §7 / D-036.
+
+### LL-041 — Vita audio port facts: open/config, blocking cadence, drain, pinning
+
+`audio_spike` on physical Vita (fw 3.70) logged:
+`sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, grain, 48000,
+SCE_AUDIO_OUT_MODE_STEREO)` returns port handle 7 for grain 512 and 1024 (non-negative
+= success); `sceAudioOutGetConfig` reads back len 512/1024, freq 48000, mode 1
+(stereo); `sceAudioOutGetAdopt(MAIN)` = 1. The **first** `sceAudioOutOutput(port, buf)`
+returns almost immediately (0.14–0.18 ms — it queues the buffer), then each call
+blocks for one buffer period: 512 frames ≈ 10.4 ms (94 blocks took 1001.93 ms wall),
+1024 frames ≈ 20.3 ms (47 blocks = 1002.22 ms). `sceAudioOutGetRestSample` = 256
+(512-grain) / 768 (1024-grain) with the last buffer still pending, 0 after
+`sceAudioOutOutput(port, NULL)`; `NULL` drain and `sceAudioOutReleasePort` return 0.
+A thread created with priority `0x10000100`, stack 64 KiB and pinned via
+`sceKernelChangeThreadCpuAffinityMask(tid, SCE_KERNEL_CPU_MASK_USER_1)` reads back
+mask `0x20000` with `sceKernelGetThreadCpuAffinityMask`. Audibility cannot be verified
+by tooling (manual listen note).
+**Evidence:** `audio_spike` log lines in the S08 sprint notes; `audio_sound_loading`
+`AUDIO: mixer thread ... mask=0x20000`, `AUDIO: port=7 grain=512 ...`.
+**Action:** `src/platform/vita/v2d_vita_audio.c`, `examples/audio_spike`; recipe
+`vita-audioout-device-and-mixer-thread.md`.
+
+### LL-042 — Mixer thread pattern + weak-symbol archive gotcha + sync control flags
+
+The audio core is portable (`v2d_mixer.c`, `v2d_audio.c`) with the platform providing
+a 4 MiB MAIN block, the `v2d_audio` mixer thread and the port. Platform ops are fetched
+by `InitAudioDevice` through `v2d__platform_audio_ops()`. **Pitfall:** when that
+reference was declared `__attribute__((weak))`, the host/Vita link succeeded but the
+platform object was never extracted from `libv2d.a` (nothing strong referenced it),
+so `InitAudioDevice` logged `AUDIO: no platform audio device available`. Making the
+reference strong pulls `v2d_vita_audio.o` (and its strong definition) from the
+archive; host tests provide their own stub returning NULL. The thread loop does
+`process_commands → render 512 frames → record mix time → sceAudioOutOutput`; no
+logging/allocation/locks in the thread (diagnostics through atomics, main logs at
+close: `audio: sounds_live=... loaded=... voices_peak=... buffers=... mix_us
+avg/max=... xruns=... errors=... reopens=... stolen=... mem=...`). `UnloadSound`
+kills the handle immediately, enqueues `FREE_SOUND` and waits (inline drain when no
+thread; bounded 50 ms ack wait with the platform sleep hook when threaded) before
+freeing the block. `PlaySound`/`StopSound`/`PauseSound`/`ResumeSound` update the
+slot's volatile playing/paused flags before enqueueing so `IsSoundPlaying()` matches
+raylib immediately (the first hardware run logged `playing=0` right after `PlaySound`
+because only the async mixer updated the flag). Device start/stop is idempotent and
+works before or after `InitWindow`.
+**Evidence:** `test_audio` (registry, ring full/empty/ordering via raw push/pop,
+inline lifecycle, zero-alloc wrap, stats), hardware `audio_sound_loading`: thread
+mask 0x20000, port 7, 948 buffers in 10.154 s, mix avg 364 µs / max 1631 µs, 0
+xruns/errors/reopens/stolen, `sounds_live=0 loaded=3`, mem 0/70192; `text_simple`
+regression unchanged (60.08 fps).
+**Action:** `src/core/v2d_audio.c/.h`, `src/core/v2d_mixer.c/.h`,
+`src/platform/vita/v2d_vita_audio.c`, `include/v2d.h`; recipe
+`vita-audioout-device-and-mixer-thread.md`.
+
+### LL-043 — WAV storage and golden mixer tests
+
+`Sound` stores the WAV's native S16 mono/stereo at the source sample rate (unlike
+raylib, which converts to device f32 stereo at load); `Sound.stream.sampleRate/
+sampleSize=16/channels` and `frameCount` report the stored data; the mixer resamples
+(`rate * pitch / 48000`, linear interpolation), upmixes mono→stereo, applies
+equal-power pan `cos/sin((pan+1)π/4)`, a 32-frame linear attack/release ramp, volume ×
+master, and rounds/saturates to S16. dr_wav's `drwav_read_pcm_frames_s16` converts
+u8→s16 as `(v-128)*256` (255 → 32512), and `drwav_init_memory` silently clamps a
+truncated `data` chunk to the available frames — `LoadWaveFromMemory` pre-checks the
+RIFF `data` size against the file length to reject truncated files. Host tests build
+`Wave` views over stack arrays for exact golden vectors (attack ramp formula,
+pan/volume endpoints, pitch 2.0/0.5 duration, 22050→48000 interpolation 18.375 →
+18375, mono/stereo, clipping at ±32767/-32768, pause/resume at pos 40, whole/range
+loop patterns, 33-sound voice steal, 64-slot limit, stale handle) and use
+`-Wl,--wrap=malloc/calloc/realloc/free` to prove zero allocator calls around
+`process_commands + render`. Hardware numbers are log/timing-verifiable; audible
+quality is a manual listen checklist.
+**Evidence:** `test_audio` 21/21 suite; `tools/gen_wav_fixtures.py` fixtures; hardware
+`audio_sound_loading` stats above; `check_vpk`/`check_no_gl` green.
+**Action:** `src/core/v2d_audio.c`, `src/core/v2d_drwav.c`, `third_party/dr_wav/`,
+`tools/gen_wav_fixtures.py`, `tests/test_audio.c`; recipe
+`audio-sound-registry-and-golden-mixer-tests.md`.

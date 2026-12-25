@@ -18,7 +18,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S05](sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | done |
 | [S06](sprint-06-text-fonts.md) | Text and fonts | S04, S05 | done |
 | [S07](sprint-07-input.md) | Input | S01 | done |
-| [S08](sprint-08-audio-core.md) | Audio core | S01 | ready |
+| [S08](sprint-08-audio-core.md) | Audio core | S01 | done |
 | [S09](sprint-09-music-streaming.md) | Music streaming and decoders | S08 | planned |
 | [S10](sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | planned |
 | [S11](sprint-11-performance-release.md) | Performance and release gate | S10 | planned |
