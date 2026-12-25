@@ -85,6 +85,16 @@ semantics as raylib for the following groups. Types are raylib's:
 | Files / log | `LoadFileData`, `SaveFileData`, `FileExists`, `DirectoryExists`, `GetFileLength`, `TraceLog`, `SetTraceLogLevel` |
 | Math / colour | raymath subset for 2D (`Vector2*`, `Clamp`, `Lerp`), `Color*` helpers (`ColorFromHSV`, `Fade`, `ColorAlpha`, `ColorBrightness`, …) |
 
+S10 completes the remaining raylib 6.2 2D helpers (collision + `GetCollisionRec`,
+rounded rects, splines/`GetSplinePoint*`, bezier/dashed lines, colour ops + `GetColor`,
+random/memory helpers, image ops/draw/generators/export, codepoint/UTF-8/glyph/string
+text helpers, `DrawTextPro`/`DrawTextCodepoints`/`MeasureTextCodepoints`,
+`LoadRenderTextureEx`/`GetRenderWidth/Height`, window/monitor state stubs, file/path
+helpers). Image ops support the 7 8-bit uncompressed `PixelFormat`s (uploads remain
+RGBA8); 16/32-bit formats, text-in-image/font-data APIs, image animations/heavy
+filters, audio streams, mouse/gestures/cursors/clipboard/dropped files, 3D and
+shaders stay absent (see `docs/sprints/sprint-10-extensions-examples-docs.md`).
+
 ### 4.2 Compatibility rules
 
 - `Texture2D`, `Font`, `Sound`, `Music`, `RenderTexture2D` keep raylib's struct fields so
@@ -102,21 +112,33 @@ semantics as raylib for the following groups. Types are raylib's:
 
 Additions that raylib cannot express, all optional for raylib-style code:
 
-- `v2d_stats()` — frame/draw/vertex/texture/program-switch counters, memory pool usage,
-  mixer stats.
-- `v2d_flush()` — force the pending batch to submit (e.g. before direct GXM work).
-- `v2d_draw_sprites(texture, const V2dSprite*, count)` — one call for many quads with
-  per-sprite source rect, position, rotation, scale, tint; recorded in order as one run.
-- `v2d_atlas_create/add/finalize/free` — runtime shelf/MaxRects atlas builder; packing
-  does not touch GPU resources.
-- `v2d_texture_get_stats()` / `v2d_memory_stats()` — pool accounting.
-- `v2d_log_set_callback()` — redirect trace output.
+- `v2d_stats(V2dStats*)` — cumulative counters since `InitWindow`: frames, draws,
+  vertices, commands, actual texture/program switches, live texture bytes/live/peak,
+  text fonts/glyphs/pages/bytes, audio buffers/voices/xruns, and pool usage.
+  `v2d_texture_get_stats(V2dTextureStats*)` and `v2d_memory_stats(V2dMemoryStats*)`
+  expose texture and CDRAM/MAIN/audio-block accounting; detailed audio/music stats
+  remain in `v2d_audio_stats()`.
+- `v2d_flush()` — close the open batch run without submitting (submission happens at
+  scene end/`EndDrawing`).
+- `v2d_draw_sprites(Texture2D, const V2dSprite*, int)` — one call for many quads with
+  per-sprite source rect, centre position, rotation, uniform scale and tint; recorded
+  in order under the current blend/camera/scissor, consecutive same-texture calls merge
+  into one RGBA run.
+- `v2d_atlas_create/add/finalize/count/entries/free` — runtime shelf/MaxRects atlas
+  builder with `V2dAtlasEntry` rects (CPU only, no GPU calls; entries are invalidated
+  after free; `add` after `finalize` returns 0).
+- `v2d_last_error()` — `const char *` last error message (empty string before any
+  error; main-thread only, static buffer).
+- Logging uses raylib's `SetTraceLogCallback`/`SetTraceLogLevel` (S01); there is no
+  separate `v2d_log_set_callback`.
 - `v2d_set_vblank_interval(n)` — 1 (60 Hz), 2 (30 Hz), 0 (uncapped, measurement only).
 - `v2d_audio_stats()` — voices, sounds, buffers/frames, mix time, xruns, errors,
   reopens, stolen, memory (added in S08); S09 appends music fields (`music_live`,
   `music_underruns`, `decode_errors`, `music_mem_used`, `music_mem_peak`).
-- `v2d_screenshot(const char *path)` — read the front display buffer to PNG (S10+, if
-  the readback cost is acceptable).
+- `v2d_screenshot(const char *fileName)` — screenshot to PNG via the front display
+  buffer (S10; raylib `TakeScreenshot` has the same path policy: relative names are
+  written under `v2d_user_dir()`); blocking, call outside a frame. `LoadImageFromScreen`
+  uses the same readback.
 - `v2d_request_close()` — set the close flag so `WindowShouldClose()` returns true (no
   VitaSDK exit callback exists; S07 adds the exit key, S01 adds the flag).
 - `v2d_input()` (`const V2dInputState*`, S07) — read the current input snapshot:
@@ -599,7 +621,8 @@ Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
   in the public compat header.
 - Public header is self-contained and C++-guarded; internal headers are not installed.
 - Errors: functions return `0`/`NULL`/`false` and log; `v2d_last_error()` returns the
-  last code/message. Init failures log and leave the library disabled.
+  last error message (`const char *`, never NULL, empty before any error, main-thread
+  only). Init failures log and leave the library disabled.
 - One unit per `.c`; no circular includes; platform backends implement headers in
   `src/core/` (platform interface) rather than being called directly.
 - Keep the sprint file's status table current; mark items done with evidence.
@@ -646,3 +669,4 @@ Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
 | D-041 | Audio core (S08): device `sceAudioOutOpenPort(MAIN, 512, 48000, STEREO)` opened in mixer thread `v2d_audio` (priority 0x10000100, 64 KiB stack, pinned to USER_1 0x20000, mask logged); blocking `sceAudioOutOutput` pacing, `NULL` drain before release, reopen after ~250 ms on error; SPSC command ring (128×16 B, main producer, PLAY/STOP/PAUSE/RESUME/SET_VOLUME/SET_PITCH/SET_PAN/SET_MASTER/FREE_SOUND/SHUTDOWN), no alloc/lock/log in thread; 32-voice mixer (linear resampling `rate*pitch/48000`, mono→stereo, equal-power pan, 32-frame attack/release ramp, float accumulate → round+saturate S16, loop + oldest-voice steal), `xrun` = render+drain > 10.67 ms or output error; WAV via dr_wav v0.14.7 (commit dfbebc36) stored native S16 mono/stereo at source rate (Sound fields report stored format, frameCount=source frames), 4 MiB MAIN audio block with 16-byte allocator, 64-slot generation handles in `Sound.stream.buffer`; raylib 6.2 semantics (`PlaySound` restarts, `IsSoundPlaying = playing && !paused`, pan clamp, pitch<=0 ignored, defaults 1/1/0) plus v2d clamps (volume 0..1, pitch 0.01..8) and 32-frame ramps; `UnloadSound` kills handle, FREE_SOUND + bounded ack, inline drain when no device; `v2d_audio_stats()`/`V2dAudioStats` added in `v2d.h`; aliases/UpdateSound/wave editing/AudioStream/Music out of scope (S09/S10); Play/Stop/Pause/Resume update the slot flags synchronously so IsSoundPlaying matches raylib while mixer command application is async; `LoadWaveFromMemory` pre-checks the RIFF data chunk to reject truncated WAVs (dr_wav clamps them); measured S08: port 7 config ok, 512-block cadence ~10.4 ms, mix 364 µs avg / 1631 µs max, 0 xruns/errors, thread mask 0x20000; audibility is a manual listen check. |
 | D-042 | Music streaming (S09): WAV/OGG/MP3/QOA decoders pinned (dr_wav 0.14.7, stb_vorbis v1.25, dr_mp3 v0.7.5, qoa.h MIT + own S16 reader; mono/stereo; S16 native rate), compressed source copied once into a heap buffer (32 MiB cap, no file I/O during playback), 64 KiB ring per stream from the 4 MiB block (max 4 streams), `v2d_decode` thread on USER_2 (0x40000, priority 0x10000100, 64 KiB stack, 2/10 ms sleep), lock-free seek epoch handshake (decode seek → `epoch` → mixer ack → write), decoder-side seamless looping, mixer music voice (linear resample, pan, ramps, underrun silence), `Music` fields/opaque handles, looping via `Music.looping` field synced in `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2), Play=restart when stopped/resume when paused, Stop=rewind/time 0, Seek clamps seconds (QOA 5120-frame granularity), `GetMusicTimePlayed = frames_played/sampleRate` (modulo while looping), unload waits mixer+decode acks, stats/`music:` close log extended; AudioStream API/FLAC/XM/MOD absent; 300 s soak + manual listen/suspend checklist. Refined by S09 measurements: dr_mp3 built with `DR_MP3_NO_SIMD` for host/device-identical PCM (checksums match); mixer hoists pan trig/resample step/music atomics per buffer (1393→1019 µs avg per 512-frame buffer); `SeekMusicStream` stores `frames_played` synchronously; decode RTF WAV 0.0004 / OGG 0.029 / MP3 0.045 / QOA 0.014; thread masks 0x20000 mixer, 0x40000 decode passed at create time and read back after start (dormant-thread changes are discarded at start, LL-047); 300 s soak: 18000 frames/300.44 s, 28162 buffers, 0 xruns/underruns/decode errors, memory flat at 65664 block + 20896 heap, 59.91 avg fps, clean close. |
 | D-034 | raylib 6.2 compatibility pass (2026-12-25): `Draw*LinesEx` outline shapes support negative `thick` and filled fallbacks (incenter-scaled `DrawTriangleLinesEx`, ellipse/ring/sector rules as 6.2), `DrawRing`/`DrawRingLines`/`DrawCircleLinesEx` pass radii through (`DrawRingLines` falls back to sector lines when `innerRadius <= 0`), `ColorFromHSV` truncates, `SetConfigFlags` ORs flags and warns after init, `GetFPS` uses the 30-sample rolling frame-time average, Camera2D uses raw zoom. Implemented subset matches 6.2 types/enums/signatures; documented subset limits: RGBA8-only `LoadTextureFromImage`, 6 image decoders, default mip chain; the remaining 6.2 2D helpers (`CheckCollision*`, rounded rects, splines, image ops, colour/text extras, `LoadRenderTextureEx`, `GetRenderWidth/Height`, `DrawTextPro`, `DrawTextCodepoints`) are folded into S10-T0; 3D collision, BDF/FNT and heavy image filters stay out. |
+| D-043 | S10 pinned decisions (2026-12-25 review): T0 helper surface corrected against the raylib 6.2 header (`ColorReplace`/`ColorFromInt` do not exist; added `GetCollisionRec`, `GetSplinePoint*`, `GetCameraMatrix2D`, `GetColor`, random + `MemAlloc`/`MemRealloc`/`MemFree`, codepoint/UTF-8/glyph/string text helpers, image draw/generator/texture-update/export helpers, window/monitor + file/path helpers); image ops use the 7 8-bit uncompressed formats with RGBA8 uploads, `ImageFormat` rejects 16/32-bit/compressed with a warning, `ImageMipmaps`/`GenTextureMipmaps` are no-ops (mips at upload); text helpers keep 6.2 static 1024-byte/128-split buffers and `*Alloc` variants allocate with zero-initialising `MemAlloc`/free with `MemFree`, glyph queries limited to page 0/no CPU bitmap; `DrawTextPro` uses rotated quads on the existing `mask` program; `LoadRenderTextureEx` supports RGBA8 only (others warn + empty); `GetRenderWidth/Height` return the active RT size inside `BeginTextureMode`; window/monitor getters are fixed 960×544 state stubs; `V2dStats`/`V2dTextureStats`/`V2dMemoryStats`/`V2dSprite`/`V2dAtlas`/`v2d_last_error` signatures pinned in the sprint file; `v2d_log_set_callback` dropped (use `SetTraceLogCallback`); screenshot via `stb_image_write` + `sceGxmDisplayQueueFinish`/`VMD sync` readback of the front display buffer; template via `V2D_SOURCE_DIR` CMake embedding fix + `V2D_DIR` + `V2DT00001`; 12 verbatim raylib 6.2 examples with substituted assets + 3 native examples; `docs/api.md` completeness checked by script; deferred functions (image text/font data, image animations/heavy filters, 16/32-bit formats, audio streams, mouse/gestures, 3D/shaders) listed absent. |
