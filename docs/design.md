@@ -81,7 +81,7 @@ semantics as raylib for the following groups. Types are raylib's:
 | Render textures | `LoadRenderTexture`, `UnloadRenderTexture`, `BeginTextureMode`, `EndTextureMode` |
 | Text | `LoadFont`, `LoadFontEx`, `LoadFontFromMemory`, `UnloadFont`, `IsFontValid`, `DrawText`, `DrawTextEx`, `DrawTextCodepoint`, `MeasureText`, `MeasureTextEx`, `GetFontDefault`, `DrawFPS`, `SetTextLineSpacing`, `TextFormat` |
 | Input | `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `PollInputEvents`, `SetExitKey`, `IsGamepadAvailable`, `GetGamepadName`, `IsGamepadButtonPressed/Down/Released/Up`, `GetGamepadButtonPressed`, `GetGamepadAxisCount`, `GetGamepadAxisMovement`, `GetTouchX/Y`, `GetTouchPosition`, `GetTouchPointId`, `GetTouchPointCount` (`IsTouchDown` does not exist in raylib 6.2) |
-| Audio | `InitAudioDevice`, `CloseAudioDevice`, `IsAudioDeviceReady`, `SetMasterVolume`, `LoadSound*`, `UnloadSound`, `PlaySound`, `StopSound`, `PauseSound`, `ResumeSound`, `IsSoundPlaying`, `SetSoundVolume/Pitch/Pan`, `LoadMusicStream`, `UnloadMusicStream`, `PlayMusicStream`, `UpdateMusicStream`, `StopMusicStream`, `PauseMusicStream`, `ResumeMusicStream`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Looping`, `GetMusicTimeLength`, `GetMusicTimePlayed`, `SeekMusicStream` |
+| Audio | `InitAudioDevice`, `CloseAudioDevice`, `IsAudioDeviceReady`, `SetMasterVolume`, `GetMasterVolume`, `LoadWave`, `LoadWaveFromMemory`, `IsWaveValid`, `UnloadWave`, `LoadSound`, `LoadSoundFromWave`, `IsSoundValid`, `UnloadSound`, `PlaySound`, `StopSound`, `PauseSound`, `ResumeSound`, `IsSoundPlaying`, `SetSoundVolume/Pitch/Pan`, `LoadMusicStream`, `UnloadMusicStream`, `PlayMusicStream`, `UpdateMusicStream`, `StopMusicStream`, `PauseMusicStream`, `ResumeMusicStream`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Looping`, `GetMusicTimeLength`, `GetMusicTimePlayed`, `SeekMusicStream` |
 | Files / log | `LoadFileData`, `SaveFileData`, `FileExists`, `DirectoryExists`, `GetFileLength`, `TraceLog`, `SetTraceLogLevel` |
 | Math / colour | raymath subset for 2D (`Vector2*`, `Clamp`, `Lerp`), `Color*` helpers (`ColorFromHSV`, `Fade`, `ColorAlpha`, `ColorBrightness`, …) |
 
@@ -112,7 +112,8 @@ Additions that raylib cannot express, all optional for raylib-style code:
 - `v2d_texture_get_stats()` / `v2d_memory_stats()` — pool accounting.
 - `v2d_log_set_callback()` — redirect trace output.
 - `v2d_set_vblank_interval(n)` — 1 (60 Hz), 2 (30 Hz), 0 (uncapped, measurement only).
-- `v2d_audio_stats()` — voices, streams, underruns, mix time.
+- `v2d_audio_stats()` — voices, sounds, buffers/frames, mix time, xruns, errors,
+  reopens, stolen, memory (added in S08).
 - `v2d_screenshot(const char *path)` — read the front display buffer to PNG (S10+, if
   the readback cost is acceptable).
 - `v2d_request_close()` — set the close flag so `WindowShouldClose()` returns true (no
@@ -393,23 +394,57 @@ code.
 
 ## 6. Audio
 
-- **Device**: `sceAudioOutOpenPort(MAIN, grain, 48000, STEREO)`; `grain = 512` frames
-  (multiple of 64). Output is paced by the blocking `sceAudioOutOutput`; on error the
-  port is closed and reopened after a delay. No catch-up logic after suspend.
-- **Threads**: a mixer thread on a second user core; main thread talks to it through a
-  lock-free SPSC command ring (no allocation, no locks, no logging in the mixer). One
-  optional decoder/IO thread (third core) feeds music stream rings.
-- **Mixer**: 32 voices, S16 stereo, linear or Hermite resampling for pitch, equal-power
-  pan, volume, fade in/out, loop (full and start/end points), voice stealing by priority
-  and age. Master volume applied at the end. Output clipping is saturating.
-- **Sources**: WAV (`dr_wav`), OGG (`stb_vorbis`), MP3 (`dr_mp3`), QOA (`qoa`). Sounds
-  decode fully into the audio budget at load; Music decodes chunks into a stream ring.
-  `UpdateMusicStream` only pumps the ring/commands — the actual decoding happens on
-  the decode thread.
-- **API**: raylib's `Sound`/`Music` functions map 1:1; handles are generation ids;
-  `UnloadSound`/`UnloadMusicStream` retires after the mixer acknowledges the command.
-- **Budget**: default 4 MiB audio block (`V2dAudioConfig.memory_bytes`), stats exposed
-  via `v2d_audio_stats()`.
+Baseline raylib 6.2 `Sound`/`Wave` semantics (pinned in
+`docs/sprints/sprint-08-audio-core.md`).
+
+- **Device**: `sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, 512, 48000,
+  SCE_AUDIO_OUT_MODE_STEREO)`; grain 512 frames (multiple of 64; hardware.md: 480
+  fails `0x80260006`), 48 kHz stereo S16. Output is paced by the blocking
+  `sceAudioOutOutput`; on output error the mixer thread records the code, delays
+  ~250 ms, releases and reopens the port. No catch-up logic after suspend/resume.
+  Teardown calls `sceAudioOutOutput(port, NULL)` to drain the last buffer before
+  release. The port is opened inside the mixer thread; `InitAudioDevice` waits (bounded)
+  for its ready/error state and works with or without `InitWindow`.
+- **Threads**: one mixer thread `v2d_audio` created in `InitAudioDevice`
+  (`sceKernelCreateThread`, priority `0x10000100`, 64 KiB stack) and pinned to
+  `SCE_KERNEL_CPU_MASK_USER_1` (0x20000, second user core; mask logged via
+  `sceKernelGetThreadCpuAffinityMask`). Main thread talks to it through a lock-free
+  SPSC command ring (128 × 16 B: PLAY/STOP/PAUSE/RESUME/SET_VOLUME/SET_PITCH/SET_PAN/
+  SET_MASTER/FREE_SOUND/SHUTDOWN; producer = main thread only, ordered drain, ring
+  full waits/retries, never dropped). No allocation, locks or logging in the mixer
+  thread; diagnostics go through shared atomics. One optional decode/IO thread (third
+  core) feeds music stream rings in S09.
+- **Mixer** (`src/core/v2d_mixer.c`): 32 voices, one active voice per Sound (re-play
+  restarts from frame 0); linear-interpolation resampling with combined step
+  `source_rate * pitch / 48000` (Hermite deferred until measured); mono→stereo upmix;
+  stereo→stereo; equal-power pan `L = cos((pan+1)π/4)`, `R = sin((pan+1)π/4)`; per-voice
+  volume × master volume; 32-frame linear attack/release ramp on play/stop (click-free;
+  pause freezes); float accumulation then round + saturate to `[-32768, 32767]`; loop
+  (whole and start/end) implemented for S09 Music and tested; voice stealing by oldest
+  start when all 32 voices are busy. `xrun` = command drain + render > 10.67 ms or an
+  output error; mix time measured on the mixer thread.
+- **Sources**: WAV (`dr_wav` v0.14.7, pinned commit) decoded to native S16 mono/stereo
+  at the source sample rate (`LoadWave*`, `LoadSound*`); sounds copy PCM into the
+  audio block at load; `Sound.stream.sampleRate/sampleSize=16/channels` and
+  `frameCount = source frames` describe the stored data (deviation from raylib, which
+  converts to device f32 stereo at load). `Music` (S09) will decode chunks into stream
+  rings on the decode thread; `UpdateMusicStream` only pumps the ring/commands.
+- **Handles/lifecycle**: `Sound.stream.buffer` carries an opaque generation handle
+  `(gen<<16)|(slot+1)` (64-entry registry; `processor = NULL`); stale handles are
+  rejected, `IsSoundValid` checks the handle. `PlaySound` restarts; `StopSound` resets
+  if playing; `IsSoundPlaying = playing && !paused`; defaults volume 1/pitch 1/pan 0;
+  v2d clamps volume `[0,1]`, pan `[-1,1]`, pitch `[0.01,8]`, ignores pitch <= 0.
+  `UnloadSound` kills the handle immediately, enqueues `FREE_SOUND` and waits (bounded
+  ~50 ms) for the mixer ack before freeing the PCM block; with no device running,
+  commands drain inline and the free is immediate. `CloseAudioDevice` stops the thread,
+  frees all sounds/block, logs stats and is idempotent.
+- **Budget**: 4 MiB MAIN audio block (`V2D_AUDIO_BLOCK_BYTES`) with a simple 16-byte
+  best-fit allocator (OOM → warning + zero Sound; leak report at close); stats via
+  `v2d_audio_stats()` (`V2dAudioStats`: sounds live/loaded/freed, voices active/peak,
+  buffers/frames, mix_us avg/max, xruns, output_errors, reopens, stolen, mem used/peak).
+- **Hardware note**: port rets, blocking cadence, affinity readback, buffer/xrun
+  counters and 60 fps display are log-verifiable; audibility/clicks/pan perception are
+  a manual listen checklist (the build machine cannot listen).
 
 ## 7. Input
 
@@ -561,4 +596,5 @@ Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
 | D-033 | Glyph atlas format: `mask` program (`mask_f`, sampler on TEXUNIT0, `rgb*t.a`, `a*t.a`) × 6 blends → 19 fragment programs total (+2 vertex programs), patcher buffer 256 KiB; A8 texture format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; confirmed on hardware, `U8_R000` also works; `U8_000R` is R8, not A8); atlas layout linear POT 1024×1024, 1 mip, POINT/CLAMP. |
 | D-035 | S06 results (2026-12-25): `text_spike` proved linear A8 upload + mask sampling (probes `0xFF000080/0xFF000020/0xFF404040/0xFF808080`) for `U8_R111`/`U8_R000`; default font 197 glyphs = 1 MiB page built at `InitWindow` (every example shows `created/freed` +1, peak ≥ 1 MiB); 60 s soak stable (`fonts=2 glyphs=292 pages=2 bytes=2097152`, after unload `fonts=1`, shutdown all zero, `textures: live=0`); `text_font_loading` proves upright orientation with a 128 px 'F'; remaining detail limits: whitespace has no atlas cell, `glyphs[i].image` zeroed, `recs` page-0 only, only `.ttf`/`.otf`, 8-page cap drops overflow glyphs. |
 | D-036 | Input (S07): portable snapshot core + Vita Ext2/Positive2/Positive polling (ports 0..3, gamepad 0 internal, 1..3 PS TV external), frame-guarded poll/edge model (BeginDrawing + in-frame PollInputEvents preserve edges), deadzone 0.2 per axis (raw 0..255 → -1..1, X right/Y down positive, triggers -1, `v2d_set_input_deadzone`), physical → KEY_/GAMEPAD_ mapping table (CROSS=KEY_SPACE, CIRCLE=KEY_BACKSPACE, SQUARE=KEY_Z, TRIANGLE=KEY_X, D-pad arrows, L/R=KEY_Q/E, SELECT/START=KEY_TAB/KEY_ESCAPE, PS TV L2/R2/L3/R3=shift/ctrl/thumb), touch front-only by default with `sceTouchGetPanelInfo` 960×544 mapping (`v2d_set_rear_touch` appends rear id+16, cap 8), exit key default KEY_ESCAPE / `SetExitKey(KEY_NULL)` disables, `WindowShouldClose` = close flag or exit key; `IsTouchDown` absent (not in raylib 6.2), `IsKeyPressedRepeat`/`GetKeyName`/`GetCharPressed`/`SetGamepadMappings` documented absent; `v2d_input()`/`v2d_set_input_deadzone`/`v2d_set_rear_touch` extensions. S07-T0 hardware facts: ANALOG_WIDE ret 0, Ext2 ret 1, port 0 type 1, sticks rest 128, front panel aa=disp 0..1919×0..1087, rear aa Y 108..889, touch sampling ret 0; init takes one snapshot so queries work before first `BeginDrawing`; stick formula asymmetric (`/128` below 128, `/127` above) for exact ±1; touch inclusive span; all host-tested in `test_input`. Physical button bit patterns (Ext2 L/R vs L1/L2), stick extremes, real touches and START-exit press remain a manual hardware checklist (no input injection). |
+| D-041 | Audio core (S08): device `sceAudioOutOpenPort(MAIN, 512, 48000, STEREO)` opened in mixer thread `v2d_audio` (priority 0x10000100, 64 KiB stack, pinned to USER_1 0x20000, mask logged); blocking `sceAudioOutOutput` pacing, `NULL` drain before release, reopen after ~250 ms on error; SPSC command ring (128×16 B, main producer, PLAY/STOP/PAUSE/RESUME/SET_VOLUME/SET_PITCH/SET_PAN/SET_MASTER/FREE_SOUND/SHUTDOWN), no alloc/lock/log in thread; 32-voice mixer (linear resampling `rate*pitch/48000`, mono→stereo, equal-power pan, 32-frame attack/release ramp, float accumulate → round+saturate S16, loop + oldest-voice steal), `xrun` = render+drain > 10.67 ms or output error; WAV via dr_wav v0.14.7 (commit dfbebc36) stored native S16 mono/stereo at source rate (Sound fields report stored format, frameCount=source frames), 4 MiB MAIN audio block with 16-byte allocator, 64-slot generation handles in `Sound.stream.buffer`; raylib 6.2 semantics (`PlaySound` restarts, `IsSoundPlaying = playing && !paused`, pan clamp, pitch<=0 ignored, defaults 1/1/0) plus v2d clamps (volume 0..1, pitch 0.01..8) and 32-frame ramps; `UnloadSound` kills handle, FREE_SOUND + bounded ack, inline drain when no device; `v2d_audio_stats()`/`V2dAudioStats` added in `v2d.h`; aliases/UpdateSound/wave editing/AudioStream/Music out of scope (S09/S10); audibility is a manual listen check. |
 | D-034 | raylib 6.2 compatibility pass (2026-12-25): `Draw*LinesEx` outline shapes support negative `thick` and filled fallbacks (incenter-scaled `DrawTriangleLinesEx`, ellipse/ring/sector rules as 6.2), `DrawRing`/`DrawRingLines`/`DrawCircleLinesEx` pass radii through (`DrawRingLines` falls back to sector lines when `innerRadius <= 0`), `ColorFromHSV` truncates, `SetConfigFlags` ORs flags and warns after init, `GetFPS` uses the 30-sample rolling frame-time average, Camera2D uses raw zoom. Implemented subset matches 6.2 types/enums/signatures; documented subset limits: RGBA8-only `LoadTextureFromImage`, 6 image decoders, default mip chain; the remaining 6.2 2D helpers (`CheckCollision*`, rounded rects, splines, image ops, colour/text extras, `LoadRenderTextureEx`, `GetRenderWidth/Height`, `DrawTextPro`, `DrawTextCodepoints`) are folded into S10-T0; 3D collision, BDF/FNT and heavy image filters stay out. |
