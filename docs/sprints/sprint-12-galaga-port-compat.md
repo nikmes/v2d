@@ -343,6 +343,65 @@ run). Deploy with `./scripts/deploy.sh install --vpk <vpk> --log-wait=...` from 
   `docs/skill/psvitadeveloper/references/{raylib-compat-and-testing,audio-and-input}.md`
   and re-run `scripts/install_skill.sh` (diff repo vs installed must be empty).
 
+## Implementation readiness review (2026-12-25)
+
+Checked against the current tree (`59687a4`) before implementation; all three
+library tasks are pinned enough to implement, with these verified details:
+
+- **T0 facts**: `src/core/v2d_sprites.c` has one state entry point (`sprite_begin`,
+  used by `DrawTexturePro`/`Ex`/`Rec`/`V` and NPatch). Core has no texture-format
+  registry, but font page handles live in the font registry
+  (`V2dFontData.page_handles` in `s_entries`), so add
+  `int v2d__font_is_page_handle(uint32_t)` in `v2d_font.c/.h` and select
+  `V2D_PROG_MASK` there. Colour packing is consistent: both `v2d_sprites.c`
+  (`sprite_pack_color`) and `v2d_text.c` (`pack_color`) pass straight RGBA and
+  `v2d_batch_add_quad_verts` premultiplies once, so routing a sprite quad to the mask
+  program needs no extra colour work. Host test goes in `tests/test_text.c` after a
+  font is registered with the fake page provider (`0x7000+n` handles): `DrawTexturePro`
+  with `font.texture` + a glyph rec records one `V2D_PROG_MASK` run with the page
+  handle; a fake RGBA texture stays `V2D_PROG_RGBA`; stale/unknown handles stay RGBA.
+  `test_sprites.c` has no font registry (unchanged expectations).
+- **T1 facts**: the mixer keys voices by sound slot (`v2d__mixer_start_voice` with
+  `slot`), and `PlaySound` restarts the slot's voice — so one slot per alias is
+  sufficient for real polyphony (no mixer change). Add `int32_t *pcm_refs` to
+  `V2dAudioSound`, `calloc` it in `LoadSoundFromWave`, share PCM + refs in
+  `LoadSoundAlias` (defaults volume 1 / pitch 1 / pan 0, own playing/paused/loop
+  state), and refcount in one internal unload shared by `UnloadSound` and
+  `UnloadSoundAlias` (free PCM via `heap_free` + `free(pcm_refs)` only when the count
+  hits 0, after the mixer ack). Alias creation allocates no PCM, so `mem_used` stays
+  flat. 128 slots fits `(gen<<16)|(slot+1)` handles; `sounds_live` includes alias
+  slots (document in the stats note). Tests: independent play (2 aliases → active
+  voices 2 and mixed output), per-alias volume/pitch, both unload orders, mem
+  unchanged, stale handles, 128-slot limit (host `--wrap=malloc` counter only wraps
+  render in existing tests, loads may allocate).
+- **T2 facts**: `V2D_AUDIO_MAX_MUSIC` lives in `src/core/v2d_music.h`; state arrays in
+  `v2d_audio.c` and `V2dAudioStats` loops use the macro. 8 rings = 512 KiB; worst case
+  8 streams + Galaga sounds = 3.44 MiB < 4 MiB block. `test_music.c` registry case
+  fills 4 then asserts the 5th fails; change to fill 8, 9th fails, unload one, reuse.
+- **Port facts for T3–T5**: `main` calls `ol::loadSaveData()` **before**
+  `InitWindow`, so the PlayOS shim's saves path must work before v2d init
+  (`v2d_user_dir()` is a constant `ux0:data/VLGA00001`; create `ux0:data` +
+  `ux0:data/VLGA00001` with `sceIoMkdir` in the shim and verify newlib
+  `mkdir`/`fopen`/`access`/`unlink` on `ux0:` on hardware). PlayOS signatures from
+  usage: `int playos_lifecycle_wait(PlayOSLifecycleEvent*, int)`, `int
+  playos_lifecycle_poll(PlayOSLifecycleEvent*)`,
+  `const char *playos_storage_get_saves_path(void)`, `int
+  playos_storage_atomic_write(const char*, const void*, size_t)`,
+  `PLAYOS_LOG_I(tag, fmt, ...)`; enum only compared symbolically. `applyFrameCap()`
+  maps option 120 to `SetTargetFPS(0)` → change to `SetTargetFPS(60)` (60 keeps 62).
+  GLSL path is `CRT_ES`/`CRT_CORE` + `Shader` locals + the `crtValid` block; guard
+  with `#if GALAGA_CRT` (default 0). Only three asset roots exist
+  (`res/graphic/`, `res/font/PressStart2P.ttf`, `res/audio/format44k/`) — pack
+  exactly those. Deploy: `BUILD_DIR=<port>/build ./scripts/deploy.sh install --vpk
+  <port>/build/*.vpk` (script reads `VITA_TITLEID` from `BUILD_DIR/CMakeCache.txt`).
+- **Environment verified**: `$VITASDK` = `/home/psvita/vitasdk` (gcc, toolchain
+  file present); console `192.168.0.109` answers ping, FTP 1337 and command 1338
+  are open (fw 3.70, PCH-1000); deploy source interface `wlo1` `192.168.0.139`.
+- **T8 facts**: `scripts/check_release.sh` runs host ctest (26 tests), no-GL, API
+  docs, all example VPKs, frame invariants; `test_version` compares
+  `v2d_version()` to `V2D_VERSION_STRING`; version bump touches `include/v2d.h`
+  (`V2D_VERSION_STRING`) and `CMakeLists.txt` (`project(VERSION)`).
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
