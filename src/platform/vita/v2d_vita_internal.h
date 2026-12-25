@@ -60,6 +60,11 @@ int v2d__shaders_init(void);
 void v2d__shaders_shutdown(void);
 const unsigned char *v2d__shader_blob(const char *name, unsigned int *size);
 
+/* Input platform layer (v2d_vita_input.c) */
+int v2d__vita_input_init(void);
+void v2d__vita_input_shutdown(void);
+void v2d__vita_input_poll(void);
+
 /* Text / font helpers (v2d_vita_text.c) */
 int v2d__text_init(void);
 void v2d__text_shutdown(void);

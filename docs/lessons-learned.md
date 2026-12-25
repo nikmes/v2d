@@ -554,3 +554,70 @@ probes matched the host-computed words. Regressions (`hello_pipeline`,
 **Action:** `src/core/v2d_text.c/.h`, `src/gfx/vita/v2d_gfx_program.c`,
 `src/gfx/vita/v2d_gfx_submit.c`, `examples/text_*`; recipe
 `raylib-text-metrics-and-probes.md`.
+
+### LL-038 — Vita input hardware facts from the S07-T0 probe
+
+On physical Vita (model 0x10000, fw 3.70) the input init probe logged:
+`sceCtrlGetControllerPortInfo` ports `1,0,0,0,0` (port 0 = physical, 1..4 unpaired);
+`sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE)` returns 0;
+`sceCtrlPeekBufferPositiveExt2(0, &d, 1)` returns 1 (buffer count, not just >=0) and
+is the path to use; sticks rest at `lx=ly=rx=ry=128`, `lt=rt=0`; touch sampling
+front START / rear STOP both return 0; front panel info
+`aa=(0..1919,0..1087) disp=(0..1919,0..1087)`, rear panel
+`aa=(0..1919,108..889) disp=(0..1919,0..1087)` — the rear active area differs from
+the display, so panel info must be stored **per panel**. `sceTouchPeek` returns 1 with
+`reportNum=0` when untouched. Not verified automatically (VitaCompanion cannot inject
+input): physical button bits under Ext2 (whether L/R appear on L1/R1 as the header
+says), stick deflection extremes, real touches, START exit-key press, and PS TV
+controllers; `input_spike` stays in the tree for a manual pass.
+**Evidence:** `input_spike` log lines quoted in the S07 sprint notes; `test_input`
+covers the mapping paths for both Ext2 and plain layouts.
+**Action:** `src/platform/vita/v2d_vita_input.c`, `examples/input_spike`;
+recipe `vita-pad-and-touch-mapping.md`.
+
+### LL-039 — Input snapshot model: frame-guarded edges, initial poll, host raw injection
+
+The portable core (`src/core/v2d_input.c`) keeps `cur`/`prev` per port, maps canonical
+`V2D_PAD_*` bits to both `KEY_*` and `GAMEPAD_BUTTON_*`, and rebuilds the 16-entry key
+queue per poll. Frame guard: `BeginDrawing` calls `v2d__input_frame_begin()` (which
+moves `prev = cur` only when no frame is open) and polls only if the snapshot was not
+already fetched by a between-frame `PollInputEvents()`; an in-frame `PollInputEvents`
+re-polls against the same `prev` so pressed/released edges survive; `EndDrawing` ends
+the frame. `v2d__vita_input_init()` takes one poll so `IsGamepadAvailable(0)` is true
+immediately after `InitWindow` (the first `core_input_gamepad` run logged
+`available(0)=0` before the first `BeginDrawing` — fixed by polling at init).
+Stick normalisation is asymmetric (`raw<128 ? (raw-128)/128 : (raw-128)/127`) so 0 →
+-1 and 255 → +1 exactly; deadzone zeroes without rescale. Touch mapping uses the
+inclusive active-area span (`(raw-min)*screen/(max-min+1)`, clamp) and resets inactive
+slots to `(0,0)`/id -1. Platform polling builds a `V2dInputRaw` (canonical bits, sticks,
+lt/rt, touch reports) and the host tests inject the same raw struct directly — no
+platform calls in queries or tests.
+**Evidence:** `test_input` covers mapping both ways, edges across frames, in-frame and
+between-frame re-poll, queue order/cap, deadzone/clamp/signs, triggers, multi-gamepad,
+touch mapping/skew/rear/cap/reset, exit key and extension snapshot; hardware
+`core_input_gamepad` (`available(0)=1 name=PS Vita axisCount=6`, 59.99 fps) and
+`core_input_touch` (count=0, 59.99 fps); `text_simple` regression probes unchanged.
+**Action:** `src/core/v2d_input.c/.h`, `src/platform/vita/v2d_vita_input.c`,
+`src/platform/vita/v2d_vita_window.c`, `include/v2d.h`; recipe
+`input-snapshot-edges-and-host-tests.md`.
+
+### LL-040 — raylib 6.2 input surface: IsTouchDown is absent; exit key is START (KEY_ESCAPE)
+
+raylib 6.2 has no `IsTouchDown` (nor 5.5); touch presence is `GetTouchPointCount() > 0`,
+with `GetTouchX/Y`, `GetTouchPosition`, `GetTouchPointId` (returns -1 out of range).
+6.2 input functions implemented: key queries + `GetKeyPressed` + `SetExitKey` +
+`PollInputEvents`, `IsGamepadAvailable`, `GetGamepadName`, `IsGamepadButton*`
+(including `Up`), `GetGamepadButtonPressed`, `GetGamepadAxisCount`,
+`GetGamepadAxisMovement`, touch queries. Absent and documented: `IsKeyPressedRepeat`,
+`GetKeyName`, `GetCharPressed`, `SetGamepadMappings`, mouse/gestures. Mapping pinned:
+CROSS = `KEY_SPACE`/`RIGHT_FACE_DOWN` (Space is the action key of raylib examples),
+CIRCLE = `KEY_BACKSPACE`, SQUARE = `KEY_Z`, TRIANGLE = `KEY_X`, D-pad arrows, L/R =
+`KEY_Q`/`KEY_E`/`TRIGGER_1`, SELECT/START = `KEY_TAB`/`KEY_ESCAPE`/`MIDDLE_*`, PS TV
+L2/R2/L3/R3 = shift/ctrl/thumb. `WindowShouldClose()` = `!ready || close_requested ||
+(exit_key != 0 && IsKeyPressed(exit_key))`; default `KEY_ESCAPE` means START exits,
+`SetExitKey(KEY_NULL)` disables; PS button is system-intercepted and unmapped.
+**Evidence:** `test_input` enum-value checks and mapping table; header compared against
+raylib 6.2; `WindowShouldClose` logic unit-tested via `v2d__input_exit_requested()`
+(physical START press is a manual check item).
+**Action:** `include/raylib.h`, `include/v2d.h`, `src/core/v2d_input.c`,
+`docs/design.md` §7 / D-036.

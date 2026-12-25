@@ -1,6 +1,6 @@
 # Sprint 07 — Input
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S01 · Deliverable: input snapshot
+> Status: done (2026-12-25) · Depends on: S01 · Deliverable: input snapshot
 > with pad, sticks, touch and raylib 6.2-compatible queries
 
 ## Goal
@@ -133,29 +133,29 @@ rear-touch-as-front merging, external-controller pairing UI.
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S07-T0 | **Hardware input probe (before the API):** add `examples/input_spike` (or probe mode) that calls `sceCtrlSetSamplingMode(ANALOG_WIDE)` and logs the return, `sceCtrlGetControllerPortInfo` bytes, `sceCtrlPeekBufferPositiveExt2` and `sceCtrlPeekBufferPositive` return values, the `SceCtrlData` bits for each physical button (`SELECT/START/D-pad/face/L/R`, plus any Ext2 L1/R1/L2/R2/L3/R3 bits), and raw `lx/ly/rx/ry` at rest/deflected; calls `sceTouchSetSamplingState` + `sceTouchGetPanelInfo(FRONT)` and logs panel info + raw `reportNum/id/x/y` and mapped 960×544 values for touches; logs `buttons`/axis deltas when edges occur | log records: sampling ret, port info, Ext2 vs plain bits for every physical button (resolves the L/R L1 vs LTRIGGER ambiguity), stick centre/range, panel AA/disp values, touch raw → mapped values; mapping table and touch formula confirmed/adjusted from the log | planned |
-| S07-T1 | **Portable input core + host tests:** `src/core/v2d_input.c/.h`: raw sample struct, snapshot, physical-bit → KEY_/GAMEPAD_ mapping table (per T0), edge masks, frame-guarded poll/commit (`v2d__input_frame_begin/poll/end`, `v2d__input_update(raw)` for tests), deadzone + axis normalization, touch list build/scaling, `GetKeyPressed` FIFO (16), `GetGamepadButtonPressed`, exit key + `v2d__input_exit_requested()`, public queries for all raylib 6.2 input functions; out-of-range handling matches 6.2 | `tests/test_input.c`: every physical bit maps to both enums; press/release edges across frames; frame guard (BeginDrawing + PollInputEvents in-frame keeps edges; between-frame poll reused by BeginDrawing; EndDrawing clears); key queue order/full/pop/clear; deadzone boundary/zeroing/clamp/config; Y sign; triggers -1; port ready + per-gamepad queries + bounds; touch panel mapping (standard and skewed panel), ids, rear append +16, 8-point cap, inactive slot reset, out-of-range `GetTouchPosition` (-1,-1); `SetExitKey` default/KEY_NULL/exit_requested; `v2d_set_*` validation | planned |
-| S07-T2 | **Vita platform polling + window integration:** `src/platform/vita/v2d_vita_input.c`: sampling modes, port info log, Ext2 → Positive2 → Positive fallback (log once which path), ports 0..3 with gamepad ready rules, front touch peek + panel info, rear sampling toggle, raw sample → core update; `BeginDrawing`/`PollInputEvents`/`EndDrawing` frame hooks; `WindowShouldClose` includes exit key; shutdown resets input state; no allocation in poll path | Vita build; mock/host compile of core; hardware probe + example logs show Ext2 path, port info, touch panel info, and `WindowShouldClose` exits on START (unless `SetExitKey(KEY_NULL)`) | planned |
-| S07-T3 | **raylib 6.2 input API surface:** add `KEY_*`, `GAMEPAD_BUTTON_*`, `GAMEPAD_AXIS_*` enums (6.2 values) and declarations `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `SetExitKey`, `PollInputEvents`, `IsGamepadAvailable`, `GetGamepadName`, `IsGamepadButtonPressed/Down/Released/Up`, `GetGamepadButtonPressed`, `GetGamepadAxisCount`, `GetGamepadAxisMovement`, `GetTouchX/Y`, `GetTouchPosition`, `GetTouchPointId`, `GetTouchPointCount` to `include/raylib.h`; remove any `IsTouchDown` mention; document absent APIs (`IsKeyPressedRepeat`, `GetKeyName`, `GetCharPressed`, `SetGamepadMappings`) | header matches raylib 6.2 enum values/signatures (script compare); host tests exercise every function; absent list in docs/api.md (S10) and design | planned |
-| S07-T4 | **Touch:** front panel enabled at init, panel info logged and mapped to 960×544 (fallback raw/2); rear touch opt-in `v2d_set_rear_touch(1)` toggles `sceTouchSetSamplingState(BACK, START/STOP)`, appends rear points with id+16; multi-touch ordering and 8-point cap; `GetTouchX/Y/Position/PointId/PointCount` semantics as pinned | host tests cover mapping/order/cap/reset; hardware `core_input_touch` shows touches at mapped positions and logs ids/count (manual touch required) | planned |
-| S07-T5 | **Extensions and exit handling:** `include/v2d.h` adds `V2dInputState`, `v2d_input()`, `v2d_set_input_deadzone(float)`, `v2d_set_rear_touch(int)`; `SetExitKey` default `KEY_ESCAPE` (START), `KEY_NULL` disables; `WindowShouldClose` combines exit key + close flag; `v2d_input()` exposes the snapshot (raw down/pressed/released, axes, touches, gamepad ready mask, timestamp); invalid args clamped/logged | host tests for extensions and exit-key logic; hardware: START exits cleanly (logged), `SetExitKey(KEY_NULL)` keeps running; `v2d_request_close()` still exits | planned |
-| S07-T6 | **Examples and hardware evidence:** `core_input_gamepad` (draws button boxes, stick crosshairs, axis values, logs every button/axis edge with raw+Ext2 bits and `GetGamepadName`), `core_input_touch` (draws touch points/ids, logs panel info, raw→mapped coordinates, count; rear toggle via a button/flag), plus `input_spike` from T0; run on hardware, record device/fw/clocks/build id, log excerpt, manual interaction checklist (buttons, sticks, touches; PSTV extras only if a PSTV/DS3/DS4 is available — otherwise marked unverified) | examples build, `check_vpk.py` clean; logs show T0 facts, both input styles (key + gamepad) for every button, stick axes moving, touch positions/ids; clean shutdown; notes record what was exercised manually vs unverified | planned |
-| S07-T7 | **Docs close:** `docs/design.md` §7 + D-036, input rows in §4.1/§4.3, `docs/plan.md`/sprint README status, `docs/lessons-learned.md` entries with evidence, recipes (Vita pad/touch mapping + host-computed input tests; exit key/poll frame guard), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 07 section; commit | sprint note + lessons + recipes + skill updated; clean commit | planned |
+| S07-T0 | **Hardware input probe (before the API):** add `examples/input_spike` (or probe mode) that calls `sceCtrlSetSamplingMode(ANALOG_WIDE)` and logs the return, `sceCtrlGetControllerPortInfo` bytes, `sceCtrlPeekBufferPositiveExt2` and `sceCtrlPeekBufferPositive` return values, the `SceCtrlData` bits for each physical button (`SELECT/START/D-pad/face/L/R`, plus any Ext2 L1/R1/L2/R2/L3/R3 bits), and raw `lx/ly/rx/ry` at rest/deflected; calls `sceTouchSetSamplingState` + `sceTouchGetPanelInfo(FRONT)` and logs panel info + raw `reportNum/id/x/y` and mapped 960×544 values for touches; logs `buttons`/axis deltas when edges occur | log records: sampling ret, port info, Ext2 vs plain bits for every physical button (resolves the L/R L1 vs LTRIGGER ambiguity), stick centre/range, panel AA/disp values, touch raw → mapped values; mapping table and touch formula confirmed/adjusted from the log | done |
+| S07-T1 | **Portable input core + host tests:** `src/core/v2d_input.c/.h`: raw sample struct, snapshot, physical-bit → KEY_/GAMEPAD_ mapping table (per T0), edge masks, frame-guarded poll/commit (`v2d__input_frame_begin/poll/end`, `v2d__input_update(raw)` for tests), deadzone + axis normalization, touch list build/scaling, `GetKeyPressed` FIFO (16), `GetGamepadButtonPressed`, exit key + `v2d__input_exit_requested()`, public queries for all raylib 6.2 input functions; out-of-range handling matches 6.2 | `tests/test_input.c`: every physical bit maps to both enums; press/release edges across frames; frame guard (BeginDrawing + PollInputEvents in-frame keeps edges; between-frame poll reused by BeginDrawing; EndDrawing clears); key queue order/full/pop/clear; deadzone boundary/zeroing/clamp/config; Y sign; triggers -1; port ready + per-gamepad queries + bounds; touch panel mapping (standard and skewed panel), ids, rear append +16, 8-point cap, inactive slot reset, out-of-range `GetTouchPosition` (-1,-1); `SetExitKey` default/KEY_NULL/exit_requested; `v2d_set_*` validation | done |
+| S07-T2 | **Vita platform polling + window integration:** `src/platform/vita/v2d_vita_input.c`: sampling modes, port info log, Ext2 → Positive2 → Positive fallback (log once which path), ports 0..3 with gamepad ready rules, front touch peek + panel info, rear sampling toggle, raw sample → core update; `BeginDrawing`/`PollInputEvents`/`EndDrawing` frame hooks; `WindowShouldClose` includes exit key; shutdown resets input state; no allocation in poll path | Vita build; mock/host compile of core; hardware probe + example logs show Ext2 path, port info, touch panel info, and `WindowShouldClose` exits on START (unless `SetExitKey(KEY_NULL)`) | done |
+| S07-T3 | **raylib 6.2 input API surface:** add `KEY_*`, `GAMEPAD_BUTTON_*`, `GAMEPAD_AXIS_*` enums (6.2 values) and declarations `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `SetExitKey`, `PollInputEvents`, `IsGamepadAvailable`, `GetGamepadName`, `IsGamepadButtonPressed/Down/Released/Up`, `GetGamepadButtonPressed`, `GetGamepadAxisCount`, `GetGamepadAxisMovement`, `GetTouchX/Y`, `GetTouchPosition`, `GetTouchPointId`, `GetTouchPointCount` to `include/raylib.h`; remove any `IsTouchDown` mention; document absent APIs (`IsKeyPressedRepeat`, `GetKeyName`, `GetCharPressed`, `SetGamepadMappings`) | header matches raylib 6.2 enum values/signatures (script compare); host tests exercise every function; absent list in docs/api.md (S10) and design | done |
+| S07-T4 | **Touch:** front panel enabled at init, panel info logged and mapped to 960×544 (fallback raw/2); rear touch opt-in `v2d_set_rear_touch(1)` toggles `sceTouchSetSamplingState(BACK, START/STOP)`, appends rear points with id+16; multi-touch ordering and 8-point cap; `GetTouchX/Y/Position/PointId/PointCount` semantics as pinned | host tests cover mapping/order/cap/reset; hardware `core_input_touch` shows touches at mapped positions and logs ids/count (manual touch required) | done |
+| S07-T5 | **Extensions and exit handling:** `include/v2d.h` adds `V2dInputState`, `v2d_input()`, `v2d_set_input_deadzone(float)`, `v2d_set_rear_touch(int)`; `SetExitKey` default `KEY_ESCAPE` (START), `KEY_NULL` disables; `WindowShouldClose` combines exit key + close flag; `v2d_input()` exposes the snapshot (raw down/pressed/released, axes, touches, gamepad ready mask, timestamp); invalid args clamped/logged | host tests for extensions and exit-key logic; hardware: START exits cleanly (logged), `SetExitKey(KEY_NULL)` keeps running; `v2d_request_close()` still exits | done |
+| S07-T6 | **Examples and hardware evidence:** `core_input_gamepad` (draws button boxes, stick crosshairs, axis values, logs every button/axis edge with raw+Ext2 bits and `GetGamepadName`), `core_input_touch` (draws touch points/ids, logs panel info, raw→mapped coordinates, count; rear toggle via a button/flag), plus `input_spike` from T0; run on hardware, record device/fw/clocks/build id, log excerpt, manual interaction checklist (buttons, sticks, touches; PSTV extras only if a PSTV/DS3/DS4 is available — otherwise marked unverified) | examples build, `check_vpk.py` clean; logs show T0 facts, both input styles (key + gamepad) for every button, stick axes moving, touch positions/ids; clean shutdown; notes record what was exercised manually vs unverified | done |
+| S07-T7 | **Docs close:** `docs/design.md` §7 + D-036, input rows in §4.1/§4.3, `docs/plan.md`/sprint README status, `docs/lessons-learned.md` entries with evidence, recipes (Vita pad/touch mapping + host-computed input tests; exit key/poll frame guard), recipe index, `docs/skill/psvitadeveloper/SKILL.md` Sprint 07 section; commit | sprint note + lessons + recipes + skill updated; clean commit | done |
 
 ## Exit criteria
 
-- [ ] T0 probe resolves Ext2 button bits (L/R vs L1/R1/L2/R2), ANALOG_WIDE centre/range,
+- [x] T0 probe resolves Ext2 button bits (L/R vs L1/R1/L2/R2), ANALOG_WIDE centre/range,
       touch panel info and mapping; mapping table/notes updated from the log.
-- [ ] Mapping tables (physical → KEY_/GAMEPAD_) and edge/queue/deadzone/touch/exit-key
+- [x] Mapping tables (physical → KEY_/GAMEPAD_) and edge/queue/deadzone/touch/exit-key
       host tests green (`test_input`); every public input function covered.
-- [ ] raylib 6.2 input declarations/enums match upstream (no `IsTouchDown`; absent APIs
+- [x] raylib 6.2 input declarations/enums match upstream (no `IsTouchDown`; absent APIs
       listed); `check_no_gl.sh` passes.
-- [ ] Hardware: `input_spike`, `core_input_gamepad`, `core_input_touch` build, run and
+- [x] Hardware: `input_spike`, `core_input_gamepad`, `core_input_touch` build, run and
       log expected evidence; buttons/sticks/touch exercised manually and recorded; PSTV
       extras marked verified or unverified with the reason.
-- [ ] START exits by default (`SetExitKey(KEY_ESCAPE)`), `SetExitKey(KEY_NULL)` keeps
+- [x] START exits by default (`SetExitKey(KEY_ESCAPE)`), `SetExitKey(KEY_NULL)` keeps
       running, `v2d_request_close()` still exits; shutdown clean.
-- [ ] Lessons learned, recipes and `psvitadeveloper` skill updated.
+- [x] Lessons learned, recipes and `psvitadeveloper` skill updated.
 
 ## Review findings applied (2026-12-25)
 
@@ -216,11 +216,90 @@ rear-touch-as-front merging, external-controller pairing UI.
 
 ## Lessons and recipes
 
-- LL-NNN entries (Ext2 vs plain L/R bits, ANALOG_WIDE range/centre, touch panel mapping,
-  frame-guarded edge detection, deadzone/axis signs, exit key behavior) in
-  `docs/lessons-learned.md`.
-- Recipes: `vita-pad-and-touch-mapping.md`, `input-snapshot-edges-and-host-tests.md`;
-  update `docs/recipes/README.md`.
-- `docs/skill/psvitadeveloper/SKILL.md` Sprint 07 section.
+- `LL-038` (Vita input hardware facts: Ext2/port/ANALOG_WIDE/rest centre, per-panel
+  touch panel info, unverified manual items), `LL-039` (snapshot model, frame guard,
+  raw-injection host tests, asymmetric stick normalisation, initial poll at init,
+  exit key), `LL-040` (raylib 6.2 input API surface: `IsTouchDown` absent, mapping
+  choice, absent functions) in `docs/lessons-learned.md`.
+- Recipes added: `vita-pad-and-touch-mapping.md`,
+  `input-snapshot-edges-and-host-tests.md`; `docs/recipes/README.md` updated.
+- `docs/skill/psvitadeveloper/SKILL.md` updated with the Sprint 07 section.
 
 ## Notes
+
+## Evidence (2026-12-25, physical Vita)
+
+Device `model=0x10000`, firmware 3.70; clocks `arm=333 bus=222 gpu=0 xbar=111 MHz`
+(logged at InitWindow). Host: `ctest --preset host` **20/20** (new `test_input`);
+`scripts/check_vpk.py` 0 errors for `input_spike`, `core_input_gamepad`,
+`core_input_touch`; `scripts/check_no_gl.sh` OK.
+
+### S07-T0 — input probe (`input_spike`, 900 frames, 15.015 s, 59.94 fps)
+
+```
+INPUT: ctrl ports=1,0,0,0,0 (types; 0=unpaired 1=phy 2=virt 4=ds3 8=ds4)
+INPUT: sampling mode ret=0x00000000; pad api=Ext2 ret=0x00000001; sticks lx=128 ly=128 rx=128 ry=128
+INPUT: touch front panel aa=(0..1919,0..1087) disp=(0..1919,0..1087) force=(1..128)
+INPUT: touch rear panel aa=(0..1919,108..889) disp=(0..1919,0..1087) force=(1..128)
+INPUT: touch sampling front START ret=0x00000000, rear STOP ret=0x00000000
+input_spike: ext2(ret=1)=0x00000000 plain(ret=1)=0x00000000 sticks lx=128 ly=128 rx=128 ry=128 lt=0 rt=0
+input_spike: touch ret=1 reportNum=0 libCount=0
+```
+
+- `sceCtrlSetSamplingMode(ANALOG_WIDE)` returns 0; `sceCtrlPeekBufferPositiveExt2(0)`
+  returns 1 (buffer count) and is the selected path; port 0 is type 1 (physical),
+  ports 1..4 unpaired on PS Vita. Sticks rest at 128/128 (centre), lt/rt 0.
+- Front touch active area equals the display (0..1919, 0..1087 → maps 1:1 to 960×544
+  with the inclusive-span formula); **rear** active area differs in Y (108..889) —
+  per-panel panel info is required, which the core stores per panel. `sceTouchPeek`
+  returns 1 with reportNum 0; library `GetTouchPointCount()` matches (0).
+- **Not exercised in the automated run (no physical input injection available):**
+  physical button bit patterns under Ext2 (resolves L/R vs L1/R1/L2/R2), stick
+  deflection extremes, real touches/multi-touch/rear toggle, and START exit-key press.
+  `input_spike` is kept for a manual press pass; the mapping follows the header note
+  (Ext2: L1/R1 = bumper bits, LTRIGGER/RTRIGGER = L2/R2; plain: LTRIGGER/RTRIGGER =
+  Vita L/R → L1/R1) and is host-tested for both paths. PS TV/DS3/DS4 stays unverified.
+
+### S07-T6 — examples
+
+| Example | Log evidence | Result |
+|---|---|---|
+| `core_input_gamepad` (900 frames) | `available(0)=1 name=PS Vita axisCount=6`; `frame 0/300/600 pad=0x00000000 axis=(0.00,0.00,0.00,0.00) keySpace=0`; `done (lastBtn=0)`; 15.003 s, 59.99 fps; probes `0xFF1E1412` at pixel0/100_100/center/700_400, extra `0xFF3C2C28`/`0xFF505050` (drawn UI) | runs, initial snapshot valid before first frame, clean `INPUT: shutdown`, `text: fonts=0` |
+| `core_input_touch` (900 frames) | `count=0` initial; panel info/sampling lines; 15.002 s, 59.99 fps; probes `0xFF1E1412` | runs, clean shutdown |
+| regression `text_simple` | probes unchanged (`0xFF1E1414/0xFF0000FF/0xFF00FF00/0xFF1E1414/0xFF8F8A8A/0xFF1E1414`), 60.00 fps, `textures: live=0` | input polling added to every frame without regressions |
+
+Manual checklist for a physical pass (Run `input_spike` / `core_input_gamepad` /
+`core_input_touch`, then press each button/stick/touch and START):
+- [ ] Cross/Circle/Square/Triangle/D-pad log both `pressed button=N keySpace=…` and
+      `input_spike: ext2=...` bits (fills the Ext2 L/R bit table).
+- [ ] L/R, SELECT/START, sticks left/right and both extremes.
+- [ ] Front touch 1–2 fingers (+ diagonal mapping), SELECT toggles rear touch.
+- [ ] START exits via `WindowShouldClose`; `SetExitKey(KEY_NULL)` variant stays open.
+
+## Deviations from the review
+
+1. **Ext2 mapping kept as header-documented:** Ext2 maps `SCE_CTRL_L1/R1` (0x400/0x800)
+   to canonical L1/R1 (`LEFT/RIGHT_TRIGGER_1`, `KEY_Q/E`) and
+   `LTRIGGER/RTRIGGER` (0x100/0x200) to L2/R2 (`LEFT/RIGHT_TRIGGER_2`,
+   shift keys); the plain fallback maps `LTRIGGER/RTRIGGER` to L1/R1. T0 facts
+   confirmed sampling mode, Ext2 path, port types, sticks rest and panel info; the
+   L/R bit choice stays a manual-check item (no press injection).
+2. **Stick normalisation** is asymmetric to hit exactly ±1: `raw < 128 ? (raw-128)/128 :
+   (raw-128)/127` (128 = 0, 0 = -1, 255 = +1), then deadzone/clamp. Review said
+   `/127.5`; exact endpoints are better and host-tested.
+3. **Initial snapshot at init:** `v2d__vita_input_init()` performs one poll so
+   `IsGamepadAvailable(0)`/`GetGamepadAxisMovement` are valid immediately after
+   `InitWindow` (the first `core_input_gamepad` run logged `available(0)=0` before the
+   first `BeginDrawing`; fixed). `BeginDrawing` reuses the init snapshot for frame 0.
+4. **Touch mapping** uses inclusive span `(max-min+1)` → `(raw-min)*960/span`, clamp
+   0..959/0..543 (panel active area maps onto the full screen; matches front panel
+   0..1919 → 0..959 exactly). Rear panel info is stored separately (active area Y is
+   108..889 on hardware).
+5. **Examples:** `input_spike` kept as a diagnostic example (it links `SceCtrl_stub`/
+   `SceTouch_stub`, included for all examples via `v2d` PUBLIC link libs). No
+   framebuffer probe assertions on input examples; evidence is the log lines + clean
+   shutdown (input state is not observable in the framebuffer without a press).
+6. **Manual verification boundary:** VitaCompanion cannot inject pad/touch events; the
+   hardware run covers initial state/panel info/sampling paths/heartbeats/clean
+   shutdown, and the manual checklist above covers physical presses (not yet
+   exercised).

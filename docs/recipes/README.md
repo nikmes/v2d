@@ -22,6 +22,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-a8-glyph-atlases-and-mask-shader.md](gxm-a8-glyph-atlases-and-mask-shader.md) | A8 single-channel textures (U8_R111), linear glyph atlas upload and the mask shader |
 | [vita-font-loading-and-ttf-subset.md](vita-font-loading-and-ttf-subset.md) | Embedded default TTF subset, load-time glyph atlas, font registry and lifetime |
 | [raylib-text-metrics-and-probes.md](raylib-text-metrics-and-probes.md) | raylib 6.2 text metrics and host-computed hardware text probes |
+| [vita-pad-and-touch-mapping.md](vita-pad-and-touch-mapping.md) | Vita pad/stick/touch hardware mapping (Ext2 bits, panel info, deadzone, touch scaling) |
+| [input-snapshot-edges-and-host-tests.md](input-snapshot-edges-and-host-tests.md) | Portable input snapshot, frame-guarded edges, key queue and host raw injection tests |
 
 ## Recipe format
 

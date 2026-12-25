@@ -7,6 +7,7 @@
 #include "v2d_draw.h"
 #include "v2d_lifecycle.h"
 #include "v2d_time.h"
+#include "v2d_input.h"
 
 #include <string.h>
 
@@ -62,6 +63,7 @@ void InitWindow(int width, int height, const char *title)
         TraceLog(LOG_INFO, "InitWindow: GXM init failed");
         return;
     }
+    v2d__vita_input_init();
 
     s_start_us = sceKernelGetProcessTimeWide();
     s_frame_start_us = s_start_us;
@@ -93,6 +95,7 @@ void CloseWindow(void)
     TraceLog(LOG_INFO, "CloseWindow: frames=%u elapsed=%.3f s avg=%.2f fps", frames, elapsed,
              avg_fps);
 
+    v2d__vita_input_shutdown();
     v2d__gxm_shutdown();
     TraceLog(LOG_INFO, "shutdown: complete");
     v2d__log_close();
@@ -101,7 +104,7 @@ void CloseWindow(void)
 
 bool WindowShouldClose(void)
 {
-    return (!s_ready) || v2d_lifecycle_close_requested();
+    return (!s_ready) || v2d_lifecycle_close_requested() || v2d__input_exit_requested();
 }
 
 void v2d_request_close(void)
@@ -127,6 +130,7 @@ void SetConfigFlags(unsigned int flags)
 void BeginDrawing(void)
 {
     if (!s_ready) return;
+    if (v2d__input_frame_begin()) v2d__vita_input_poll();
     v2d__draw_set_blend(V2D_BLEND_ALPHA);
     s_frame_start_us = sceKernelGetProcessTimeWide();
     if (v2d__gxm_begin() < 0) {
@@ -150,6 +154,7 @@ void EndDrawing(void)
         TraceLog(LOG_INFO, "frame %u: %.3f ms (%.1f fps, window %d fps)", s_frames_logged,
                  dt * 1000.0f, dt > 0.0f ? 1.0f / dt : 0.0f, v2d_fps_get(&s_fps));
     }
+    v2d__input_frame_end();
 }
 
 void ClearBackground(Color color)

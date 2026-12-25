@@ -266,6 +266,34 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   `fontSize + textLineSpacing` (default 2), `DrawFPS` `"%2i FPS"` size 20 LIME/ORANGE/
   RED; `IsFontValid` stays true on a stale `Font` value after unload. `[public: raylib 6.2]`
 
+## Input on PS Vita (from v2d Sprint 07)
+
+- Measured facts (PCH-1000 fw 3.70): `sceCtrlGetControllerPortInfo` ports
+  `1,0,0,0,0`; `sceCtrlSetSamplingMode(ANALOG_WIDE)` ret 0;
+  `sceCtrlPeekBufferPositiveExt2(0,&d,1)` returns 1 and is the usable path; sticks rest
+  at 128; touch sampling ret 0; front panel active area = display `0..1919×0..1087`,
+  **rear active area Y is 108..889** — store panel info per panel. `[measured: fw 3.70]`
+- Ext2 vs plain button bits: the SDK header says Ext2 reports Vita L/R on `L1/R1`
+  (0x400/0x800) and `LTRIGGER/RTRIGGER` (0x100/0x200) as L2/R2 for paired controllers;
+  plain `PeekBufferPositive` reports Vita L/R on `LTRIGGER/RTRIGGER`. Confirm with an
+  `input_spike` press pass — VitaCompanion cannot inject input. `[public: ctrl.h; derived]`
+- raylib 6.2 has **no `IsTouchDown`** (nor 5.5): touch presence is
+  `GetTouchPointCount() > 0`; `GetTouchPosition(index>=8)` returns `(-1,-1)` + warning;
+  `GetTouchPointId` returns -1 out of range. `[public: raylib 6.2]`
+- Poll once per frame with a frame guard: in-frame `PollInputEvents` must recompute
+  edges against the previous *frame* state (not resets), and take one snapshot at
+  `InitWindow` so `IsGamepadAvailable(0)` works before the first `BeginDrawing`.
+  `[measured: fw 3.70]`
+- Host-test input by injecting a portable raw struct (`pad` bits + axes + touch
+  reports) into the core; keep all query logic portable and platform polling thin.
+  `[practice]`
+- Stick normalisation `raw<128 ? (raw-128)/128 : (raw-128)/127` hits exact ±1; apply a
+  per-axis deadzone (0.2) by zeroing, Y down positive, triggers -1 released.
+  `[derived]`
+- Map physical buttons to both `KEY_*` and `GAMEPAD_BUTTON_*` (CROSS = `KEY_SPACE` for
+  raylib examples, START = `KEY_ESCAPE` default exit key, `SetExitKey(KEY_NULL)`
+  disables); `WindowShouldClose` = close flag or exit key press. `[practice]`
+
 ## Pitfalls (seeded from v2d)
 
 - Aligned buffer helper must reserve room for its bookkeeping word — writing at `p[-1]` of a
@@ -311,6 +339,10 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   white-plus-coverage mask texture use `U8_R111` (LL-035).
 - Glyph atlas pages are owned textures: if you unload a font, free its pages through the
   fence-deferred texture path or `textures: live` will never reach 0.
+- Input: `IsTouchDown` does not exist in raylib 6.2; use `GetTouchPointCount()`.
+- Input: poll once at `InitWindow` and guard per-frame polls so `PollInputEvents()`
+  cannot erase press/release edges; front and rear touch panels have different panel
+  info (rear active area Y differs).
 
 ## Where the full material lives during v2d development
 

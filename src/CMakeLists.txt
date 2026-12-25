@@ -21,6 +21,7 @@ add_library(v2d STATIC
     core/v2d_stbtt.c
     core/v2d_font.c
     core/v2d_text.c
+    core/v2d_input.c
 )
 
 set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -78,6 +79,7 @@ if(VITA)
         platform/vita/v2d_vita_texture.c
         platform/vita/v2d_vita_rt.c
         platform/vita/v2d_vita_text.c
+        platform/vita/v2d_vita_input.c
         gfx/vita/v2d_gfx_program.c
         gfx/vita/v2d_gfx_state.c
         gfx/vita/v2d_gfx_submit.c
@@ -91,4 +93,5 @@ if(VITA)
         ${CMAKE_SOURCE_DIR}/src/platform/vita
         ${CMAKE_SOURCE_DIR}/src/gfx/vita
     )
+    target_link_libraries(v2d PUBLIC SceCtrl_stub SceTouch_stub)
 endif()

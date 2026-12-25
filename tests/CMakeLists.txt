@@ -22,6 +22,7 @@ v2d_add_test(test_blend test_blend.c)
 v2d_add_test(test_texture test_texture.c)
 v2d_add_test(test_font test_font.c)
 v2d_add_test(test_text test_text.c)
+v2d_add_test(test_input test_input.c)
 target_include_directories(test_font PRIVATE
     ${CMAKE_BINARY_DIR}/src/generated
     ${CMAKE_SOURCE_DIR}/third_party/stb)
