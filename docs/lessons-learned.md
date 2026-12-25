@@ -77,3 +77,59 @@ clock that reads 0.
 9-character id of the form `XXXXYYYYY`; v2d uses `VITD00001`.
 **Evidence:** `check_vpk.py` rule `[A-Z]{4}\d{5}`; VPK check passes with `VITD00001`.
 **Action:** `cmake/v2d_vita.cmake`, `examples/hello_clear/CMakeLists.txt`.
+
+## Sprint 01 — Platform services and frame loop (2026-12-25)
+
+### LL-009 — GXM notification fences work with 8 slots and `sceGxmNotificationWait` on frame `f-3`
+
+`sceGxmGetNotificationRegion()` returns a pointer to 8 × u32 slots (zero them at init).
+1-based frame ids: `EndScene` gets `SceGxmNotification{ &slots[id % 8], id }` as the
+fragment notification; at the start of frame `f > 3`, wait for `f-3` with
+`sceGxmNotificationWait`, then advance `completed` in order while
+`slots[(completed+1) % 8] == completed+1`. No per-frame `sceGxmFinish`.
+**Evidence:** 3900-frame hardware run (3600 @ 60 fps + 300 @ 30 fps) with no wait
+failures or stalls; host tests cover ordering, out-of-order slots and slot wrap.
+**Action:** `src/core/v2d_frame_sync.c`, `src/platform/vita/v2d_vita_gxm.c`; recipe
+`recipes/frame-fences-and-deferred-frees.md`.
+
+### LL-010 — Frame sync and deferred frees are portable state machines; test them on the host
+
+`V2dFrameSync` reads a `volatile uint32_t *slots` array and `V2dDeferQueue` is a static
+64-entry array of `{tag, ptr, aux}`. Both compile on host and Vita; tests drive the slot
+array directly and verify retirement order, capacity and drain. This is enough for S01
+without a GXM mock (that arrives in S02).
+**Evidence:** `test_frame_sync`, `test_defer` pass; queue-full counts `dropped` and the
+platform frees immediately.
+**Action:** `src/core/v2d_frame_sync.c`, `src/core/v2d_defer.c`.
+
+### LL-011 — Weak `_newlib_heap_size_user` / `sceUserMainThreadStackSize` defaults in the static library work
+
+Putting weak definitions in `v2d_vita_runtime.c` gives a linked default (`nm` shows
+`w _newlib_heap_size_user`) and the app runs. An example with strong definitions still
+links and runs, so per-app overrides work.
+**Evidence:** `v2d_frame` (no definitions) ran 70 s; `v2d_hello` (strong definitions)
+ran 10 s; no duplicate-symbol link errors.
+**Action:** `src/platform/vita/v2d_vita_runtime.c`; recipe
+`recipes/vita-tracelog-and-file-io.md`.
+
+### LL-012 — There is no Vita exit callback; cleanup + `sceKernelExitProcess(0)` is the exit path
+
+VitaSDK has no `sceKernelRegisterExitCallback` (PSP-only) and only the internal
+`_sceKernelExitCallback` NID; do not call it. `WindowShouldClose()` is driven by
+`v2d_request_close()` (and init failure); `CloseWindow()` cleans up, logs
+`shutdown: complete`, closes the log file, then calls `sceKernelExitProcess(0)`.
+**Evidence:** hardware log ends `close requested` → `CloseWindow` → `shutdown: complete`,
+no core dump; host `test_lifecycle` covers the flag.
+**Action:** `src/core/v2d_lifecycle.c`, `v2d_vita_window.c`; D-017.
+
+### LL-013 — TraceLog/file helpers: filter levels in portable code; use `SceIoStat` type bits, not POSIX
+
+`TraceLog` uses raylib levels (`LOG_ALL..LOG_NONE`, default `LOG_INFO`), a callback
+receiving `(level, format, va_list)`, and a default sink writing `LEVEL: msg` to
+`ux0:data/VITD00001/log.txt` + `sceClibPrintf`. File helpers use `sceIoGetstat` and
+`SCE_S_ISREG`/`SCE_S_ISDIR` (a directory is not a file); paths pass verbatim to `sceIo*`
+with relative = cwd `app0:`; the writable root is created at init.
+**Evidence:** `file roundtrip: save=1 exists=1 len=30 dir=1 load=30 content=1`; the
+`LOG_DEBUG` line was absent at default `LOG_INFO`; host `test_log`/`test_path` pass.
+**Action:** `src/core/v2d_log.c`, `src/core/v2d_path.c`, `v2d_vita_log.c`,
+`v2d_vita_file.c`; recipe `recipes/vita-tracelog-and-file-io.md`.

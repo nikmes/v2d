@@ -9,6 +9,8 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-gxm-clear-bringup.md](vita-gxm-clear-bringup.md) | Initialising SceGxm, display buffers, context, patcher and a clear pass |
 | [shacccg-runtime-shader-cache.md](shacccg-runtime-shader-cache.md) | Compiling Cg on device with `SceShaccCg` and caching GXP |
 | [vitacompanion-deploy-log.md](vitacompanion-deploy-log.md) | Building, deploying to a real Vita and collecting log/pixel evidence |
+| [frame-fences-and-deferred-frees.md](frame-fences-and-deferred-frees.md) | Reusing per-frame GPU memory and freeing GPU blocks without `sceGxmFinish` |
+| [vita-tracelog-and-file-io.md](vita-tracelog-and-file-io.md) | TraceLog, file helpers, path policy, weak heap defaults and clean exit |
 
 ## Recipe format
 

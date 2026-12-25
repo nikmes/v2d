@@ -15,10 +15,14 @@ fi
 if [ "$#" -gt 0 ]; then
     TARGETS=("$@")
 else
-    TARGETS=(
-        "$ROOT/build/vita/examples/hello_clear/v2d_hello"
-        "$ROOT/build/vita/src/libv2d.a"
-    )
+    TARGETS=()
+    for f in "$ROOT"/build/vita/examples/*/v2d_*; do
+        case "$f" in
+            *.self|*.velf|*.vpk|*.out|*_param.sfo) continue ;;
+        esac
+        [ -f "$f" ] && TARGETS+=("$f")
+    done
+    TARGETS+=("$ROOT/build/vita/src/libv2d.a")
 fi
 
 failed=0

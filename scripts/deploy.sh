@@ -5,6 +5,8 @@
 #   ./scripts/deploy.sh            fast loop: quit, upload eboot.bin, launch, fetch log
 #   ./scripts/deploy.sh --no-build skip building
 #   ./scripts/deploy.sh --verify   quit the app after launch and require "Quit."
+#   ./scripts/deploy.sh --vpk PATH use a specific VPK (or set VPK=...)
+#   ./scripts/deploy.sh --log-wait=N seconds to wait before fetching the log (default 13)
 #
 # Environment defaults match the workspace console:
 #   VITA_IP=192.168.0.109 VITA_IFACE=wlo1 VITA_SRC_IP=192.168.0.139
@@ -18,20 +20,25 @@ VITA_SRC_IP=${VITA_SRC_IP:-192.168.0.139}
 VITA_CMD_PORT=${VITA_CMD_PORT:-1338}
 VITA_FTP_PORT=${VITA_FTP_PORT:-1337}
 BUILD_DIR=${BUILD_DIR:-$ROOT/build/vita}
-TITLE=${1:-VITD00001}
-
 MODE=loop
 VERIFY=0
 DO_BUILD=1
 LOG_WAIT=${LOG_WAIT:-13}
-for arg in "$@"; do
+VPK_OVERRIDE=${VPK:-}
+while [ "$#" -gt 0 ]; do
+    arg=$1
     case "$arg" in
         install) MODE=install ;;
         --no-build) DO_BUILD=0 ;;
         --verify) VERIFY=1 ;;
         --log-wait=*) LOG_WAIT=${arg#*=} ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        --log-wait) shift; LOG_WAIT=${1:?missing value for --log-wait} ;;
+        --vpk) shift; VPK_OVERRIDE=${1:?missing value for --vpk} ;;
+        --vpk=*) VPK_OVERRIDE=${arg#*=} ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        *) echo "unknown argument: $arg (try --help)" >&2; exit 2 ;;
     esac
+    shift
 done
 
 vita_cmd() {
@@ -72,10 +79,21 @@ if [ "$DO_BUILD" = 1 ]; then
     cmake --build --preset vita
 fi
 
-VPK=$(find "$BUILD_DIR" -name '*.vpk' | sort | head -1)
-if [ -z "$VPK" ]; then echo "error: no VPK in $BUILD_DIR" >&2; exit 1; fi
+if [ -n "$VPK_OVERRIDE" ]; then
+    VPK=$VPK_OVERRIDE
+    [ -f "$VPK" ] || { echo "error: VPK not found: $VPK" >&2; exit 1; }
+else
+    mapfile -t _vpks < <(find "$BUILD_DIR" -name '*.vpk' | sort)
+    if [ "${#_vpks[@]}" -eq 0 ]; then echo "error: no VPK in $BUILD_DIR" >&2; exit 1; fi
+    if [ "${#_vpks[@]}" -gt 1 ]; then
+        echo "error: several VPKs found; choose one with --vpk PATH or VPK=..." >&2
+        printf '  %s\n' "${_vpks[@]}" >&2
+        exit 1
+    fi
+    VPK=${_vpks[0]}
+fi
 TID=$(grep -E '^VITA_TITLEID:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null | cut -d= -f2- || true)
-TID=${TID:-$TITLE}
+TID=${TID:-VITD00001}
 
 preflight
 echo "== target $VITA_IP  title $TID  vpk $VPK =="

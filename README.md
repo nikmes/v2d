@@ -5,8 +5,9 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** Sprint 00 complete — native SceGxm bring-up, runtime shader compilation with
-GXP cache, clear pass and the first hardware-verified VPK. The design and sprint plans are
+**Status:** Sprints 00–01 complete — native SceGxm bring-up, runtime shader compilation
+with GXP cache, clear pass, frame fences, deferred frees, `TraceLog`, file helpers and the
+`hello_frame` hardware run (60 fps and 30 fps segments). The design and sprint plans are
 in [`docs/`](docs/index.md).
 
 ## Documentation
@@ -28,8 +29,13 @@ cmake --preset host && cmake --build --preset host && ctest --preset host
 cmake --preset vita && cmake --build --preset vita
 ```
 
-The Sprint 00 example VPK is `build/vita/examples/hello_clear/v2d_hello.vpk`
-(title id `VITD00001`). On the console it writes
+Examples:
+
+- `build/vita/examples/hello_clear/v2d_hello.vpk` — 600 frames, clear colour, 60 fps.
+- `build/vita/examples/hello_frame/v2d_frame.vpk` — 60 s @ 60 fps + 10 s @ 30 fps, file
+  roundtrip, timing log (about 70 s; use `--log-wait=78`).
+
+Both use title id `VITD00001` (installing one replaces the other) and write
 `ux0:data/VITD00001/log.txt` (GXM init, shader compile/cache, frame timing, framebuffer
 check).
 
@@ -44,11 +50,13 @@ module.
 With VitaCompanion reachable on the network (defaults in `scripts/deploy.sh`):
 
 ```sh
-./scripts/deploy.sh install     # first install: stage, promote, launch, fetch log
-./scripts/deploy.sh --no-build  # fast loop: upload eboot.bin, launch, fetch log
+./scripts/deploy.sh install --vpk build/vita/examples/hello_frame/v2d_frame.vpk --log-wait=78
+./scripts/deploy.sh --no-build --vpk build/vita/examples/hello_frame/v2d_frame.vpk
 ./scripts/check_no_gl.sh        # fail on any GL/EGL/vitaGL/Piglet symbol
-python3 scripts/check_vpk.py build/vita/examples/hello_clear/v2d_hello.vpk
+python3 scripts/check_vpk.py build/vita/examples/hello_frame/v2d_frame.vpk
 ```
+
+With more than one VPK in `build/vita`, pass `--vpk PATH` (or set `VPK=...`).
 
 The Vita build links only system libraries (`SceGxm`, `SceCtrl`, `SceTouch`,
 `SceAudioOut`, `SceDisplay`, `SceKernel`, `SceIofilemgr`, `SceShaccCg`). No OpenGL layer

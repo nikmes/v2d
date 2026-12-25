@@ -5,7 +5,7 @@ description: >-
   directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
   loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
   sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
-  Draft (Sprint 00) — grows with the v2d project.
+  Draft (Sprints 00–01) — grows with the v2d project.
 ---
 
 # PS Vita developer (native SceGxm)
@@ -64,14 +64,16 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
    returns `0x3` — informational, do not abort. Cache GXP under `ux0:data/<app>/shaders/` by
    source hash, validate with `sceGxmProgramCheck` + program type + size; later runs need no
    compiler module. Do not load PIB for this (it also loads Piglet/GL).
-6. **Frame loop:** no `sceGxmFinish` in the loop. `sceGxmEndScene` with a fragment
-   notification into slot `frame % 8`; wait only when reusing a ring segment (f-3); display
+6. **Frame loop:** no `sceGxmFinish` in the loop. Use the 8 u32 slots from
+   `sceGxmGetNotificationRegion()`; frame ids start at 1; `sceGxmEndScene(ctx, NULL,
+   &(SceGxmNotification){ &slots[id % 8], id })`; at the start of frame `f > 3` wait for
+   `f-3` with `sceGxmNotificationWait`, then advance `completed` in order. Deferred frees
+   sit in a static queue keyed by frame tag and retire when `completed >= tag`. Display
    queue entry with old/new sync objects; display callback calls `sceDisplaySetFrameBuf(...,
-   NEXTFRAME)` then `sceDisplayWaitVblankStartMulti(n)` for 60/30 Hz pacing; deferred frees
-   retire after the fence.
-7. **Shutdown:** end scene, `sceGxmDisplayQueueFinish`, `sceGxmFinish`, release programs,
-   unregister, destroy patcher, destroy render target/context, unmap/free all blocks,
-   destroy sync objects, `sceGxmTerminate`.
+   NEXTFRAME)` then `sceDisplayWaitVblankStartMulti(n)` for 60/30 Hz pacing.
+7. **Shutdown:** end scene, `sceGxmDisplayQueueFinish`, `sceGxmFinish`, drain deferred
+   frees, release programs, unregister, destroy patcher, destroy render target/context,
+   unmap/free all blocks, destroy sync objects, `sceGxmTerminate`.
 8. **Deploy and evidence:** `deploy.sh` (stage/promote first time, `eboot.bin` fast loop),
    app log at `ux0:data/<title>/log.txt`, compare `psp2core-*` count before/after (older dumps
    exist), verify pixels after `sceGxmFinish` + `sceKernelSyncVMDomain`. Static checks:
@@ -80,13 +82,27 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
 ## Memory and threads
 
 - Budgets: MAIN 256 MiB default (365 with `ATTRIBUTE2=12`); CDRAM ~110 MiB; `_newlib_heap_size_user`
-  sizes the newlib heap block at startup; main stack `sceUserMainThreadStackSize`.
+  sizes the newlib heap block at startup; main stack `sceUserMainThreadStackSize`. Weak
+  defaults in the library plus strong overrides in an executable both link and run
+  `[measured: fw 3.70, 2026-12-25]`.
 - Placement: display buffers/textures in CDRAM; CPU-written rings/depth in uncached MAIN;
   CPU-only tables in cached heap.
 - Cores: 3 usable (`USER_0..2`); pin threads deliberately and report the mask; do not assume
   a 4th core (CapUnlocker is a plugin).
 - Audio: `sceAudioOut`, 48 kHz stereo S16, grain multiple of 64; blocking write paces the
   mixer; mixer thread should allocate/lock nothing.
+
+## Logging, files and lifecycle
+
+- `TraceLog`/`SetTraceLogLevel`/`SetTraceLogCallback` follow raylib (levels `LOG_ALL..LOG_NONE`,
+  default `LOG_INFO`; callback gets `(level, format, va_list)`); keep the level filter in
+  portable code. Default sink: file under `ux0:data/<title>/` + `sceClibPrintf`.
+- File helpers use `sceIoGetstat` with `SCE_S_ISREG`/`SCE_S_ISDIR` (not POSIX mode bits);
+  paths go verbatim to `sceIo*`; relative paths resolve in cwd `app0:`; write only under
+  `ux0:data/<title>/`.
+- There is no Vita exit callback in VitaSDK (`sceKernelRegisterExitCallback` is PSP-only).
+  Drive `WindowShouldClose` from your own request flag/exit key; `CloseWindow` cleans up,
+  closes logs, then calls `sceKernelExitProcess(0)`.
 
 ## Pitfalls (seeded from v2d)
 
@@ -96,6 +112,9 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
   budgets from 0. `[measured: model 0x10000 fw 3.70]`
 - Check `libshacccg.suprx` presence and log its load failure code; list both search paths.
 - Verify exit: a clean log ends with a shutdown-complete line and no new core dump.
+- Frame fence: wait only for `f-3`, never `f` (serializes CPU/GPU); drain deferred frees
+  after `sceGxmFinish` in shutdown.
+- Weak heap defaults in a static library work, but test the strong-override executable too.
 
 ## Where the full material lives during v2d development
 

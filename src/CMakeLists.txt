@@ -1,11 +1,18 @@
 add_library(v2d STATIC
     v2d_version.c
+    core/v2d_frame_sync.c
+    core/v2d_defer.c
+    core/v2d_time.c
+    core/v2d_path.c
+    core/v2d_lifecycle.c
+    core/v2d_log.c
 )
 
 target_include_directories(v2d PUBLIC
     ${CMAKE_SOURCE_DIR}/include
     PRIVATE
     ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/core
 )
 
 if(VITA)
@@ -27,6 +34,8 @@ if(VITA)
     )
     target_sources(v2d PRIVATE
         platform/vita/v2d_vita_log.c
+        platform/vita/v2d_vita_file.c
+        platform/vita/v2d_vita_runtime.c
         platform/vita/v2d_vita_gxm.c
         platform/vita/v2d_vita_shader.c
         platform/vita/v2d_vita_window.c

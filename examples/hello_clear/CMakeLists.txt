@@ -21,7 +21,7 @@ target_link_libraries(v2d_hello PRIVATE
 
 v2d_add_vpk(v2d_hello
     TITLEID ${VITA_TITLEID}
-    APP_NAME "${VITA_APP_NAME}"
-    VERSION ${VITA_VERSION}
+    APP_NAME "v2d hello clear"
+    VERSION 01.00
     SCE_SYS ${CMAKE_CURRENT_SOURCE_DIR}/sce_sys
 )

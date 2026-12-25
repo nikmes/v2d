@@ -1,6 +1,6 @@
 # Sprint 01 — Platform services and frame loop
 
-> Status: ready (reviewed 2026-12-25) · Depends on: S00 · Deliverable: complete frame
+> Status: **done** (2026-12-25) · Depends on: S00 · Deliverable: complete frame
 > lifecycle, timing, pacing, fences, files and logging behind the window API
 
 ## Goal
@@ -37,23 +37,23 @@ extensions, `TraceLog`, file helpers, heap defaults, portable core modules + hos
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S01-T1 | Window lifecycle: keep the S00 API; add `SetConfigFlags` (stores/flags, logs unsupported), `v2d_request_close()` (public, sets the close flag) and `WindowShouldClose() = !ready \|\| close_requested`; `CloseWindow` performs full cleanup then `sceKernelExitProcess(0)` (the VitaSDK has no `sceKernelRegisterExitCallback`; do not use the internal `_sceKernelExitCallback` NID) | host test for close-flag logic; hardware log shows `CloseWindow` + `shutdown: complete` before exit | planned |
-| S01-T2 | Display and pacing: expose `v2d_set_vblank_interval(int)` in `v2d.h`; move the FPS→vblank mapping into portable `src/core/` (`60→1`, `30→2`, `0→0`, otherwise `ceil(60/fps)`); `SetTargetFPS` uses it; measure both 60 Hz and 30 Hz | host test for the mapping; log shows ~16.7 ms at 60 fps and ~33.3 ms at 30 fps | planned |
-| S01-T3 | Frame fences: use `sceGxmGetNotificationRegion()` (8 × u32 slots); frame ids start at 1; `EndDrawing` ends the scene with `SceGxmNotification{ &slots[id % 8], id }` as the **fragment** notification; at `BeginDrawing` for frame `f`, wait for frame `f-3` (if `f > 3`) with `sceGxmNotificationWait` on that frame's notification (or poll the slot), and advance `completed` in order when slots match; no `sceGxmFinish` in the loop; shutdown waits for all frames before freeing | host tests of the portable tracker in `src/core/v2d_frame_sync.c` (simulated slot writes, wait target, ordering, wrap 8 slots); hardware log shows no stalls and monotonic frame count | planned |
-| S01-T4 | Deferred free queue: fixed-capacity static queue (64 entries, no malloc in frame path) in `src/core/v2d_defer.c`; API `v2d_defer_push(tag, item)` and `v2d_defer_poll(completed, cb)`; platform wrapper `v2d__gpu_free_deferred(uid, base)` tags with the current frame id and calls `v2d__gpu_free` when `completed >= tag`; shutdown drains everything; queue-full logs an error and frees immediately (documented) | host test: callback runs only after the tag completes, order preserved, shutdown drains all; no pending blocks after shutdown | planned |
-| S01-T5 | Platform services: weak defaults `_newlib_heap_size_user = 32 MiB` and `sceUserMainThreadStackSize = 1 MiB` in a runtime object, overridable by the executable (verify override); raylib-compatible logging: `TraceLogLevel` (`LOG_ALL..LOG_NONE`), `TraceLog(int, const char*, ...)`, `SetTraceLogLevel`, `SetTraceLogCallback(TraceLogCallback)` with `typedef void (*TraceLogCallback)(int, const char*, va_list)`, default level `LOG_INFO`, default sink = file + `sceClibPrintf`; file helpers with raylib signatures: `LoadFileData` (malloc, `*dataSize=0` on failure), `UnloadFileData`, `SaveFileData` (create/truncate), `FileExists` (regular file), `DirectoryExists` (dir), `GetFileLength` (0 on failure) over `sceIo*` + `sceIoGetstat` (`SCE_S_ISREG`/`SCE_S_ISDIR`); paths are passed verbatim to `sceIo*` (device paths like `app0:`/`ux0:data:`; relative paths use cwd = `app0:`); `v2d__ensure_data_dir()` creates `ux0:data/VITD00001/` and `shaders/`; `v2d_user_dir()` returns `ux0:data/VITD00001`; portable path join/validate helper in `src/core/v2d_path.c`; no generic module-loader helper (SceShaccCg stays in the shader module) | host tests for path helper + close/log-level filtering; hardware save→read roundtrip logs sizes and bytes; `TraceLog` lines appear in log.txt | planned |
-| S01-T6 | Tests and example: compile portable `src/core/` modules in both host and Vita builds; host tests for frame sync, defer queue, pacing/FPS math (`GetFPS` = frames in the last 1 s window, `GetFrameTime` = last frame; pure helper tested), close flag, path helpers; `examples/hello_frame`: own CMake + `sce_sys` (shares title id `VITD00001`; deploys replace `hello_clear`), runs 3600 frames at 60 fps (~60 s) then 300 frames at 30 fps (~10 s), logs timing every 60 frames and final averages, exercises `SaveFileData`/`LoadFileData`/`FileExists`/`GetFileLength`/`DirectoryExists` on `ux0:data/VITD00001/`, calls `v2d_request_close()`; update `scripts/deploy.sh` to accept `VPK=` (or `--vpk PATH`) because two VPKs now exist | all host tests green; example VPK builds and runs | planned |
-| S01-T7 | Hardware evidence: deploy `hello_frame`, wait ~75 s for the log, verify 60 fps (16.7 ms) then 30 fps (33.3 ms) segments, 60 s stability, file roundtrip lines, `shutdown: complete`, no new core dump; record device/firmware/clocks/build id; update `docs/lessons-learned.md` and `docs/recipes/` (or record none) | note added to this file | planned |
+| S01-T1 | Window lifecycle: keep the S00 API; add `SetConfigFlags` (stores/flags, logs unsupported), `v2d_request_close()` (public, sets the close flag) and `WindowShouldClose() = !ready \|\| close_requested`; `CloseWindow` performs full cleanup then `sceKernelExitProcess(0)` | host test for close-flag logic; hardware log shows `CloseWindow` + `shutdown: complete` before exit | **done** |
+| S01-T2 | Display and pacing: expose `v2d_set_vblank_interval(int)` in `v2d.h`; move the FPS→vblank mapping into portable `src/core/` (`60→1`, `30→2`, `0→0`, otherwise `ceil(60/fps)`); `SetTargetFPS` uses it; measure both 60 Hz and 30 Hz | host test for the mapping; log shows ~16.7 ms at 60 fps and ~33.3 ms at 30 fps | **done** |
+| S01-T3 | Frame fences: use `sceGxmGetNotificationRegion()` (8 × u32 slots); frame ids start at 1; `EndDrawing` ends the scene with `SceGxmNotification{ &slots[id % 8], id }` as the **fragment** notification; at `BeginDrawing` for frame `f`, wait for frame `f-3` (if `f > 3`) with `sceGxmNotificationWait` on that frame's notification, and advance `completed` in order when slots match; no `sceGxmFinish` in the loop; shutdown waits for all frames before freeing | host tests of the portable tracker in `src/core/v2d_frame_sync.c`; hardware log shows no stalls and monotonic frame count | **done** |
+| S01-T4 | Deferred free queue: fixed-capacity static queue (64 entries, no malloc in frame path) in `src/core/v2d_defer.c`; API `v2d_defer_push(tag, item)` and `v2d_defer_retire(completed, cb)` / `v2d_defer_drain`; platform wrapper `v2d__gpu_free_deferred(uid, base)` tags with the current frame id and calls `v2d__gpu_free` when `completed >= tag`; shutdown drains everything; queue-full logs an error and frees immediately | host test: callback runs only after the tag completes, order preserved, shutdown drains all; no pending blocks after shutdown | **done** |
+| S01-T5 | Platform services: weak defaults `_newlib_heap_size_user = 32 MiB` and `sceUserMainThreadStackSize = 1 MiB` in `v2d_vita_runtime.c`, overridable by the executable; raylib-compatible logging: `TraceLogLevel` (`LOG_ALL..LOG_NONE`), `TraceLog(int, const char*, ...)`, `SetTraceLogLevel`, `SetTraceLogCallback(TraceLogCallback)` with `typedef void (*TraceLogCallback)(int, const char*, va_list)`, default level `LOG_INFO`, default sink = file + `sceClibPrintf`; file helpers with raylib signatures: `LoadFileData`, `UnloadFileData`, `SaveFileData`, `FileExists` (regular file), `DirectoryExists` (dir), `GetFileLength` over `sceIo*` + `sceIoGetstat` (`SCE_S_ISREG`/`SCE_S_ISDIR`); paths passed verbatim to `sceIo*`; `v2d__ensure_data_dir()` creates `ux0:data/VITD00001/` and `shaders/`; `v2d_user_dir()`; portable path helpers in `src/core/v2d_path.c` | host tests for path helper + log-level filtering; hardware save→read roundtrip logs sizes and bytes; `TraceLog` lines appear in log.txt | **done** |
+| S01-T6 | Tests and example: portable `src/core/` modules compiled in both host and Vita builds; host tests for frame sync, defer queue, pacing/FPS math, close flag, path helpers, log filter; `examples/hello_frame` (3600 frames at 60 fps + 300 frames at 30 fps, file roundtrip, `v2d_request_close`); `scripts/deploy.sh` accepts `VPK=`/`--vpk` and `--log-wait` because two VPKs now exist | all host tests green; example VPK builds and runs | **done** |
+| S01-T7 | Hardware evidence: deploy `hello_frame`, verify 60/30 fps segments, 60 s stability, file roundtrip, `shutdown: complete`, no new core dump; record device/firmware/clocks/build id; update lessons/recipes | note added to this file | **done** |
 
 ## Exit criteria
 
-- [ ] `BeginDrawing`/`EndDrawing` loop runs at 60 fps with 3 buffers and no GPU finish;
+- [x] `BeginDrawing`/`EndDrawing` loop runs at 60 fps with 3 buffers and no GPU finish;
       frame fences and deferred frees pass host tests.
-- [ ] 60 Hz and 30 Hz frame pacing measured on hardware; `v2d_set_vblank_interval` public.
-- [ ] File helpers, `TraceLog` and heap defaults work on Vita; save/read roundtrip passes.
-- [ ] `hello_frame` builds and runs; `scripts/deploy.sh` selects the intended VPK.
-- [ ] All host tests green; `check_no_gl.sh` and `check_vpk.py` pass.
-- [ ] Hardware note recorded; lessons/recipes updated (or "none").
+- [x] 60 Hz and 30 Hz frame pacing measured on hardware; `v2d_set_vblank_interval` public.
+- [x] File helpers, `TraceLog` and heap defaults work on Vita; save/read roundtrip passes.
+- [x] `hello_frame` builds and runs; `scripts/deploy.sh` selects the intended VPK.
+- [x] All host tests green (7/7); `check_no_gl.sh` and `check_vpk.py` pass.
+- [x] Hardware note recorded; lessons/recipes updated.
 
 ## Review findings applied (2026-12-25)
 
@@ -71,4 +71,39 @@ extensions, `TraceLog`, file helpers, heap defaults, portable core modules + hos
 - **Two VPKs break `deploy.sh`:** the script gains `VPK=`/`--vpk` selection.
 - **`hello_frame` timing:** 60 s at 60 fps + ~10 s at 30 fps; `LOG_WAIT=75` when deploying.
 
+## Evidence (physical Vita, 2026-12-25)
+
+- Console: model `0x10000`, firmware `3.70`; clocks ARM 333 / bus 222 / GPU 0 / crossbar
+  111 MHz; build `v2d 0.1.0 (v2d-1df69a9-20261225T152344Z)`.
+- `v2d_frame.vpk` installed (stage + promote) and launched via `scripts/deploy.sh --vpk`.
+- `InitWindow(960, 544, "v2d hello_frame")`, config flags `0x00000002` logged, shaders
+  loaded from cache, `InitWindow: ready`.
+- File roundtrip: `file roundtrip: save=1 exists=1 len=30 dir=1 load=30 content=1`;
+  `user dir: ux0:data/VITD00001`.
+- 60 fps segment (3600 frames): per-frame 16.64–16.72 ms, window 60 fps; 60 s stable.
+- 30 fps segment (300 frames): `SetTargetFPS(30): 2 vblank(s) per frame`, per-frame
+  33.34–33.41 ms, window 30 fps.
+- `DEBUG` line absent at default `LOG_INFO` (level filter works); `INFO:` lines appear in
+  the log and on stdout.
+- `v2d_request_close()` → `close requested`; `CloseWindow: frames=3900 elapsed=70.052 s
+  avg=55.67 fps` (mixed 60/30 rate); shutdown log ends with `shutdown: complete`; no new
+  `psp2core` dump.
+- `hello_clear` regression: 600 frames, 9.984 s, avg 60.10 fps, clean `shutdown: complete`.
+- Link check: `v2d_frame` has weak `_newlib_heap_size_user` (`nm` shows `w`) and runs;
+  `hello_clear` keeps its strong definitions and also runs — override path works.
+- Host: `ctest --preset host` 7/7 passed; `check_vpk.py` 0 errors/0 warnings on both
+  VPKs; `check_no_gl.sh` scans both example ELFs + `libv2d.a` and passes.
+
+### Lessons and recipes
+
+- Lessons: `LL-009` … `LL-013` in `docs/lessons-learned.md`.
+- Recipes: `recipes/frame-fences-and-deferred-frees.md`,
+  `recipes/vita-tracelog-and-file-io.md`.
+
 ## Notes
+
+- Frame fences use `sceGxmNotificationWait` on frame `f-3`; the 8-slot region comes from
+  `sceGxmGetNotificationRegion()` and is zeroed at init. Shutdown still does
+  `sceGxmDisplayQueueFinish` + `sceGxmFinish` and then drains the deferred queue.
+- `CloseWindow` calls `sceKernelExitProcess(0)` after closing the log; the example's
+  return statement is never reached, so all cleanup happens before exit.

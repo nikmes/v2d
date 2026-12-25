@@ -3,6 +3,8 @@
  * target, shader patcher, frame begin/end and shutdown.
  */
 #include "v2d_vita_internal.h"
+#include "v2d_defer.h"
+#include "v2d_frame_sync.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +59,10 @@ static struct {
     void *depth_mem;
     SceUID depth_uid;
     SceGxmDepthStencilSurface depth_surface;
+    V2dFrameSync frame_sync;
+    V2dDeferQueue defer;
+    volatile unsigned int *notify;
+    uint32_t submitted_frame;
     unsigned int frame_count;
 } g;
 
@@ -190,6 +196,7 @@ int v2d__gxm_init(void)
     g.patcher_fusse_uid = -1;
     g.depth_uid = -1;
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) g.display[i].uid = -1;
+    v2d_defer_init(&g.defer);
     s_vblank_interval = 1;
 
     SceGxmInitializeParams ip;
@@ -208,6 +215,13 @@ int v2d__gxm_init(void)
     g.gxm_started = 1;
     v2d__log("GXM: initialized (parameter buffer %u MiB, pending swaps %u)",
              ip.parameterBufferSize >> 20, ip.displayQueueMaxPendingCount);
+
+    g.notify = sceGxmGetNotificationRegion();
+    if (!g.notify) {
+        v2d__log("GXM: sceGxmGetNotificationRegion returned NULL");
+        goto fail;
+    }
+    v2d_frame_sync_init(&g.frame_sync, g.notify);
 
     const unsigned int fb_size = 4u * V2D_SCREEN_STRIDE * V2D_SCREEN_HEIGHT;
     for (int i = 0; i < V2D_DISPLAY_COUNT; i++) {
@@ -374,9 +388,46 @@ unsigned int v2d__gxm_frame_count(void)
     return g.frame_count;
 }
 
+static void defer_free_cb(void *ptr, uint32_t aux)
+{
+    v2d__gpu_free((SceUID)aux, ptr);
+}
+
+void v2d__gpu_free_deferred(SceUID uid, void *base)
+{
+    if (!g.initialized) {
+        v2d__gpu_free(uid, base);
+        return;
+    }
+    uint32_t tag = v2d_frame_sync_current(&g.frame_sync);
+    if (tag == 0u) tag = v2d_frame_sync_peek_next(&g.frame_sync);
+    if (v2d_defer_push(&g.defer, tag, base, (uint32_t)uid) < 0) {
+        v2d__log("GXM: deferred queue full, freeing immediately");
+        v2d__gpu_free(uid, base);
+    }
+}
+
+static void gxm_wait_frame(uint32_t frame)
+{
+    if (!g.notify || frame == 0u) return;
+    SceGxmNotification note;
+    note.address = &g.notify[v2d_frame_sync_slot(frame)];
+    note.value = frame;
+    int e = sceGxmNotificationWait(&note);
+    if (e < 0) {
+        v2d__log("GXM: wait for frame %u failed 0x%08X", frame, (unsigned int)e);
+    }
+}
+
 int v2d__gxm_begin(void)
 {
-    if (!g.initialized) return -1;
+    if (!g.initialized || g.in_scene) return -1;
+
+    uint32_t frame = v2d_frame_sync_peek_next(&g.frame_sync);
+    uint32_t target = v2d_frame_sync_wait_target(&g.frame_sync, frame);
+    if (target) gxm_wait_frame(target);
+    v2d_frame_sync_poll(&g.frame_sync);
+    v2d_defer_retire(&g.defer, v2d_frame_sync_completed(&g.frame_sync), defer_free_cb);
 
     V2dDisplayBuffer *b = &g.display[g.back];
     int e = sceGxmBeginScene(g.context, 0, g.render_target, NULL, NULL, b->sync, &b->surface, &g.depth_surface);
@@ -384,6 +435,7 @@ int v2d__gxm_begin(void)
         v2d__log("GXM: sceGxmBeginScene failed 0x%08X", (unsigned int)e);
         return e;
     }
+    v2d_frame_sync_begin(&g.frame_sync);
     g.in_scene = 1;
 
     sceGxmSetViewportEnable(g.context, SCE_GXM_VIEWPORT_ENABLED);
@@ -396,12 +448,19 @@ int v2d__gxm_end(void)
 {
     if (!g.initialized || !g.in_scene) return -1;
 
-    int e = sceGxmEndScene(g.context, NULL, NULL);
+    uint32_t frame = v2d_frame_sync_current(&g.frame_sync);
+    SceGxmNotification note;
+    note.address = g.notify ? &g.notify[v2d_frame_sync_slot(frame)] : NULL;
+    note.value = frame;
+
+    int e = sceGxmEndScene(g.context, NULL, g.notify ? &note : NULL);
     g.in_scene = 0;
+    v2d_frame_sync_end(&g.frame_sync);
     if (e < 0) {
         v2d__log("GXM: sceGxmEndScene failed 0x%08X", (unsigned int)e);
         return e;
     }
+    g.submitted_frame = frame;
 
     V2dDisplayBuffer *b = &g.display[g.back];
     sceGxmPadHeartbeat(&b->surface, b->sync);
@@ -500,6 +559,8 @@ void v2d__gxm_shutdown(void)
         sceGxmTerminate();
         g.gxm_started = 0;
     }
+    g.notify = NULL;
+    g.submitted_frame = 0;
     v2d__log("shutdown: gxm terminated");
     g.initialized = 0;
 }

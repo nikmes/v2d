@@ -22,10 +22,14 @@ void v2d__log_init(void);
 void v2d__log_close(void);
 void v2d__log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* Platform file root */
+void v2d__ensure_data_dir(void);
+
 /* GXM memory helpers (v2d_vita_gxm.c) */
 void *v2d__gpu_alloc(const char *name, SceKernelMemBlockType type, unsigned int size,
                      SceUID *uid, int map_rw);
 void v2d__gpu_free(SceUID uid, void *base);
+void v2d__gpu_free_deferred(SceUID uid, void *base);
 void *v2d__usse_alloc(const char *name, unsigned int size, int fragment, SceUID *uid,
                       unsigned int *offset);
 void v2d__usse_free(SceUID uid, void *base, int fragment);
