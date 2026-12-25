@@ -166,11 +166,13 @@ reported by `v2d_stats()`.
   uncached MAIN, built by `v2d_batch_build_quad_ib`. A full run is 16,000 × 48 B =
   768,000 B, so the vertex ring segment is 1 MiB.
 - Draw recording: the batcher keeps one open run keyed by (fragment program/blend,
-  texture) and records vertices + a 32-byte `V2dDrawCmd` into the per-frame rings; a call
-  with the same key appends vertices; a different key, a clear/scissor command, a full
-  run (16,000 quad slots) or `v2d_flush` closes the run. `ClearBackground` records a
-  CLEAR command in order. GXM draw calls happen only in `EndDrawing`, walking the command
-  ring before `sceGxmEndScene`.
+  texture handle) and records vertices + a 32-byte `V2dDrawCmd` into the per-frame rings;
+  a call with the same key appends vertices; a different key, a clear/scissor command, a
+  full run (16,000 quad slots) or `v2d_flush` closes the run. For RUN commands the
+  command's 16-byte union carries the `uint32_t` texture generation handle (solid and
+  clear runs use handle 0 and ignore it). `ClearBackground` records a CLEAR command in
+  order. GXM draw calls happen only in `EndDrawing`, walking the command ring before
+  `sceGxmEndScene`.
 - Shapes rasterize to triangles/quads: a triangle is a 4-vertex quad (4th vertex duplicates
   the 3rd; the static IB's second triangle is degenerate) and consumes one quad slot /
   48 B. Shapes live in portable `src/core/v2d_shapes.c` and use the active batch hook.
@@ -211,11 +213,15 @@ Fixed program family, all sharing the quad vertex program:
   written per clear draw. GXM default uniform buffers are per-draw ring allocations;
   uniform-buffer blocks (persistent GPU pointers) are deferred until measurements
   justify them. Per-draw data is already in vertices.
-- Programs in S02: `clear` (clear_v + clear_f, blend none) and `solid` (quad_v +
-  solid_f, blend none/normal). `quad_v` attributes: `aPos` S16×2 offset 0, `aUV` F16×2
-  offset 4, `aColor` U8N×4 offset 8, stride 12, indexSource U16. Blend NONE passes
-  `blendInfo = NULL`; NORMAL uses ADD/ADD, src ONE, dst ONE_MINUS_SRC_ALPHA (alpha same),
-  mask ALL. Textured/mask/blit programs arrive in S04/S05.
+- Programs: `clear` (clear_v + clear_f, blend none), `solid` (quad_v + solid_f, blend
+  none/normal) from S02, and `rgba` (quad_v + rgba_f, blend none/normal) from S04.
+  `quad_v` attributes: `aPos` S16×2 offset 0, `aUV` F16×2 offset 4, `aColor` U8N×4
+  offset 8, stride 12, indexSource U16. Blend NONE passes `blendInfo = NULL`; NORMAL uses
+  ADD/ADD, src ONE, dst ONE_MINUS_SRC_ALPHA (alpha same), mask ALL. `rgba_f` samples
+  texture unit 0 (`uniform sampler2D uTex : TEXUNIT0`) and returns `tex2D * vColor`
+  (premultiplied texture × premultiplied vertex tint); the sampler parameter's resource
+  index must be 0 (validated at program init) because `sceGxmSetFragmentTexture` binds
+  unit 0. The mask/blit programs and the full blend-mode set arrive in S05/S06.
 - **Compilation (v1, verified on hardware in S00):** load `libshacccg.suprx`
   (`ur0:data/external/`, then `ur0:data/`) with `sceKernelLoadStartModule`, call
   `sceShaccCgSetDefaultAllocator(malloc, free)`, then compile the fixed Cg sources with
@@ -231,13 +237,35 @@ Fixed program family, all sharing the quad vertex program:
 
 ### 5.5 Textures, text, render targets
 
-- **Upload**: decode to RGBA8 (stb_image); convert to premultiplied alpha; generate a
-  full mip chain (box filter); swizzle to GXM Morton layout; create the texture
-  descriptor (linear filter, wrap/clamp per `SetTextureWrap`, mips). Uploads happen at
-  load time or on the main thread, never inside the frame's draw loop.
-- **Atlas pages** and the **A8 glyph atlas** use the same upload path (A8/RGBA8).
-- **Textures** are reference-counted handles; `UnloadTexture` retires the handle and
-  queues the GPU block for release after the fence of the last frame that could use it.
+- **Decode**: `stb_image` (vendored under `third_party/stb/`, pinned version + licence,
+  one implementation TU restricted to PNG/JPG/BMP/GIF/TGA/PSD) decodes to straight-alpha
+  RGBA8 (`Image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8`, `Image.mipmaps = 1`).
+  Missing/corrupt/unsupported input logs and returns an empty image.
+- **Upload**: convert to premultiplied alpha `(c*a+127)/255`; generate a full mip chain
+  (box filter) by default (deviation from raylib, which defaults to 1 mip level; needed
+  because minifying without mips is ~8× slower); write POT textures in GXM Morton/tile
+  layout (32 bpp = 4×4 tiles, levels packed) and use the NPOT policy fixed by the S04-T0
+  hardware spike (linear or padded). Create the `SceGxmTexture` descriptor
+  (`U8U8U8U8_ABGR`, mip count, `sceGxmTextureValidate`); uploads happen at load time or
+  on the main thread, never inside the frame's draw loop. The uploader takes a format
+  (`RGBA8` now, `A8` hook for S06 glyph atlases) so atlases reuse the same path.
+- **GPU memory**: textures allocate from a CDRAM pool block (default 32 MiB, sub-allocated
+  best-fit, 16-byte texture alignment) with a MAIN GPU pool (8 MiB) fallback; the pool
+  block is mapped once. Frees return sub-blocks to the pool after the frame fence.
+- **Handles**: `Texture2D.id` is a generation handle `index | generation<<16` in a fixed
+  registry (e.g. 512 entries; `Texture2D` keeps raylib's `id,width,height,mipmaps,format`
+  fields). Stale handles are rejected with one log. `UnloadTexture` marks the handle dead
+  immediately and defers release of the descriptor + GPU block to the fence of the last
+  frame that could use it (current frame if called mid-frame, else next frame). Shutdown
+  frees live textures and logs live count/bytes (`textures: live=0`).
+- **Sampler**: filter/wrap live in the `SceGxmTexture` descriptor, not global state.
+  `SetTextureFilter(Texture2D, int)` / `SetTextureWrap(Texture2D, int)` update the
+  descriptor, bump a sampler epoch and flush the open run so the next draw re-binds the
+  texture. Default: mag LINEAR, min `MIPMAP_LINEAR` when mips > 1 else LINEAR, wrap
+  REPEAT. Filter mapping: POINT→POINT; BILINEAR→LINEAR (min `MIPMAP_POINT` when mips>1);
+  TRILINEAR→`MIPMAP_LINEAR`; anisotropic maps to TRILINEAR with one log (GXM has no
+  anisotropic filter). Wrap mapping: REPEAT, CLAMP, MIRROR_REPEAT→MIRROR,
+  MIRROR_CLAMP→MIRROR_CLAMP.
 - **Text**: stb_truetype rasterizes into `(font, size)` A8 atlas pages; glyphs cached by
   codepoint; UTF-8 decoding (`u8` → codepoint); `DrawTextEx` scales quads from the base
   size; `MeasureTextEx` uses the same metrics. Default font: a small embedded TTF with
@@ -251,8 +279,8 @@ Fixed program family, all sharing the quad vertex program:
 
 A small cache (reset at the start of each scene) stores the last-set viewport, cull mode,
 two-sided, depth write/function, stencil function/ops/masks/ref, scissor bookkeeping,
-program pair, vertex stream, texture unit and blend; setters compare first and emit only
-on change. At `BeginDrawing` the scene state is set explicitly: viewport enabled, cull
+program pair, vertex stream, texture (descriptor pointer + sampler epoch) and blend;
+setters compare first and emit only on change. At `BeginDrawing` the scene state is set explicitly: viewport enabled, cull
 NONE, two-sided ENABLED with front and back state set identically (depth write off,
 depth func ALWAYS, stencil ALWAYS/KEEP, stencil ref 0), so quad winding never selects an
 unset back-face state. Every `sceGxm*` state call goes through this cache so the submit path stays cheap
@@ -362,9 +390,9 @@ and are GXM-only so a host mock can compile the real code.
 |---|---|
 | D-001 | Native SceGxm only; no OpenGL/GLES/vitaGL/SDL graphics. |
 | D-002 | Public API is raylib's 2D subset; extensions live in `v2d.h`. |
-| D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. |
+| D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. S04 adds the `rgba` textured program (quad_v + rgba_f, sampler on TEXUNIT0). |
 | D-004 | Shader compilation at runtime via `SceShaccCg` with a GXP cache; provider abstraction allows offline `psp2cgc` blobs later. |
-| D-005 | Painter's order is preserved; only consecutive same-state draws merge. |
+| D-005 | Painter's order is preserved; only consecutive same-state draws merge; the batch state key is (program, blend, texture handle), and solid/clear runs clear the texture key. |
 | D-006 | 12-byte vertex (s16.4 pos, f16 uv, premultiplied u8x4 colour), quad order TL,TR,BL,BR; static U16 index buffer (192,000 B) with triangles `(0,1,2)` and `(1,3,2)` sharing the TR–BL diagonal; 16,000 quads per run (max index 63,999). |
 | D-007 | CDRAM holds display/textures/atlases; uncached MAIN holds rings/depth; pools configurable. |
 | D-008 | 3 display buffers, display queue, fragment-notification fences, no `sceGxmFinish` in the loop. |
@@ -384,3 +412,5 @@ and are GXM-only so a host mock can compile the real code.
 | D-022 | Scissor is pixel-exact via the stencil buffer (`SCISSOR_SET`/`SCISSOR_OFF` commands; helper quads packed in the per-frame vertex ring; ref 0 + `ALWAYS`/`REPLACE` full-screen, ref 1 + `ALWAYS`/`REPLACE` rect, then `EQUAL`/`KEEP` compareMask 0xFF writeMask 0x00 while active, `ALWAYS`/`KEEP` when off); `sceGxmSetRegionClip` is tile-granular and not used. |
 | D-023 | Shapes rasterize to triangles/quads; a triangle is a 4-vertex degenerate quad on the static IB; shapes are portable (`src/core/v2d_shapes.c`) over an active `VdBatch`; Camera2D transforms vertices on the CPU at record time (`offset + rotate((world-target)*zoom, rotation)`); `DrawFPS` waits for S06 text, `Matrix`/`GetCameraMatrix2D` are out of scope. |
 | D-024 | Scene state is explicitly applied at `BeginDrawing` through the state cache (viewport enabled, cull NONE, two-sided ENABLED with front/back state identical, depth write off, depth func ALWAYS, stencil ALWAYS/KEEP, stencil ref 0); S02 had relied on GXM defaults. |
+| D-025 | Texture pipeline: stb_image (vendored, pinned, RGBA8 straight alpha) → premultiply → box-filter mip chain by default (`Image.mipmaps=1`, `Texture2D.mipmaps` = generated levels) → POT Morton/swizzled or NPOT policy from the S04-T0 spike → `SceGxmTexture` descriptor (`U8U8U8U8_ABGR`, validated); textures allocate from a CDRAM pool (32 MiB, 16 B alignment) with MAIN fallback and fence-deferred return; `Texture2D.id` is a generation handle in a fixed registry; `UnloadTexture` kills the handle immediately and defers release. |
+| D-026 | Sprites follow raylib 5.5 semantics (`DrawTexture*`, `DrawTexturePro` negative source handling, `DrawTextureEx` origin (0,0), `DrawTextureNPatch` border/small-dest rules, layouts 3×3/1×3/3×1); sprite quads use the existing TL,TR,BL,BR vertex order and camera transform; filter/wrap are per-descriptor with a sampler epoch that forces a rebind on change; default sampler LINEAR mag / MIPMAP_LINEAR min when mips > 1 / REPEAT wrap. |

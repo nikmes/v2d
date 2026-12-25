@@ -46,7 +46,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S01](sprints/sprint-01-platform-frame.md) | Platform services and frame loop | S00 | Display queue, fencing, timing, pacing, files, logging |
 | [S02](sprints/sprint-02-gxm-pipeline-batcher.md) | GXM pipeline and batcher | S01 | Programs, vertex/index layout, frame rings, batcher, clear |
 | [S03](sprints/sprint-03-shapes-camera.md) | Shapes and camera | S02 | Shapes, gradients, scissor, Camera2D |
-| [S04](sprints/sprint-04-textures-images-sprites.md) | Textures, images and sprites | S02 | Decode, upload/swizzle/mips, DrawTexture family |
+| [S04](sprints/sprint-04-textures-images-sprites.md) | Textures, images and sprites | S03 | Decode, upload/swizzle/mips, DrawTexture family |
 | [S05](sprints/sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | RenderTexture, blend modes, blit |
 | [S06](sprints/sprint-06-text-fonts.md) | Text and fonts | S04 | TTF load, glyph atlas, DrawText/Measure, default font |
 | [S07](sprints/sprint-07-input.md) | Input | S01 | Snapshot, keys/gamepad/touch mapping, edges |
