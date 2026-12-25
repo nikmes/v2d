@@ -35,7 +35,7 @@ typedef struct V2dAudioChunk {
     int used;
 } V2dAudioChunk;
 
-#define V2D_AUDIO_MAX_CHUNKS 128
+#define V2D_AUDIO_MAX_CHUNKS 256
 
 typedef struct V2dAudioHeap {
     uint8_t *base;
@@ -132,6 +132,7 @@ typedef struct V2dAudioSound {
     uint8_t channels;
     uint16_t gen;
     int16_t *pcm;
+    int pcm_group;      /* PCM ownership group (shared by aliases) */
     uint32_t frames;
     uint32_t rate;
     float volume;
@@ -143,6 +144,13 @@ typedef struct V2dAudioSound {
     uint32_t loop_start;
     uint32_t loop_end;
 } V2dAudioSound;
+
+/* Decoded PCM shared by a sound and its aliases; freed when the last slot unloads. */
+typedef struct V2dAudioPcmGroup {
+    int used;
+    int16_t *pcm;
+    int refs;
+} V2dAudioPcmGroup;
 
 typedef struct V2dMusicSlot {
     int used;
@@ -206,6 +214,7 @@ static struct {
     V2dAudioHeap heap;
     V2dAudioSound sounds[V2D_AUDIO_MAX_SOUNDS];
     uint16_t gen_next[V2D_AUDIO_MAX_SOUNDS];
+    V2dAudioPcmGroup pcm_groups[V2D_AUDIO_MAX_SOUNDS];
     V2dMixer mixer;
     float master;
     V2dAudioCmd cmds[V2D_AUDIO_CMD_QUEUE];
@@ -649,6 +658,21 @@ Sound LoadSoundFromWave(Wave wave)
         heap_free(&s.heap, copy);
         return out;
     }
+    int group = -1;
+    for (int i = 0; i < V2D_AUDIO_MAX_SOUNDS; i++) {
+        if (!s.pcm_groups[i].used) {
+            group = i;
+            break;
+        }
+    }
+    if (group < 0) {
+        audio_log(LOG_WARNING, "SOUND: PCM group table full (%d groups)", V2D_AUDIO_MAX_SOUNDS);
+        heap_free(&s.heap, copy);
+        return out;
+    }
+    s.pcm_groups[group].used = 1;
+    s.pcm_groups[group].pcm = copy;
+    s.pcm_groups[group].refs = 1;
     V2dAudioSound *snd = &s.sounds[slot];
     uint16_t gen = s.gen_next[slot];
     gen++;
@@ -660,6 +684,7 @@ Sound LoadSoundFromWave(Wave wave)
     snd->gen = gen;
     snd->channels = (uint8_t)wave.channels;
     snd->pcm = copy;
+    snd->pcm_group = group;
     snd->frames = wave.frameCount;
     snd->rate = wave.sampleRate;
     snd->volume = 1.0f;
@@ -691,13 +716,71 @@ bool IsSoundValid(Sound sound)
     return sound_from_handle(sound, NULL, NULL) != NULL;
 }
 
-void UnloadSound(Sound sound)
+Sound LoadSoundAlias(Sound source)
+{
+    Sound out;
+    memset(&out, 0, sizeof(out));
+    V2dAudioSound *src = sound_from_handle(source, NULL, NULL);
+    if (!src || !src->pcm || src->frames == 0) {
+        audio_log(LOG_WARNING, "SOUND: LoadSoundAlias: invalid source sound");
+        return out;
+    }
+    int group = src->pcm_group;
+    if (group < 0 || group >= V2D_AUDIO_MAX_SOUNDS || !s.pcm_groups[group].used ||
+        s.pcm_groups[group].pcm != src->pcm) {
+        audio_log(LOG_WARNING, "SOUND: LoadSoundAlias: source PCM group is invalid");
+        return out;
+    }
+    int slot = -1;
+    for (int i = 0; i < V2D_AUDIO_MAX_SOUNDS; i++) {
+        if (!s.sounds[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        audio_log(LOG_WARNING, "SOUND: sound registry full (%d slots)", V2D_AUDIO_MAX_SOUNDS);
+        return out;
+    }
+    V2dAudioSound *snd = &s.sounds[slot];
+    uint16_t gen = s.gen_next[slot];
+    gen++;
+    if (gen == 0) gen = 1;
+    s.gen_next[slot] = gen;
+    memset(snd, 0, sizeof(*snd));
+    snd->used = 1;
+    snd->alive = 1;
+    snd->gen = gen;
+    snd->channels = src->channels;
+    snd->pcm = src->pcm;
+    snd->pcm_group = group;
+    snd->frames = src->frames;
+    snd->rate = src->rate;
+    snd->volume = 1.0f;
+    snd->pitch = 1.0f;
+    snd->pan = 0.0f;
+    snd->loop = 0;
+    s.pcm_groups[group].refs++;
+    s.sounds_loaded++;
+
+    uint32_t handle = ((uint32_t)gen << 16) | (uint32_t)(slot + 1);
+    out.stream.buffer = (rAudioBuffer *)(uintptr_t)handle;
+    out.stream.processor = NULL;
+    out.stream.sampleRate = src->rate;
+    out.stream.sampleSize = 16;
+    out.stream.channels = src->channels;
+    out.frameCount = src->frames;
+    return out;
+}
+
+static void sound_unload(Sound sound)
 {
     int slot = -1;
     uint16_t gen = 0;
     V2dAudioSound *snd = sound_from_handle(sound, &slot, &gen);
     if (!snd) return;
     int16_t *pcm = snd->pcm;
+    int group = snd->pcm_group;
     snd->alive = 0;
     snd->playing = 0;
     snd->paused = 0;
@@ -717,11 +800,32 @@ void UnloadSound(Sound sound)
         }
     }
 
-    heap_free(&s.heap, pcm);
+    int release_pcm = 1;
+    if (group >= 0 && group < V2D_AUDIO_MAX_SOUNDS && s.pcm_groups[group].used &&
+        s.pcm_groups[group].pcm == pcm && s.pcm_groups[group].refs > 0) {
+        s.pcm_groups[group].refs--;
+        if (s.pcm_groups[group].refs > 0) {
+            release_pcm = 0;
+        } else {
+            s.pcm_groups[group].used = 0;
+            s.pcm_groups[group].pcm = NULL;
+        }
+    }
+    if (release_pcm) heap_free(&s.heap, pcm);
     memset(snd, 0, sizeof(*snd));
     s.sounds_freed++;
     snd->gen = gen; /* keep for generation bump */
     s.gen_next[slot] = gen;
+}
+
+void UnloadSound(Sound sound)
+{
+    sound_unload(sound);
+}
+
+void UnloadSoundAlias(Sound alias)
+{
+    sound_unload(alias);
 }
 
 void PlaySound(Sound sound)

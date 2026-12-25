@@ -11,6 +11,20 @@
 extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
 extern unsigned char *LoadFileData(const char *fileName, int *dataSize) __attribute__((weak));
 extern void UnloadFileData(unsigned char *data) __attribute__((weak));
+/* The default font provider is platform-supplied; a host binary that never touches
+ * text (sprite-only tests) pulls this object for the page-handle query alone. */
+extern Font GetFontDefault(void) __attribute__((weak));
+
+static Font font_default_or_empty(void)
+{
+    if (GetFontDefault) {
+        Font (*fn)(void) = GetFontDefault;
+        return fn();
+    }
+    Font f;
+    memset(&f, 0, sizeof(f));
+    return f;
+}
 
 static void font_log(int level, const char *fmt, ...)
 {
@@ -395,6 +409,20 @@ const V2dFontData *v2d__font_data_for(const Font *font)
     return e ? e->data : NULL;
 }
 
+/* A8 glyph-page handles are drawable through DrawTexturePro as mask textures. */
+int v2d__font_is_page_handle(uint32_t handle)
+{
+    if (handle == 0u) return 0;
+    for (int i = 0; i < V2D_FONT_MAX_ENTRIES; i++) {
+        V2dFontEntry *e = &s_entries[i];
+        if (!e->used || !e->alive || !e->data || !e->data->page_handles) continue;
+        for (int p = 0; p < e->data->page_count; p++) {
+            if (e->data->page_handles[p] == handle) return 1;
+        }
+    }
+    return 0;
+}
+
 int v2d__font_unload(const Font *font)
 {
     if (!font || font->texture.id == 0u) return -1;
@@ -466,12 +494,12 @@ Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size,
     (void)file_type;
     if (!data || size <= 0 || font_size <= 0) {
         font_log(LOG_WARNING, "FONT: [%s] invalid font data", tag ? tag : "?");
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     if (!s_ops_set) {
         font_log(LOG_WARNING, "FONT: no texture provider for [%s] (InitWindow first)",
                  tag ? tag : "?");
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     V2dFontData *fd = v2d_font_build(data, size, font_size, codepoints, count,
                                      V2D_FONT_DEFAULT_PADDING, V2D_FONT_DEFAULT_PAGE_SIZE,
@@ -479,13 +507,13 @@ Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size,
     if (!fd) {
         font_log(LOG_WARNING, "FONT: [%s] Failed to process TTF font data",
                  tag ? tag : "?");
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     if (v2d_font_upload_pages(fd, &s_ops) < 0) {
         font_log(LOG_WARNING, "FONT: [%s] Failed to upload atlas texture",
                  tag ? tag : "?");
         v2d_font_free(fd);
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     v2d_font_free_pages(fd);
 
@@ -496,7 +524,7 @@ Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size,
             if (fd->page_handles[i]) s_ops.destroy_page(s_ops.ctx, fd->page_handles[i]);
         }
         v2d_font_free(fd);
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     font_log(LOG_INFO, "FONT: [%s] loaded successfully (%d pixel size | %d glyphs | %d page(s))",
              tag ? tag : "?", fd->base_size, fd->glyph_count, fd->page_count);
@@ -527,7 +555,7 @@ Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int
     if (!has_font_ext(fileType) || !fileType) {
         font_log(LOG_WARNING, "FONT: LoadFontFromMemory: unsupported font type '%s'",
                  fileType ? fileType : "?");
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     return v2d__font_load_memory(fileType, fileData, dataSize, fontSize, codepoints,
                                  codepointCount, 0, "memory");
@@ -535,18 +563,18 @@ Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int
 
 Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount)
 {
-    if (!fileName) return GetFontDefault();
+    if (!fileName) return font_default_or_empty();
     if (!LoadFileData || !UnloadFileData || !has_font_ext(fileName)) {
         font_log(LOG_WARNING, "FONT: [%s] Failed to load font (unsupported type or file I/O)",
                  fileName);
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     int size = 0;
     unsigned char *data = LoadFileData(fileName, &size);
     if (!data || size <= 0) {
         font_log(LOG_WARNING, "FONT: [%s] Failed to read font data", fileName);
         if (data) UnloadFileData(data);
-        return GetFontDefault();
+        return font_default_or_empty();
     }
     Font font = v2d__font_load_memory(fileName, data, size, fontSize, codepoints,
                                       codepointCount, 0, fileName);
@@ -561,7 +589,7 @@ Font LoadFont(const char *fileName)
     }
     font_log(LOG_WARNING, "FONT: [%s] unsupported font file (only .ttf/.otf)",
              fileName ? fileName : "?");
-    return GetFontDefault();
+    return font_default_or_empty();
 }
 
 void UnloadFont(Font font)

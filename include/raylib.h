@@ -569,6 +569,8 @@ Sound LoadSound(const char *fileName);
 Sound LoadSoundFromWave(Wave wave);
 bool IsSoundValid(Sound sound);
 void UnloadSound(Sound sound);
+Sound LoadSoundAlias(Sound source);
+void UnloadSoundAlias(Sound alias);
 void PlaySound(Sound sound);
 void StopSound(Sound sound);
 void PauseSound(Sound sound);

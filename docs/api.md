@@ -63,6 +63,9 @@ The first run compiles the fixed shader set and caches GXP files in
   raylib's static 1024-byte buffers (128 splits for `TextSplit`) and are overwritten on
   the next call; `*Alloc` variants allocate with `MemAlloc` and must be freed with
   `MemFree` (`MemAlloc` zero-initialises). `TextFormat` uses one static buffer.
+  Font atlas pages are A8 mask textures; drawing `Font.texture` through
+  `DrawTexturePro`/`DrawTexture*` selects the mask program automatically and applies
+  the tint (raylib's font atlas is RGBA and drawable the same way).
 - **Images:** loads PNG/JPEG/BMP/GIF/TGA/PSD into RGBA8. Image operations support the
   7 8-bit uncompressed pixel formats (`GRAYSCALE`, `GRAY_ALPHA`, `R5G6B5`, `R8G8B8`,
   `R5G5B5A1`, `R4G4B4A4`, `R8G8B8A8`); 16/32-bit float and compressed formats are
@@ -78,10 +81,14 @@ The first run compiles the fixed shader set and caches GXP files in
   USER_1 thread (`0x20000`); music decode thread on USER_2 (`0x40000`). `Sound` and
   `Music` store native S16 mono/stereo at the source rate (resampled in the mixer).
   Decoders: WAV (`dr_wav`), OGG (`stb_vorbis`), MP3 (`dr_mp3` with `DR_MP3_NO_SIMD` for
-  deterministic PCM), QOA (own frame reader); 4 music streams max, 64 KiB ring each,
+  deterministic PCM), QOA (own frame reader); 8 music streams max, 64 KiB ring each,
   32 MiB compressed cap, mono/stereo only. `Music.looping` is a field synced by
-  `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2). Public `AudioStream` API,
-  FLAC/XM/MOD, sound aliases and wave editing are absent.
+  `UpdateMusicStream` (no `SetMusicLooping` in raylib 6.2). Up to 128 sound slots
+  (16-bit generation handles); `LoadSoundAlias` creates an independent sound instance
+  (own playing/paused/volume/pitch/pan state, 1 slot, own mixer voice) that shares the
+  source's decoded PCM — the PCM is freed when the last reference (`UnloadSound` /
+  `UnloadSoundAlias`, either order) unloads. Public `AudioStream` API, FLAC/XM/MOD and
+  wave editing are absent.
 - **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
   touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors,
   clipboard and dropped files are absent. Physical mapping: CROSS=KEY_SPACE,
@@ -98,15 +105,15 @@ The first run compiles the fixed shader set and caches GXP files in
 Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **408** (384 shared + 24 superset helpers: `Clamp`,
+- v2d `include/raylib.h` functions: **410** (386 shared + 24 superset helpers: `Clamp`,
   `Lerp`, `Vector2*`, `GetTextureWidth/Height`)
-- Deliberately absent: **235** (categorized below)
+- Deliberately absent: **233** (categorized below)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
 **3D / shaders / VR** (101): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadTextureCubemap`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
-**Audio streams / wave editing / aliases** (29): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `IsAudioStreamPlaying`, `IsAudioStreamProcessed`, `IsAudioStreamValid`, `LoadAudioStream`, `LoadSoundAlias`, `LoadWaveSamples`, `PauseAudioStream`, `PlayAudioStream`, `ResumeAudioStream`, `SetAudioStreamBufferSizeDefault`, `SetAudioStreamCallback`, `SetAudioStreamPan`, `SetAudioStreamPitch`, `SetAudioStreamVolume`, `StopAudioStream`, `UnloadAudioStream`, `UnloadSoundAlias`, `UnloadWaveSamples`, `UpdateAudioStream`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
+**Audio streams / wave editing** (27): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `IsAudioStreamPlaying`, `IsAudioStreamProcessed`, `IsAudioStreamValid`, `LoadAudioStream`, `LoadWaveSamples`, `PauseAudioStream`, `PlayAudioStream`, `ResumeAudioStream`, `SetAudioStreamBufferSizeDefault`, `SetAudioStreamCallback`, `SetAudioStreamPan`, `SetAudioStreamPitch`, `SetAudioStreamVolume`, `StopAudioStream`, `UnloadAudioStream`, `UnloadWaveSamples`, `UpdateAudioStream`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
 **Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
 **Font-data / text-in-image helpers** (17): `FileTextFindIndex`, `FileTextReplace`, `GenImageText`, `GetShapesTexture`, `GetShapesTextureRectangle`, `ImageDrawText`, `ImageDrawTextEx`, `ImageDrawTextPro`, `ImageText`, `ImageTextEx`, `LoadFontData`, `LoadFontFromImage`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `SetShapesTexture`, `UnloadFileText`, `UnloadFontData`
 **Image animations / heavy filters / hashing** (14): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`, `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadImageRaw`
@@ -272,6 +279,8 @@ above. Sections follow the header order.
 | `LoadSoundFromWave` | `Sound LoadSoundFromWave(Wave wave);` |
 | `IsSoundValid` | `bool IsSoundValid(Sound sound);` |
 | `UnloadSound` | `void UnloadSound(Sound sound);` |
+| `LoadSoundAlias` | `Sound LoadSoundAlias(Sound source);` |
+| `UnloadSoundAlias` | `void UnloadSoundAlias(Sound alias);` |
 | `PlaySound` | `void PlaySound(Sound sound);` |
 | `StopSound` | `void StopSound(Sound sound);` |
 | `PauseSound` | `void PauseSound(Sound sound);` |

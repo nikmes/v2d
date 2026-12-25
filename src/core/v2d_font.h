@@ -56,6 +56,7 @@ int v2d__font_register(V2dFontData *fd, int is_default, Font *out);
 Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size, int font_size,
                            const int *codepoints, int count, int is_default, const char *tag);
 const V2dFontData *v2d__font_data_for(const Font *font);
+int v2d__font_is_page_handle(uint32_t handle);
 int v2d__font_unload(const Font *font);
 void v2d__font_shutdown_all(void);
 void v2d__font_stats(uint32_t *fonts, uint32_t *glyphs, uint32_t *pages, uint32_t *bytes);

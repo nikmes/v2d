@@ -2,6 +2,7 @@
 #include "v2d.h"
 #include "v2d_batch.h"
 #include "v2d_draw.h"
+#include "v2d_font.h"
 
 #include <math.h>
 
@@ -17,7 +18,10 @@ static int sprite_valid(Texture2D texture)
 
 static void sprite_begin(V2dBatch *b, Texture2D texture)
 {
-    v2d_batch_set_state(b, V2D_PROG_RGBA, v2d__draw_blend());
+    /* Glyph atlases are A8 mask pages; draw them with the mask program (raylib's
+     * font atlas is RGBA and works through DrawTexturePro). */
+    uint8_t program = v2d__font_is_page_handle(texture.id) ? V2D_PROG_MASK : V2D_PROG_RGBA;
+    v2d_batch_set_state(b, program, v2d__draw_blend());
     v2d_batch_set_texture(b, texture.id);
 }
 

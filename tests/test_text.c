@@ -364,6 +364,36 @@ int main(void)
             if (g->page > 0) CHECK(mpfont.recs[i].width == 0.0f && mpfont.recs[i].height == 0.0f);
         }
 
+        /* Font atlas pages are A8; DrawTexturePro on Font.texture must use the mask
+         * program and keep the tint (raylib draws glyph atlases through DrawTexturePro). */
+        reset_batch();
+        DrawTexturePro(mpfont.texture,
+                       (Rectangle){ 0.0f, 0.0f, 16.0f, 16.0f },
+                       (Rectangle){ 5.0f, 6.0f, 16.0f, 16.0f },
+                       (Vector2){ 0.0f, 0.0f }, 0.0f, (Color){ 255, 128, 0, 200 });
+        flush_quads();
+        {
+            const V2dDrawCmd *c = v2d_batch_commands(&s_batch);
+            CHECK(v2d_batch_command_count(&s_batch) == 1u);
+            CHECK(c[0].kind == V2D_CMD_RUN && c[0].program == V2D_PROG_MASK);
+            CHECK(c[0].u.run.texture == mpfont.texture.id);
+            const V2dVertex *v = verts();
+            CHECK(v[0].r == 200 && v[0].g == 100 && v[0].b == 0 && v[0].a == 200);
+        }
+        /* An RGBA texture keeps the rgba program even with the font loaded. */
+        reset_batch();
+        {
+            Texture2D rgba_tex = { 0x4444u, 32, 32, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+            DrawTexturePro(rgba_tex, (Rectangle){ 0.0f, 0.0f, 32.0f, 32.0f },
+                           (Rectangle){ 0.0f, 0.0f, 32.0f, 32.0f },
+                           (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+            flush_quads();
+            const V2dDrawCmd *c = v2d_batch_commands(&s_batch);
+            CHECK(v2d_batch_command_count(&s_batch) == 1u);
+            CHECK(c[0].kind == V2D_CMD_RUN && c[0].program == V2D_PROG_RGBA);
+            CHECK(c[0].u.run.texture == 0x4444u);
+        }
+
         /* Unload the non-default font: all its pages are destroyed, handle goes stale. */
         int mp_pages = mp->page_count;
         s_pages_destroyed = 0;

@@ -517,18 +517,19 @@ int main(void)
         CHECK(!IsMusicValid(null_m));
         free(data);
 
-        Music slots[4];
-        for (int i = 0; i < 4; i++) {
+        Music slots[V2D_AUDIO_MAX_MUSIC];
+        for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
             int s2 = 0;
             unsigned char *d2 = read_fixture("music", "tone48k_s16_mono.ogg", &s2);
             slots[i] = LoadMusicStreamFromMemory(".ogg", d2, s2);
             free(d2);
             CHECK(IsMusicValid(slots[i]));
         }
+        CHECK(V2D_AUDIO_MAX_MUSIC == 8);
         int s3 = 0;
         unsigned char *d3 = read_fixture("music", "tone48k_s16_mono.ogg", &s3);
-        Music fifth = LoadMusicStreamFromMemory(".ogg", d3, s3);
-        CHECK(!IsMusicValid(fifth));
+        Music extra = LoadMusicStreamFromMemory(".ogg", d3, s3);
+        CHECK(!IsMusicValid(extra));
         free(d3);
         Music old = slots[2];
         UnloadMusicStream(old);
@@ -538,7 +539,7 @@ int main(void)
         free(d4);
         CHECK(IsMusicValid(reuse));
         CHECK(reuse.stream.buffer != old.stream.buffer);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < V2D_AUDIO_MAX_MUSIC; i++) {
             if (i != 2) UnloadMusicStream(slots[i]);
         }
         UnloadMusicStream(reuse);

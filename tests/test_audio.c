@@ -467,13 +467,14 @@ int main(void)
         CHECK(st.mem_peak == 33u * 16u);
     }
 
-    /* ---- Registry: 64-slot limit, stale handles ---- */
+    /* ---- Registry: 128-slot limit, stale handles ---- */
     reset_audio();
     {
         int16_t pcm[4] = { 1, 2, 3, 4 };
         Wave w = wave_view(pcm, 4, 48000, 1);
-        Sound slots[64];
-        for (int i = 0; i < 64; i++) {
+        Sound slots[V2D_AUDIO_MAX_SOUNDS];
+        CHECK(V2D_AUDIO_MAX_SOUNDS == 128);
+        for (int i = 0; i < V2D_AUDIO_MAX_SOUNDS; i++) {
             slots[i] = LoadSoundFromWave(w);
             CHECK(IsSoundValid(slots[i]));
         }
@@ -481,7 +482,7 @@ int main(void)
         CHECK(!IsSoundValid(extra));
         V2dAudioStats st;
         v2d_audio_stats(&st);
-        CHECK(st.sounds_live == 64);
+        CHECK(st.sounds_live == V2D_AUDIO_MAX_SOUNDS);
         UnloadSound(slots[10]);
         CHECK(!IsSoundValid(slots[10]));
         PlaySound(slots[10]); /* stale handle: no-op */
@@ -491,12 +492,104 @@ int main(void)
         Sound reused = LoadSoundFromWave(w);
         CHECK(IsSoundValid(reused));
         CHECK(reused.stream.buffer != slots[10].stream.buffer);
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < V2D_AUDIO_MAX_SOUNDS; i++) {
             if (i != 10) UnloadSound(slots[i]);
         }
         UnloadSound(reused);
         v2d_audio_stats(&st);
         CHECK(st.sounds_live == 0);
+    }
+
+    /* ---- Sound aliases: shared PCM, independent voices, refcounted unload ---- */
+    reset_audio();
+    {
+        int16_t pcm[128];
+        for (int i = 0; i < 128; i++) pcm[i] = 1000;
+        Wave w = wave_view(pcm, 128, 48000, 1);
+        Sound s = LoadSoundFromWave(w);
+        Sound a1 = LoadSoundAlias(s);
+        Sound a2 = LoadSoundAlias(s);
+        CHECK(IsSoundValid(s) && IsSoundValid(a1) && IsSoundValid(a2));
+        CHECK(a1.frameCount == 128 && a2.stream.sampleRate == 48000 &&
+              a2.stream.sampleSize == 16 && a2.stream.channels == 1);
+        CHECK(a1.stream.buffer != s.stream.buffer && a1.stream.buffer != a2.stream.buffer);
+        V2dAudioStats st;
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 3);
+        CHECK(st.mem_used == 128u * 2u); /* one shared PCM copy (256 bytes) */
+
+        /* Two aliases play concurrently: independent voices mix (2 * 707 = 1414). */
+        PlaySound(a1);
+        PlaySound(a2);
+        render(40);
+        v2d_audio_stats(&st);
+        CHECK(st.voices_active == 2);
+        CHECK(s_out[39 * 2] == 1414 && s_out[39 * 2 + 1] == 1414);
+        CHECK(IsSoundPlaying(a1) && IsSoundPlaying(a2));
+
+        /* Per-alias volume; stopping one leaves the other playing. */
+        SetSoundVolume(a1, 0.5f);
+        PlaySound(a1);
+        PlaySound(a2);
+        render(40);
+        CHECK(s_out[39 * 2] == s16_round(1000.0f * 0.70710678f * 1.5f));
+        StopSound(a1);
+        CHECK(!IsSoundPlaying(a1) && IsSoundPlaying(a2));
+
+        /* Unload aliases then source; PCM freed only with the last reference. */
+        UnloadSoundAlias(a1);
+        CHECK(!IsSoundValid(a1));
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 2 && st.mem_used == 256);
+        UnloadSoundAlias(a2);
+        CHECK(!IsSoundValid(a2));
+        UnloadSound(s);
+        CHECK(!IsSoundValid(s));
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 0 && st.mem_used == 0);
+
+        /* Source unloaded first: the alias keeps the PCM alive and still plays. */
+        Sound s2 = LoadSoundFromWave(w);
+        Sound a3 = LoadSoundAlias(s2);
+        UnloadSound(s2);
+        CHECK(!IsSoundValid(s2) && IsSoundValid(a3));
+        PlaySound(a3);
+        render(40);
+        CHECK(s_out[39 * 2] == 707 && s_out[39 * 2 + 1] == 707);
+        v2d_audio_stats(&st);
+        CHECK(st.mem_used == 256);
+        UnloadSoundAlias(a3);
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 0 && st.mem_used == 0);
+
+        /* Stale alias handle is rejected; invalid source yields an empty Sound. */
+        UnloadSoundAlias(a3); /* double unload: no-op */
+        PlaySound(a3);
+        CHECK(!IsSoundPlaying(a3));
+        Sound bad = LoadSoundAlias(a3);
+        CHECK(!IsSoundValid(bad));
+        Sound zero = LoadSoundAlias((Sound){ 0 });
+        CHECK(!IsSoundValid(zero));
+
+        /* Registry limit includes alias slots; aliases add no PCM allocation. */
+        Sound base = LoadSoundFromWave(w);
+        Sound aliases[V2D_AUDIO_MAX_SOUNDS];
+        int made = 0;
+        for (int i = 0; i < V2D_AUDIO_MAX_SOUNDS; i++) {
+            aliases[i] = LoadSoundAlias(base);
+            if (!IsSoundValid(aliases[i])) break;
+            made++;
+        }
+        CHECK(made == V2D_AUDIO_MAX_SOUNDS - 1);
+        Sound over = LoadSoundAlias(base);
+        CHECK(!IsSoundValid(over));
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == V2D_AUDIO_MAX_SOUNDS);
+        CHECK(st.mem_used == 256);
+        for (int i = 0; i < made; i++) UnloadSoundAlias(aliases[i]);
+        UnloadSound(base);
+        v2d_audio_stats(&st);
+        CHECK(st.sounds_live == 0 && st.mem_used == 0);
     }
 
     /* ---- Allocation-free render+drain path ---- */

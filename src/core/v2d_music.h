@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define V2D_AUDIO_MAX_MUSIC 4
+#define V2D_AUDIO_MAX_MUSIC 8
 #define V2D_MUSIC_RING_BYTES (64u * 1024u)
 #define V2D_MUSIC_DECODE_CHUNK 4096u
 #define V2D_MUSIC_CMD_QUEUE 32u
