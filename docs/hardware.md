@@ -118,3 +118,9 @@ decode errors, flat memory. Mixed sprite/text/churn soak (S11): see
   34 gaps >12 ms / 127,883 µs max in 30 s, audible crackle). Cadence is measured as
   the gap between successive blocking `sceAudioOutOutput` submission starts (nominal
   10.67 ms for 512 frames at 48 kHz).
+
+- Input quirk (fw 3.70): `sceCtrlPeekBufferPositiveExt2` returns centered analog axes
+  (`lx=ly=rx=ry=128`) on the internal pad even with `SCE_CTRL_MODE_ANALOG_WIDE` active
+  (`sceCtrlGetSamplingMode` readback 2); `PeekBufferPositive2` and `PeekBufferPositive`
+  return the real stick values (`127,133` at rest). Use Ext2 for buttons + Positive2 for
+  axes on port 0 (v2d v1.1.1). `sceCtrlSetSamplingMode` returns the previous mode, not 0.

@@ -3,7 +3,7 @@
 Context: porting the local CppGalaga v3 PSP port (`/tmp/galaga-psp`, raylib + PlayOS
 backend) to PS Vita on v2d (Sprint 12). The survey counted 69 distinct raylib calls,
 61 already implemented. Every gap below was closed in the library or in a thin shim
-so the game core stayed unchanged. See LL-060..LL-067.
+so the game core stayed unchanged. See LL-060..LL-068.
 
 ## 1. Survey before writing code
 
@@ -127,6 +127,18 @@ so the game core stayed unchanged. See LL-060..LL-067.
 - Check the mix objectively in the app log: `v2d_audio_stats` `clipped`, `xruns`,
   `music_underruns`, `decode_errors`, `mix_us`, `mem`/`music_mem` (flat), and loaded
   counts (`17 sounds + 6 tracks`). Audibility remains a manual listen item.
+
+## 6c. Analog sticks on fw 3.70: Ext2 axes are centered, Positive2 has them
+
+- If D-pad/buttons work but the left stick does nothing, log raw `SceCtrlData` from
+  `PeekBufferPositiveExt2`, `PeekBufferPositive2` and `PeekBufferPositive` side by side:
+  on the test unit Ext2 returned `lx=ly=rx=ry=128` (centered) even with
+  `ANALOG_WIDE` active (readback 2), while Positive2/Positive returned real values
+  (`127,133` at rest). Read port-0 axes from `PeekBufferPositive2` (fallback
+  `PeekBufferPositive`) and keep Ext2 for button mapping; verify the mode with
+  `sceCtrlGetSamplingMode` (`SetSamplingMode` returns the previous mode, not 0).
+- Stick movement cannot be injected by VitaCompanion: build a diagnostic that logs raw
+  + normalized axes on change/1 Hz, have the tester move the stick, then read the log.
 
 ## 7. Verification checklist
 

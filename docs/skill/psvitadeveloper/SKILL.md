@@ -398,6 +398,10 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 - Input: poll once at `InitWindow` and guard per-frame polls so `PollInputEvents()`
   cannot erase press/release edges; front and rear touch panels have different panel
   info (rear active area Y differs).
+- Input: on fw 3.70 `PeekBufferPositiveExt2` returned centered stick axes (128) while
+  `PeekBufferPositive2`/`PeekBufferPositive` carried the real `lx/ly/rx/ry`; read axes
+  from Positive2 (fallback Positive), keep Ext2 for buttons; `SetSamplingMode` returns
+  the previous mode, verify with `GetSamplingMode`. `[measured]`
 - Audio: the first `sceAudioOutOutput` does not block; the second and later calls pace
   at one buffer (~10.4 ms for 512 frames at 48 kHz). Drain with `NULL` before release.
 - Audio: weak platform-ops references in a static lib silently disable the device;

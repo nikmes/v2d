@@ -14,4 +14,4 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S12)
 
-Status: v1.1.0 released (Sprints 00–12 done, hardware-verified).
+Status: v1.1.1 released (Sprints 00–12 done, hardware-verified).

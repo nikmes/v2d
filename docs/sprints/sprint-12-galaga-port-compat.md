@@ -605,3 +605,10 @@ MHz; build `v2d 1.0.0 (v2d-e8d63ce-20261225T221045Z)` during the port iterations
    planned 60 s snapshot). Post-validation: main-thread pin to USER_0 fixed audible
    audio crackle (cadence late gaps 34→0) and the ship was lowered to the bottom HUD
    row (24 px gap → 8 px) on user request; both are in the v1.1 release tree.
+7. **v1.1.1 input patch (LL-068)**: left-stick input was dead because
+   `PeekBufferPositiveExt2` returns centered axes on fw 3.70 while
+   `PeekBufferPositive2`/`Positive` carry the real values. Port 0 now keeps Ext2 for
+   buttons and reads `lx/ly/rx/ry` from Positive2 (fallback Positive); sampling mode is
+   read back with `GetSamplingMode` and falls back to ANALOG; init logs both API samples
+   (`sticks ext2=128,128,128,128 positive2=128,133,129,127 (axes_api=1)`). Tagged
+   `v1.1.1` after `v1.1`; host tests 26/26.

@@ -1,5 +1,19 @@
 # v2d 1.1.0 release notes
 
+## v1.1.1 patch — analog stick axes on firmware 3.70
+
+`sceCtrlPeekBufferPositiveExt2` returns centered analog axes (`lx=ly=rx=ry=128`) on the
+internal pad on the test unit even with `SCE_CTRL_MODE_ANALOG_WIDE` active (buttons and
+D-pad are fine); `sceCtrlPeekBufferPositive2` / `PeekBufferPositive` carry the real
+stick values. v2d now keeps Ext2 for port-0 button mapping and reads only `lx/ly/rx/ry`
+from `PeekBufferPositive2` (fallback `PeekBufferPositive`). Sampling mode is verified
+with `sceCtrlGetSamplingMode` (fallback `ANALOG` if `ANALOG_WIDE` is not active) and the
+startup log prints both `ext2=` and `positive2=` stick samples plus `axes_api=`. This
+fixes analog stick movement in the Galaga port (LL-068); `v1.1` remains the previous
+tag, `v1.1.1` is this patch.
+
+---
+
 Additive compatibility release driven by a real raylib 2D game port (the local CppGalaga
 v3 PSP port, "Galaga", ported to PS Vita on v2d in Sprint 12). No breaking API changes.
 

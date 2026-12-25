@@ -1236,3 +1236,25 @@ thread (and log thread priorities/affinity readbacks) whenever a port reports cr
 `/tmp/galaga_finaltest.log` (0 late, ~10.75 ms max gap), `/tmp/galaga_soak300.log`.
 **Action:** `src/platform/vita/v2d_vita_window.c` (main pin + log),
 `src/platform/vita/v2d_vita_audio.c` (cadence counters + thread prio/mask log).
+
+### LL-068 — Analog stick axes: `PeekBufferPositiveExt2` returns centered values on fw 3.70
+
+Galaga moved with D-pad but not the left stick. A diagnostic build logged raw
+`SceCtrl` data from three APIs and v2d's normalized axes at 1 Hz:
+`ext2=1/128,128 p2=1/127,133 p1=1/127,133 btn=0x0 mode=2/0` — with sampling mode read
+back as `ANALOG_WIDE` (2), `sceCtrlPeekBufferPositiveExt2` kept `lx/ly/rx/ry` at 128
+(centered) while `sceCtrlPeekBufferPositive2` and `PeekBufferPositive` reported the
+real values (rest drift 127,133). v2d had selected Ext2 for port 0 (buttons worked,
+axes were dead). Fix in `v2d_vita_input.c`: keep Ext2 for port-0 buttons (preserves the
+ext2 L/R mapping) and take only `lx/ly/rx/ry` from `SceCtrlData` returned by
+`PeekBufferPositive2` (fallback `PeekBufferPositive`). Also verify the mode with
+`sceCtrlGetSamplingMode` and fall back to `SCE_CTRL_MODE_ANALOG` if `ANALOG_WIDE` is not
+active (`sceCtrlSetSamplingMode` returns the previous mode, not 0); log both API
+readings and `axes_api=`. Note: stick deflection is not injectable by VitaCompanion —
+a diagnostic build with raw+normalized logging is the way to verify it.
+**Evidence:** `/tmp/galaga_inputdiag_fetch.log` (Ext2 128 while events), 
+`/tmp/galaga_inputdiag3.log` / `/tmp/galaga_axesfix.log`
+(`sticks ext2=128,128,128,128 positive2=128,133,129,127 (axes_api=1)`); v1.1.1 patch
+`src/platform/vita/v2d_vita_input.c`; host tests unchanged 26/26.
+**Action:** `src/platform/vita/v2d_vita_input.c`, `docs/design.md` D-050.
+

@@ -56,6 +56,15 @@
 
 ## Input
 
+- **Analog stick quirk (fw 3.70)**: `sceCtrlPeekBufferPositiveExt2` returned centered
+  axes (`lx=ly=rx=ry=128`) on the internal pad even with `ANALOG_WIDE` active
+  (`sceCtrlGetSamplingMode` readback 2); buttons/D-pad were fine.
+  `PeekBufferPositive2`/`PeekBufferPositive` returned real values (`127,133` at rest).
+  Read port-0 axes from `PeekBufferPositive2` (fallback `PeekBufferPositive`) and keep
+  Ext2 for button mapping. `sceCtrlSetSamplingMode` returns the previous mode, not 0;
+  verify with `GetSamplingMode` and fall back to `SCE_CTRL_MODE_ANALOG` if needed.
+  Stick deflection can't be injected remotely — log raw + normalized axes and have the
+  tester move it. `[measured: fw 3.70]`
 - Snapshot model: poll once per frame in `BeginDrawing` (`PollInputEvents` re-polls against
   the same previous state so edges survive); all queries read the snapshot.
 - Default exit key is `KEY_ESCAPE`, mapped to START on the pad; if a port's lifecycle or

@@ -57,6 +57,17 @@ static uint32_t map_sce_buttons(uint32_t b, int ext2)
     return p;
 }
 
+/* On fw 3.70 `sceCtrlPeekBufferPositiveExt2` returns centered analog axes on the
+ * internal pad (buttons are fine); Positive2/Positive carry the real stick values.
+ * Keep Ext2 for port 0 buttons and take only lx/ly/rx/ry from Positive2/Positive. */
+static int peek_port0_axes(SceCtrlData *data)
+{
+    memset(data, 0, sizeof(*data));
+    int r = sceCtrlPeekBufferPositive2(0, data, 1);
+    if (r < 0) r = sceCtrlPeekBufferPositive(0, data, 1);
+    return r;
+}
+
 static int peek_port(int port, SceCtrlData *data)
 {
     memset(data, 0, sizeof(*data));
@@ -82,11 +93,24 @@ int v2d__vita_input_init(void)
     s_rear_started = 0;
     s_logged_poll_error = 0;
 
+    /* sceCtrlSetSamplingMode returns the previous mode (>= 0) or a negative error;
+     * read back the active mode and fall back to ANALOG if WIDE did not stick. */
     s_sampling_ret = sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     if (s_sampling_ret < 0) {
         TraceLog(LOG_WARNING, "INPUT: set sampling ANALOG_WIDE failed 0x%08X, trying ANALOG",
                  (unsigned)s_sampling_ret);
         s_sampling_ret = sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    }
+    SceCtrlPadInputMode active_mode = SCE_CTRL_MODE_DIGITAL;
+    int mode_ret = sceCtrlGetSamplingMode(&active_mode);
+    if (mode_ret < 0 || active_mode != SCE_CTRL_MODE_ANALOG_WIDE) {
+        int prev = sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+        SceCtrlPadInputMode mode2 = SCE_CTRL_MODE_DIGITAL;
+        int mr2 = sceCtrlGetSamplingMode(&mode2);
+        TraceLog(LOG_WARNING,
+                 "INPUT: sampling mode WIDE not active (get=%d ret=0x%08X), set ANALOG prev=%d get=%d ret=0x%08X",
+                 (int)active_mode, (unsigned)mode_ret, prev, (int)mode2, (unsigned)mr2);
+        active_mode = mode2;
     }
 
     SceCtrlPortInfo pi;
@@ -114,11 +138,15 @@ int v2d__vita_input_init(void)
             s_pad_api = (s_pad_api_ret >= 0) ? PAD_API_POS : PAD_API_NONE;
         }
     }
-    TraceLog(LOG_INFO, "INPUT: sampling mode ret=0x%08X; pad api=%s ret=0x%08X; sticks lx=%u ly=%u rx=%u ry=%u",
-             (unsigned)s_sampling_ret,
+    SceCtrlData ad;
+    int axes_api = peek_port0_axes(&ad) >= 0 ? 1 : 0;
+    TraceLog(LOG_INFO,
+             "INPUT: sampling mode ret=0x%08X active=%d; pad api=%s ret=0x%08X; sticks ext2=%u,%u,%u,%u positive2=%u,%u,%u,%u (axes_api=%d)",
+             (unsigned)s_sampling_ret, (int)active_mode,
              s_pad_api == PAD_API_EXT2 ? "Ext2" : (s_pad_api == PAD_API_POS2 ? "Positive2"
                                                  : (s_pad_api == PAD_API_POS ? "Positive" : "none")),
-             (unsigned)s_pad_api_ret, d.lx, d.ly, d.rx, d.ry);
+             (unsigned)s_pad_api_ret, d.lx, d.ly, d.rx, d.ry, ad.lx, ad.ly, ad.rx, ad.ry,
+             axes_api);
 
     for (int port = 0; port < 2; port++) {
         SceTouchPanelInfo tp;
@@ -173,6 +201,15 @@ void v2d__vita_input_poll(void)
         rp->ly = d.ly;
         rp->rx = d.rx;
         rp->ry = d.ry;
+        if (port == 0) {
+            SceCtrlData a;
+            if (peek_port0_axes(&a) >= 0) {
+                rp->lx = a.lx;
+                rp->ly = a.ly;
+                rp->rx = a.rx;
+                rp->ry = a.ry;
+            }
+        }
         rp->lt = d.lt;
         rp->rt = d.rt;
     }
