@@ -87,3 +87,9 @@ scene — see Notes).
   room for its bookkeeping word; an earlier version corrupted the heap when `malloc`
   was already aligned (fixed).
 - `SceShaccCg` was used at runtime only; `psp2cgc`/Wine were not present or needed.
+
+### Lessons and recipes
+
+- Lessons: `LL-001` … `LL-008` in `docs/lessons-learned.md`.
+- Recipes: `recipes/vita-gxm-clear-bringup.md`,
+  `recipes/shacccg-runtime-shader-cache.md`, `recipes/vitacompanion-deploy-log.md`.

@@ -6,6 +6,8 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [design.md](design.md) — architecture, decisions, API surface, memory and conventions
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
+- [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
+- [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S11)
 
 Status: planning; implementation starts at Sprint 00.

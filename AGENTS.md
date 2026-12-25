@@ -42,3 +42,13 @@ Read `docs/design.md` and the active sprint in `docs/sprints/` before changing c
 Keep `docs/design.md` (behaviour), `docs/plan.md` (status/milestones) and the sprint
 file in step with the code. Decisions that change a documented choice are recorded in
 the design doc's decision list.
+
+**Every sprint must also update:**
+
+- `docs/lessons-learned.md` — add `LL-NNN` entries for any finding that changes how we
+  build, verify or measure (with the evidence that proves it).
+- `docs/recipes/` — add or update a recipe for each reusable technique or hardware
+  gotcha (link the matching `LL-NNN` from the recipe and vice versa).
+
+A sprint is not done until both are updated or explicitly noted as "no new lessons or
+recipes" in the sprint file.

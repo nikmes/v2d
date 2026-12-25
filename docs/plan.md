@@ -57,7 +57,9 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
-depend only on S01 and can run in parallel with the graphics work.
+depend only on S01 and can run in parallel with the graphics work. Every sprint closes
+by updating `docs/lessons-learned.md` and `docs/recipes/` (or recording that there were
+no new lessons or recipes).
 
 ## 4. Verification per sprint
 
@@ -69,6 +71,8 @@ Every sprint ends with:
 4. **Hardware check** for visible/audible features: VPK installed and run, screen or
    log evidence noted in the sprint file with device, firmware, clocks and build id.
 5. **Sprint file updated**: task rows have status + evidence; deviations recorded.
+6. **Lessons and recipes updated**: new `LL-NNN` entries in `docs/lessons-learned.md`
+   and recipes in `docs/recipes/` (or an explicit "no new lessons or recipes").
 
 Vita3K may be used for structure only; it never substitutes for a hardware check for
 speed or visual acceptance. If hardware is unavailable, the sprint's hardware item stays

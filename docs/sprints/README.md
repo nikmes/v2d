@@ -5,6 +5,8 @@ goal, scope/non-goals, a task table (`Id | Task | Acceptance | Status`), exit cr
 and notes (deviations, evidence).
 
 Status values: `planned` · `doing` · `done` · `dropped` · `blocked`.
+Sprint close requires the sprint file, `docs/lessons-learned.md` and `docs/recipes/` to
+be updated (or explicitly state "no new lessons or recipes").
 
 | Sprint | Title | Depends on | Status |
 |---|---|---|---|
@@ -33,5 +35,7 @@ Status values: `planned` · `doing` · `done` · `dropped` · `blocked`.
 ## Tasks
 | Id | Task | Acceptance | Status |
 ## Exit criteria
+## Lessons and recipes
+- LL-NNN added to docs/lessons-learned.md; recipes/<name>.md added
 ## Notes
 ```

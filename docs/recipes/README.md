@@ -1,0 +1,19 @@
+# v2d recipes
+
+How to do a specific thing in this codebase, with the verification that proves it works.
+Add or update a recipe whenever a sprint establishes a reusable technique or a hardware
+gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned.md)).
+
+| Recipe | Use when |
+|---|---|
+| [vita-gxm-clear-bringup.md](vita-gxm-clear-bringup.md) | Initialising SceGxm, display buffers, context, patcher and a clear pass |
+| [shacccg-runtime-shader-cache.md](shacccg-runtime-shader-cache.md) | Compiling Cg on device with `SceShaccCg` and caching GXP |
+| [vitacompanion-deploy-log.md](vitacompanion-deploy-log.md) | Building, deploying to a real Vita and collecting log/pixel evidence |
+
+## Recipe format
+
+- **When** — the situation that calls for it.
+- **Prerequisites** — files, modules, tools.
+- **Steps** — the concrete calls/edits, with repo paths.
+- **Verify** — how to prove it worked (log line, test, pixel value, measurement).
+- **Pitfalls** — what failed and why (link the lesson).
