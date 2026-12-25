@@ -1,8 +1,9 @@
 # v2d plan
 
-> Status: v1.1.0 released — S00–S12 done (tags `v1.0`, `v1.1`)
+> Status: v1.1.1 released — S00–S12 done (tags `v1.0`, `v1.1`, `v1.1.1`); S13 planned
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
-> adds the compat gaps found by the Galaga port.
+> adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
+> METracker port.
 
 ## 1. Goal and success criteria
 
@@ -39,6 +40,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M4 Input + audio | S07–S09 | Input snapshot; sounds; streaming music |
 | M5 Release | S10–S11 | Extensions, 6.2 2D helper completion, examples, docs, template, benchmark, v1.0 gate |
 | M6 Port validation | S12 | Galaga PSP port on v2d, raylib compat gaps closed, v1.1 |
+| M7 Audio streams + tracker port | S13 | AudioStream push API, METracker port at native 960×544, v1.2 |
 
 ## 3. Sprint map
 
@@ -57,6 +59,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S10](sprints/sprint-10-extensions-examples-docs.md) | Extensions, examples and docs | S03–S09 | `v2d.h` extras, 6.2 2D helper completion, examples, template, API docs |
 | [S11](sprints/sprint-11-performance-release.md) | Performance and release gate | S10 | Bunnymark, optimisations, v1.0 checks |
 | [S12](sprints/sprint-12-galaga-port-compat.md) | Galaga port and raylib compatibility closeout | S11 | Font-page `DrawTexturePro`, sound aliases, 8 music streams, port on Vita, v1.1 |
+| [S13](sprints/sprint-13-metracker-port.md) | METracker port, AudioStream API and native 960×544 layout | S12 | AudioStream push-ring API, METracker on Vita, native 960×544 layout, v1.2 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -119,3 +122,4 @@ open and the reason is written down.
 | S10 | Done |
 | S11 | Done |
 | S12 | Done |
+| S13 | Planned |
