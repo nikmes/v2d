@@ -104,7 +104,7 @@ open and the reason is written down.
 | Sprint | Status |
 |---|---|
 | S00 | Done |
-| S01 | Planned |
+| S01 | Ready |
 | S02 | Planned |
 | S03 | Planned |
 | S04 | Planned |

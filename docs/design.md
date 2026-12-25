@@ -111,6 +111,10 @@ Additions that raylib cannot express, all optional for raylib-style code:
 - `v2d_audio_stats()` — voices, streams, underruns, mix time.
 - `v2d_screenshot(const char *path)` — read the front display buffer to PNG (S10+, if
   the readback cost is acceptable).
+- `v2d_request_close()` — set the close flag so `WindowShouldClose()` returns true (no
+  VitaSDK exit callback exists; S07 adds the exit key, S01 adds the flag).
+- `v2d_set_vblank_interval(int)` — 1 = 60 Hz, 2 = 30 Hz, 0 = uncapped (measurement only).
+- `v2d_user_dir()` — returns the writable data root `ux0:data/VITD00001`.
 
 ## 5. Renderer (SceGxm)
 
@@ -123,11 +127,13 @@ Additions that raylib cannot express, all optional for raylib-style code:
   surface bound (S8D24 tiled in uncached MAIN, background depth 1.0; depth write and test
   disabled — a NULL depth surface makes `sceGxmDraw` fail with `0x805B001F`), sets the
   viewport and clears via a clear program (GXM has no clear command). `EndDrawing` ends the scene
-  with a fragment notification that writes the frame id into slot `frame % 8`
-  (`sceGxmEndScene` + notification), queues the flip, and returns.
-- No `sceGxmFinish` in the loop. `begin_frame` waits only for the frame `f-3` fence
-  (the frame that last used this frame's ring segment) and retires deferred frees whose
-  tag is complete.
+  with a fragment notification `SceGxmNotification{ &slots[id % 8], id }` (8 u32 slots from
+  `sceGxmGetNotificationRegion()`, ids start at 1), queues the flip, and returns.
+- No `sceGxmFinish` in the loop. `begin_frame` for frame `f` waits only for the frame
+  `f-3` fence (the frame that last used this frame's ring segment) via
+  `sceGxmNotificationWait`/slot poll, advances `completed` in order, and retires deferred
+  frees from a fixed static queue (capacity 64, no allocation in the frame path) whose
+  tag is `<= completed`. Shutdown drains the queue after `sceGxmFinish`.
 - Frame ring: per-frame vertex/command segments (`frames-in-flight` segments); CPU
   records frame N while the GPU renders frame N-1. `v2d_flush`/state changes finish the
   current segment's commands.
@@ -328,3 +334,6 @@ through this cache so the submit path stays cheap (measured switch cost ~2.5 µs
 | D-014 | No allocation, locks or file I/O in the frame path; audio mixer never allocates or locks. |
 | D-015 | The display scene always binds an S8D24 tiled depth surface (uncached MAIN, background depth 1.0, depth write/test off); NULL depth makes `sceGxmDraw` fail `0x805B001F` (S00 hardware). |
 | D-016 | Runtime `SceShaccCg` is the v1 shader path: load module, `sceShaccCgSetDefaultAllocator`, compile, cache GXP under `ux0:data/<app>/shaders/`; the initializer's non-zero return hint is ignored. |
+| D-017 | No Vita exit callback exists in VitaSDK; `CloseWindow` cleans up then calls `sceKernelExitProcess(0)`, and `WindowShouldClose` is driven by `v2d_request_close()` / init failure (exit key added in S07). |
+| D-018 | Logging and files follow raylib's 2D signatures: `TraceLog`/`SetTraceLogLevel`/`SetTraceLogCallback` (levels `LOG_ALL..LOG_NONE`, default `LOG_INFO`, file + stdout sink), `LoadFileData`/`UnloadFileData`/`SaveFileData`/`FileExists`/`DirectoryExists`/`GetFileLength`; paths pass verbatim to `sceIo*` (relative = cwd `app0:`), writable root `ux0:data/VITD00001/`. |
+| D-019 | Frame fences use 8 u32 GXM notification slots with 1-based frame ids, `slot = id % 8`, `value = id`; `begin_frame(f)` waits for `f-3`; deferred frees retire when `completed >= tag`; both state machines are portable (`src/core/`) and host-tested. |
