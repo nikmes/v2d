@@ -63,7 +63,11 @@ Dependency direction is one-way: `api` → `core` → platform interface; `gfx/v
 
 ### 4.1 raylib-compatible 2D subset (`raylib.h`)
 
-Same names, types and semantics as raylib for the following groups. Types are raylib's:
+Baseline: **raylib 6.2** (latest release, 2026-10-15; verified 2026-12-25). For this 2D
+subset the structs and functions are unchanged from 5.5; `Vector2*`/`Clamp`/`Lerp` and
+`GetTextureWidth/Height` are kept in `raylib.h` as a superset of 6.2, and font loading
+follows 6.2 (only glyphs present in the font are stored). Same names, types and
+semantics as raylib for the following groups. Types are raylib's:
 `Vector2`, `Rectangle`, `Color`, `Image`, `Texture2D`, `RenderTexture2D`, `Font`,
 `Sound`, `Music`, `Camera2D`, `Wave`, `AudioStream`, plus the `KEY_*`, `GAMEPAD_BUTTON_*`,
 `GAMEPAD_AXIS_*`, `BLEND_*`, `TEXTURE_FILTER_*`, `TEXTURE_WRAP_*` enums.
@@ -75,7 +79,7 @@ Same names, types and semantics as raylib for the following groups. Types are ra
 | Shapes | `DrawPixel`, `DrawLine*`, `DrawRectangle*` (incl. `V`, `Rec`, `Lines*`, `Gradient*`), `DrawCircle*`, `DrawTriangle*`, `DrawPoly*`, `DrawRing*`, `DrawEllipse*` |
 | Textures | `LoadImage*`, `UnloadImage`, `LoadTexture`, `LoadTextureFromImage`, `UnloadTexture`, `DrawTexture*` (`V`, `Ex`, `Rec`, `Pro`), `SetTextureFilter`, `SetTextureWrap`, `GetTextureWidth/Height` |
 | Render textures | `LoadRenderTexture`, `UnloadRenderTexture`, `BeginTextureMode`, `EndTextureMode` |
-| Text | `LoadFont`, `LoadFontEx`, `UnloadFont`, `DrawText`, `DrawTextEx`, `MeasureText`, `MeasureTextEx`, `GetFontDefault`, `DrawFPS`, `SetTextLineSpacing` |
+| Text | `LoadFont`, `LoadFontEx`, `LoadFontFromMemory`, `UnloadFont`, `IsFontValid`, `DrawText`, `DrawTextEx`, `DrawTextCodepoint`, `MeasureText`, `MeasureTextEx`, `GetFontDefault`, `DrawFPS`, `SetTextLineSpacing`, `TextFormat` |
 | Input | `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `IsGamepadButtonPressed/Down/Released/Up`, `IsGamepadAvailable`, `GetGamepadAxisMovement`, `IsTouchDown`, `GetTouchPosition`, `GetTouchPointCount`, `SetExitKey` |
 | Audio | `InitAudioDevice`, `CloseAudioDevice`, `IsAudioDeviceReady`, `SetMasterVolume`, `LoadSound*`, `UnloadSound`, `PlaySound`, `StopSound`, `PauseSound`, `ResumeSound`, `IsSoundPlaying`, `SetSoundVolume/Pitch/Pan`, `LoadMusicStream`, `UnloadMusicStream`, `PlayMusicStream`, `UpdateMusicStream`, `StopMusicStream`, `PauseMusicStream`, `ResumeMusicStream`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Looping`, `GetMusicTimeLength`, `GetMusicTimePlayed`, `SeekMusicStream` |
 | Files / log | `LoadFileData`, `SaveFileData`, `FileExists`, `DirectoryExists`, `GetFileLength`, `TraceLog`, `SetTraceLogLevel` |
@@ -217,7 +221,7 @@ Fixed program family, all sharing the quad vertex program:
 |---|---|---|
 | `solid` | vertex colour only | none (internal) / alpha / additive / multiplied / add-colors / subtract-colors |
 | `rgba` | texture × vertex colour | none (internal) / alpha / additive / multiplied / add-colors / subtract-colors |
-| `mask` | A8 texture (.a→premultiplied white) × vertex colour | alpha / additive / multiplied (S06) |
+| `mask` | A8 glyph coverage in `.a` × vertex colour (`rgb*c`, `a*c`, premultiplied) | none (internal) / alpha / additive / multiplied / add-colors / subtract-colors (S06) |
 | `clear` | full-screen colour | none (no blend, no depth) |
 | `blit` | (not a separate program; RT textures are drawn by `rgba`; future optimisation) | — |
 
@@ -229,10 +233,11 @@ Fixed program family, all sharing the quad vertex program:
   written per clear draw. GXM default uniform buffers are per-draw ring allocations;
   uniform-buffer blocks (persistent GPU pointers) are deferred until measurements
   justify them. Per-draw data is already in vertices.
-- Programs: `clear` (clear_v + clear_f, blend none), `solid` (quad_v + solid_f) and
-  `rgba` (quad_v + rgba_f) across blends; S05 creates 13 fragment programs (clear × 1,
-  solid × 6, rgba × 6; `V2D_PROG_COUNT` 3 × `V2D_BLEND_COUNT` 6 minus clear) and 2 vertex
-  programs. `quad_v` attributes: `aPos` S16×2 offset 0, `aUV` F16×2 offset 4, `aColor`
+- Programs: `clear` (clear_v + clear_f, blend none), `solid` (quad_v + solid_f),
+  `rgba` (quad_v + rgba_f) and `mask` (quad_v + mask_f) across blends; S05 creates 13
+  fragment programs (clear × 1, solid × 6, rgba × 6); S06 adds `mask` × 6 (S06-T2) for
+  19 total (`V2D_PROG_COUNT` 4; clear has no blend), 2 vertex programs; the shader
+  patcher buffer is raised 128 → 256 KiB for 19 fragment programs. `quad_v` attributes: `aPos` S16×2 offset 0, `aUV` F16×2 offset 4, `aColor`
   U8N×4 offset 8, stride 12, indexSource U16. Blend NONE (internal clear) passes
   `blendInfo = NULL`; the raylib modes map to `SceGxmBlendInfo` as below (v2d inputs are
   premultiplied), mask ALL, `colorFunc`/`alphaFunc` ADD unless noted:
@@ -258,7 +263,13 @@ Fixed program family, all sharing the quad vertex program:
   `rgba_f` samples texture unit 0 (`uniform sampler2D uTex : TEXUNIT0`) and returns
   `tex2D * vColor` (premultiplied texture × premultiplied vertex tint); the sampler
   parameter's resource index must be 0 (validated at program init) because
-  `sceGxmSetFragmentTexture` binds unit 0. The mask program arrives in S06.
+  `sceGxmSetFragmentTexture` binds unit 0. `mask_f` also samples unit 0 and returns
+  `half4(vColor.rgb * t.a, vColor.a * t.a)`; since vertex tints are premultiplied, the
+  sampled coverage multiplies both colour and alpha. Glyph atlas pages use the legacy
+  A8 format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; `gxm.h` aliases:
+  `A8 = U8_R000`, `R8 = U8_000R`) or `U8_R000` if the T0 hardware spike shows the mask
+  shader behaves identically; both put coverage in `.a`. Atlas pages are linear
+  1024×1024 POT, 1 mip, POINT filter, CLAMP wrap.
 - **Compilation (v1, verified on hardware in S00):** load `libshacccg.suprx`
   (`ur0:data/external/`, then `ur0:data/`) with `sceKernelLoadStartModule`, call
   `sceShaccCgSetDefaultAllocator(malloc, free)`, then compile the fixed Cg sources with
@@ -310,10 +321,30 @@ Fixed program family, all sharing the quad vertex program:
   POINT→POINT/mip off; BILINEAR→LINEAR/mip off; TRILINEAR→LINEAR/mip on; anisotropic
   maps to TRILINEAR with one log (GXM has no anisotropic filter). Wrap mapping: REPEAT,
   CLAMP, MIRROR_REPEAT→MIRROR, MIRROR_CLAMP→MIRROR_CLAMP.
-- **Text**: stb_truetype rasterizes into `(font, size)` A8 atlas pages; glyphs cached by
-  codepoint; UTF-8 decoding (`u8` → codepoint); `DrawTextEx` scales quads from the base
-  size; `MeasureTextEx` uses the same metrics. Default font: a small embedded TTF with
-  a redistributable licence (chosen in S06), rasterized on demand.
+- **Text (S06)**: raylib 6.2 semantics, pinned in `docs/sprints/sprint-06-text-fonts.md`.
+  stb_truetype rasterizes each glyph of the requested codepoint list **once at
+  `LoadFontEx` time** (`font.baseSize = fontSize`); only codepoints present in the font
+  are stored (`glyphCount` = found glyphs, 6.2 behaviour; default list = 95 codepoints
+  from 32). There is no per-draw rasterization: draw/measure only read the glyph table,
+  so the frame path never allocates or uploads (D-014). Glyphs pack with
+  `glyphPadding = 4` into linear 1024×1024 A8 pages (1 MiB each, CDRAM, POINT/CLAMP, cap
+  8 pages computed at load, no eviction; overflow logs and drops glyphs). `Font.texture`
+  is the page-0 generation handle; `recs`/`glyphs` are owned by the internal font entry
+  keyed by that handle (`glyphs[i].image` zeroed, multi-page glyphs internal-only;
+  codepoints not in the list render as `'?'`). `DrawText` uses the default font, size
+  ≥ 10, spacing = size/10; `DrawTextEx` scales quads by `fontSize/baseSize`, advances by
+  `advanceX*scale + spacing` (or `recs.w*scale + spacing` when `advanceX == 0`), line
+  breaks add `fontSize + textLineSpacing` (default 2); glyph quads use the `mask`
+  program with the active blend and the glyph's page texture as batch key.
+  `MeasureTextEx` uses the same metrics (width of longest line × scale + `(chars-1) *
+  spacing`, height = `fontSize` + line steps). UTF-8 decoding matches raylib
+  `GetCodepointNext` (invalid bytes → `'?'`, size 1). `DrawFPS` draws
+  `TextFormat("%2i FPS", GetFPS())` at size 20 in LIME/ORANGE/RED. Default font: embedded
+  DejaVu Sans subset (ASCII + Latin-1 + U+2588/U+2192/U+2665/U+2022/U+2605/U+2713 = 197
+  codepoints; Bitstream Vera licence, `third_party/fonts/`, `third_party/NOTICE`),
+  baseSize 10, padding 4, pre-rasterized into one 1024×1024 page. `UnloadFont` retires
+  atlas pages through the fence-deferred texture path; shutdown logs
+  `text: fonts=%u glyphs=%u pages=%u bytes=%u`.
 - **Render targets (S05)**: `LoadRenderTexture(width, height)` (raylib 5.5 has no depth
   parameter; 1..4096) creates a `SceGxmRenderTarget` (`scenesPerFrame = 2`), a LINEAR
   `A8B8G8R8` color surface (stride `align(width, 8)`, color buffer `stride*h*4` from the
@@ -456,7 +487,7 @@ code.
 |---|---|
 | D-001 | Native SceGxm only; no OpenGL/GLES/vitaGL/SDL graphics. |
 | D-002 | Public API is raylib's 2D subset; extensions live in `v2d.h`. |
-| D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. S04 adds the `rgba` textured program (quad_v + rgba_f, sampler on TEXUNIT0). S05 adds the raylib blend variants (6 blend keys: internal NONE, ALPHA, ADDITIVE, MULTIPLIED, ADD_COLORS, SUBTRACT_COLORS; 13 fragment programs total; ALPHA_PREMULTIPLY aliases ALPHA; CUSTOM modes log once and fall back to ALPHA). |
+| D-003 | Fixed shader family, programs cached by (kind, blend); blend baked into fragment program. S04 adds the `rgba` textured program (quad_v + rgba_f, sampler on TEXUNIT0). S05 adds the raylib blend variants (6 blend keys: internal NONE, ALPHA, ADDITIVE, MULTIPLIED, ADD_COLORS, SUBTRACT_COLORS; 13 fragment programs total; ALPHA_PREMULTIPLY aliases ALPHA; CUSTOM modes log once and fall back to ALPHA). S06 adds the `mask` program × 6 blends (19 fragment programs total). |
 | D-004 | Shader compilation at runtime via `SceShaccCg` with a GXP cache; provider abstraction allows offline `psp2cgc` blobs later. |
 | D-005 | Painter's order is preserved; only consecutive same-state draws merge; the batch state key is (program, blend, texture handle), and solid/clear runs clear the texture key. |
 | D-006 | 12-byte vertex (s16.4 pos, f16 uv, premultiplied u8x4 colour), quad order TL,TR,BL,BR; static U16 index buffer (192,000 B) with triangles `(0,1,2)` and `(1,3,2)` sharing the TR–BL diagonal; 16,000 quads per run (max index 63,999). |
@@ -465,7 +496,7 @@ code.
 | D-009 | Audio is a software mixer on `sceAudioOut` (48 kHz stereo S16, grain 512), mixer thread + lock-free command ring. |
 | D-010 | One input snapshot per frame with library-computed edges; Ext2 pad for PSTV. |
 | D-011 | OpenSK-Vita is a design/measurement reference only; no code is copied (no licence). |
-| D-012 | Text uses stb_truetype into A8 glyph atlases; embedded default font with a redistributable licence. |
+| D-012 | Text uses stb_truetype into A8 glyph atlases (glyphs rasterized at load time, linear 1024×1024 pages, `mask` program); embedded default font = DejaVu Sans subset with the Bitstream Vera licence (D-032). |
 | D-013 | raylib structs keep their fields for source compatibility; ids are validated opaque handles. |
 | D-014 | No allocation, locks or file I/O in the frame path; audio mixer never allocates or locks. |
 | D-015 | The display scene always binds an S8D24 tiled depth surface (uncached MAIN, background depth 1.0, depth write/test off); NULL depth makes `sceGxmDraw` fail `0x805B001F` (S00 hardware). |
@@ -484,3 +515,6 @@ code.
 | D-028 | Render targets use immediate scene switching: `BeginTextureMode` submits/ends the current scene slice and begins a scene on the RT render target; `EndTextureMode` submits/ends the RT scene and re-begins the display scene; the per-frame rings are shared (not reset) across scenes; `scenesPerFrame` is raised on the display target (spike-decided, <= 8) and set on each RT; camera/scissor reset on switch, active blend preserved; `BeginTextureMode` requires an active `BeginDrawing`. RT resources: LINEAR `A8B8G8R8` color (stride align 8) sampled by a linear `U8U8U8U8_ABGR` texture registered non-owned, internal tiled S8D24 depth/stencil, generation RT handles, fence-deferred destroy, `render targets: live=0` at shutdown. |
 | D-029 | Blend modes follow raylib 5.5 names but map to GXM factors for v2d's premultiplied pipeline: ALPHA/ALPHA_PREMULTIPLY = ONE/ONE_MINUS_SRC_ALPHA, ADDITIVE = ONE/ONE, MULTIPLIED = DST_COLOR/ONE_MINUS_SRC_ALPHA, ADD_COLORS = ONE/ONE, SUBTRACT_COLORS = ONE/ONE with SUBTRACT (direction verified on hardware); active blend lives in `v2d_draw.c`, shapes/sprites use it, mode change closes the run, `EndBlendMode`/`BeginDrawing` reset ALPHA. A dedicated RT blit shader is deferred; RT textures use `rgba`. |
 | D-030 | Vita executables link with `-Wl,--defsym=__sce_headroom=0x1000`: the `armvita.x` script then moves `.data` to the next 64 KiB page (0x81020000), leaving room for `vita-elf-create` SCE metadata after the text segment grows past 62 KiB (LL-033). |
+| D-031 | raylib compatibility baseline is **6.2** (latest, 2026-10-15; verified 2026-12-25). The 2D subset's structs and functions are unchanged from 5.5; 6.2 font loading stores only glyphs present in the font; `Vector2*`/`Clamp`/`Lerp` and `GetTextureWidth/Height` stay in `raylib.h` as a 5.5 superset. |
+| D-032 | Text pipeline: stb_truetype, glyphs rasterized once at `LoadFontEx`/`LoadFontFromMemory` (`baseSize = fontSize`, `glyphPadding = 4`, raylib 6.2 metrics formulas, only found codepoints stored, default list 32..126); no on-demand rasterization, no allocation/upload in the frame path; glyphs packed at load into linear 1024×1024 A8 pages (cap 8, no eviction), atlas textures POINT/CLAMP, 1 mip; missing codepoint renders as `'?'`; `Font` fields kept with page-0 texture handle as registry key, `recs`/`glyphs` owned by the font entry, `glyphs[i].image` zeroed; default font = embedded DejaVu Sans subset (197 codepoints, baseSize 10, Bitstream Vera licence, `third_party/fonts/` + `NOTICE`); `UnloadFont` fence-defers page release; shutdown logs `text: fonts/glyphs/pages/bytes`. |
+| D-033 | Glyph atlas format: `mask` program (`mask_f`, sampler on TEXUNIT0, `rgb*t.a`, `a*t.a`) × 6 blends → 19 fragment programs total (+2 vertex programs), patcher buffer 256 KiB; A8 texture format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1) or `U8_R000` per S06-T0 hardware spike (`U8_000R` is R8, not A8); atlas layout linear POT 1 mip. |

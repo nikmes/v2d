@@ -1,6 +1,6 @@
 # v2d plan
 
-> Status: Sprints 00–05 done (2026-12-25)
+> Status: Sprints 00–05 done; S06 ready (reviewed 2026-12-25)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input).
 
 ## 1. Goal and success criteria
@@ -48,7 +48,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S03](sprints/sprint-03-shapes-camera.md) | Shapes and camera | S02 | Shapes, gradients, scissor, Camera2D |
 | [S04](sprints/sprint-04-textures-images-sprites.md) | Textures, images and sprites | S03 | Decode, upload/swizzle/mips, DrawTexture family |
 | [S05](sprints/sprint-05-render-targets-blend.md) | Render targets and blend modes | S04 | RenderTexture, blend modes, blit |
-| [S06](sprints/sprint-06-text-fonts.md) | Text and fonts | S04 | TTF load, glyph atlas, DrawText/Measure, default font |
+| [S06](sprints/sprint-06-text-fonts.md) | Text and fonts | S04, S05 | TTF load, A8 glyph atlas + mask program, DrawText/Measure, embedded default font |
 | [S07](sprints/sprint-07-input.md) | Input | S01 | Snapshot, keys/gamepad/touch mapping, edges |
 | [S08](sprints/sprint-08-audio-core.md) | Audio core | S01 | `sceAudioOut` device, mixer thread, WAV sounds |
 | [S09](sprints/sprint-09-music-streaming.md) | Music streaming and decoders | S08 | Stream ring, OGG/MP3/QOA, Music API, soak |
@@ -87,14 +87,14 @@ open and the reason is written down.
 | Unknown GXM quirks (attribute formats, blend factors, depth) | visual faults | GXM mock + minimal repro apps; keep hardware logs per sprint |
 | Batcher CPU cost at 10k sprites | benchmark misses target | NEON corner transform, packed writes, tuning batch cap; measure per-sprite cost |
 | Fill-rate cost of alpha blending | large sprites slow | premultiplied alpha, avoid full-screen blends, measure; document guidance |
-| Text atlas quality/size | blurry or memory-heavy text | rasterize at requested pixel size, cache per (font,size), A8 pages charged to audio-like budget |
+| Text atlas quality/size | blurry or memory-heavy text | rasterize once per font at load size, 1 MiB A8 pages from the CDRAM pool, cap 8 pages, 60 s soak checks stable counters |
 | Audio underruns on slower card/IO | dropouts in music | ring sizing, decode thread, soak test; reopen port on error |
 | Scope creep (3D, shaders, effects) | v1 slips | non-goals in design; extensions only after S11 |
 | No hardware on the build machine | unverified claims | keep hardware items open; only host/mock-verified claims in docs |
 
 ## 6. Decisions still open (resolved in the named sprint)
 
-- Default embedded font choice and licence (S06).
+- ~~Default embedded font choice and licence~~ — resolved in S06 review: DejaVu Sans subset (Bitstream Vera licence).
 - Exact `KEY_*` mapping table for pad buttons (S07).
 - Whether the GXP cache is mandatory or optional at first run (S02).
 - Screenshot readback path/cost (S10, may drop to v1.1).
@@ -106,10 +106,10 @@ open and the reason is written down.
 | S00 | Done |
 | S01 | Done |
 | S02 | Done |
-| S03 | Ready |
-| S04 | Planned |
-| S05 | Planned |
-| S06 | Planned |
+| S03 | Done |
+| S04 | Done |
+| S05 | Done |
+| S06 | Ready |
 | S07 | Planned |
 | S08 | Planned |
 | S09 | Planned |
