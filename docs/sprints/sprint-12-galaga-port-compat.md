@@ -619,3 +619,10 @@ MHz; build `v2d 1.0.0 (v2d-e8d63ce-20261225T221045Z)` during the port iterations
    pressure for the handheld (no analog trigger). Release VPK rebuilt with
    `-O2 -DNDEBUG` for both v2d and Galaga and deployed (fast loop, eboot SHA-256
    verified).
+9. **Post-release ghost sprites (LL-070)**: diving-finish off-screen respawn teleported
+   with a raw `position_.y = -100` while rendering interpolates between previous and
+   current positions, drawing one-frame ghosts at intermediate spots when many enemies
+   dive; fixed with `setPosition` on teleports (Actor dive finish, Fighter respawn) and
+   a >64 px displacement guard in `drawInterpolated` (also covers followers/morphs).
+   Release build rebuilt and deployed; diagnostic `STALL`/event logging kept (logs only
+   >50 ms frames and transitions).

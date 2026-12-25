@@ -1274,3 +1274,19 @@ skip destroyed entities when flushing `entitiesAdd_`. Also for handheld autofire
 right shoulder R1 (and R2 when present) to full `triggerPressure` in the port's input
 poll. **Evidence:** port rebuild `v2d-54ff06b-20261225T230234Z`, 60 fps log, 0 warnings.
 **Action:** Galaga port `Vec2.hpp`, `Actor.cpp`, `Stage.cpp`, `Game.cpp`.
+
+### LL-070 — Interpolated entities must reset on teleports (ghost sprites while many enemies dive)
+
+Galaga drew a one-frame "ghost" enemy at a wrong position whenever many enemies were
+flying/diving. Cause: positions are interpolated for rendering (`snapshotPosition` before
+each fixed update, `drawInterpolated` between previous/current when `renderAlpha` is
+0..1). `Actor::startDiving`'s finish path teleported with a raw
+`position_.y = -100.0f` (and `Fighter::allowPlaying` set y directly), and followers
+(`Actor::follow`) copy their leader's position; a raw teleport plus interpolation draws
+the sprite part-way between the old bottom position and the new top respawn. Fixes:
+use `setPosition()` for teleports (resets `prevPosition_`/`hasPrevPosition_`), and in
+`drawInterpolated` skip interpolation when the per-step displacement exceeds 64 px
+(covers followers/morphs). Same rule applies to any entity with render interpolation:
+never assign `position_` directly when the change is a teleport.
+**Evidence:** port rebuild `v2d-6f4acf0-20261225T232837Z`, 60 fps log, 0 warnings.
+**Action:** Galaga port `Actor.cpp`, `Fighter.cpp`, `Entity.hpp`.
