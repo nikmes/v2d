@@ -1258,3 +1258,19 @@ a diagnostic build with raw+normalized logging is the way to verify it.
 `src/platform/vita/v2d_vita_input.c`; host tests unchanged 26/26.
 **Action:** `src/platform/vita/v2d_vita_input.c`, `docs/design.md` D-050.
 
+
+### LL-069 — Porting: one-frame ghost sprites from uninitialised positions and spawn+destroy dummies
+
+Galaga showed random enemy ships for a single frame. Two port-side causes in the inherited
+code: (1) `Vec2()` was an empty constructor (x/y uninitialised), and `Actor::move()` only
+assigned `position_` inside the `advance` loop — the first challenging-stage ship is
+spawned with `advance = 0`, so it was drawn once at garbage coordinates before its first
+update; `moveToFormation` had already been fixed the same way (`position_ = path_.getPoint(0)`
+before the loop) but `move` was missed. (2) Dummy `Enemy` objects spawned to model a dive
+path are destroyed in the same update, but `Stage::update` inserted every `entitiesAdd_`
+entry without checking `isDestroyed()`, drawing a one-frame duplicate. Fixes: value-init
+`Vec2` to 0, set `position_ = path_.getPoint(pathT_)` at the start of `Actor::move`, and
+skip destroyed entities when flushing `entitiesAdd_`. Also for handheld autofire: map the
+right shoulder R1 (and R2 when present) to full `triggerPressure` in the port's input
+poll. **Evidence:** port rebuild `v2d-54ff06b-20261225T230234Z`, 60 fps log, 0 warnings.
+**Action:** Galaga port `Vec2.hpp`, `Actor.cpp`, `Stage.cpp`, `Game.cpp`.

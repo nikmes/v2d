@@ -612,3 +612,10 @@ MHz; build `v2d 1.0.0 (v2d-e8d63ce-20261225T221045Z)` during the port iterations
    read back with `GetSamplingMode` and falls back to ANALOG; init logs both API samples
    (`sticks ext2=128,128,128,128 positive2=128,133,129,127 (axes_api=1)`). Tagged
    `v1.1.1` after `v1.1`; host tests 26/26.
+8. **Post-release port fixes (LL-069)**: one-frame ghost enemy ships fixed —
+   `Vec2()` value-initialised, `Actor::move` sets `position_ = path_.getPoint(0)`
+   before advancing (advance 0 = first challenging-stage ship), `Stage::update` skips
+   destroyed `entitiesAdd_` dummies; right shoulder R1/R2 mapped to full auto-fire
+   pressure for the handheld (no analog trigger). Release VPK rebuilt with
+   `-O2 -DNDEBUG` for both v2d and Galaga and deployed (fast loop, eboot SHA-256
+   verified).

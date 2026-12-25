@@ -3,7 +3,7 @@
 Context: porting the local CppGalaga v3 PSP port (`/tmp/galaga-psp`, raylib + PlayOS
 backend) to PS Vita on v2d (Sprint 12). The survey counted 69 distinct raylib calls,
 61 already implemented. Every gap below was closed in the library or in a thin shim
-so the game core stayed unchanged. See LL-060..LL-068.
+so the game core stayed unchanged. See LL-060..LL-069.
 
 ## 1. Survey before writing code
 
@@ -139,6 +139,18 @@ so the game core stayed unchanged. See LL-060..LL-068.
   `sceCtrlGetSamplingMode` (`SetSamplingMode` returns the previous mode, not 0).
 - Stick movement cannot be injected by VitaCompanion: build a diagnostic that logs raw
   + normalized axes on change/1 Hz, have the tester move the stick, then read the log.
+
+## 6d. Ported-game logic checks (ghost sprites, shoulder auto-fire)
+
+- One-frame sprites at random positions usually come from uninitialised entity fields
+  (`Vec2() {}` empty ctor) plus a spawn path that only sets position inside a loop
+  (`advance = 0` skips it). Set position to `path.getPoint(0)` before advancing and
+  value-initialise vector defaults.
+- Spawn-then-destroy dummy entities (path models) must not be inserted into the draw
+  list: skip `isDestroyed()` entries when flushing spawn queues, or they draw for one
+  frame.
+- Handhelds have no analog trigger: map the right shoulder button (R1/R2) to the game's
+  full analog auto-fire pressure when porting trigger-driven fire controls.
 
 ## 7. Verification checklist
 
