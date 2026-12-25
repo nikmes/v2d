@@ -119,8 +119,10 @@ Additions that raylib cannot express, all optional for raylib-style code:
 - 3 display buffers (960x544 RGBA8) in CDRAM; `sceGxmDisplayQueueAddEntry` with sync
   objects; display queue max pending 2; the display callback waits `vblank_interval`
   vblanks (`sceDisplayWaitVblankStartMulti`).
-- `BeginDrawing` begins the display scene (`sceGxmBeginScene`), sets the viewport and
-  clears via a clear program (GXM has no clear command). `EndDrawing` ends the scene
+- `BeginDrawing` begins the display scene (`sceGxmBeginScene`) with the depth/stencil
+  surface bound (S8D24 tiled in uncached MAIN, background depth 1.0; depth write and test
+  disabled — a NULL depth surface makes `sceGxmDraw` fail with `0x805B001F`), sets the
+  viewport and clears via a clear program (GXM has no clear command). `EndDrawing` ends the scene
   with a fragment notification that writes the frame id into slot `frame % 8`
   (`sceGxmEndScene` + notification), queues the flip, and returns.
 - No `sceGxmFinish` in the loop. `begin_frame` waits only for the frame `f-3` fence
@@ -176,12 +178,16 @@ Fixed program family, all sharing the quad vertex program:
   variants.
 - Uniforms: a per-frame `V2dShaderFrame` block (screen transform, viewport, clear colour
   in the default buffer) written once per frame; per-draw data is already in vertices.
-- **Compilation (v1):** compile the fixed Cg sources at init with `SceShaccCg`
-  (`psp2/shacccg.h`; user supplies `libshacccg.suprx`). Cache GXP blobs in
-  `ux0:data/<app>/shaders/` keyed by source hash + compiler version. Compile once, then
-  load blobs. The program layer takes a blob (bytes, size) from a provider, so an
-  offline `psp2cgc`→GXP embed can replace or precede the runtime compiler later
-  without changing the renderer.
+- **Compilation (v1, verified on hardware in S00):** load `libshacccg.suprx`
+  (`ur0:data/external/`, then `ur0:data/`) with `sceKernelLoadStartModule`, call
+  `sceShaccCgSetDefaultAllocator(malloc, free)`, then compile the fixed Cg sources with
+  `SceShaccCg` (`psp2/shacccg.h`; user supplies the module). Cache GXP blobs in
+  `ux0:data/<app>/shaders/<name>_<hash>.gxp` keyed by source hash; validate with
+  `sceGxmProgramCheck` before use. `sceShaccCgInitializeCompileOptions` returns a
+  non-zero hint (`0x3` on firmware 3.70) that is ignored; compilation succeeds. The
+  program layer takes a blob (bytes, size) from a provider, so an offline
+  `psp2cgc`→GXP embed can replace or precede the runtime compiler later without changing
+  the renderer.
 - If `libshacccg.suprx` is absent or compilation fails, init reports the error and the
   library falls back to a clear-only error path (no silent garbage).
 
@@ -320,3 +326,5 @@ through this cache so the submit path stays cheap (measured switch cost ~2.5 µs
 | D-012 | Text uses stb_truetype into A8 glyph atlases; embedded default font with a redistributable licence. |
 | D-013 | raylib structs keep their fields for source compatibility; ids are validated opaque handles. |
 | D-014 | No allocation, locks or file I/O in the frame path; audio mixer never allocates or locks. |
+| D-015 | The display scene always binds an S8D24 tiled depth surface (uncached MAIN, background depth 1.0, depth write/test off); NULL depth makes `sceGxmDraw` fail `0x805B001F` (S00 hardware). |
+| D-016 | Runtime `SceShaccCg` is the v1 shader path: load module, `sceShaccCgSetDefaultAllocator`, compile, cache GXP under `ux0:data/<app>/shaders/`; the initializer's non-zero return hint is ignored. |

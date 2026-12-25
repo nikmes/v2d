@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(v2d VERSION 0.1.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS ON)
+
+option(V2D_BUILD_EXAMPLES "Build example programs" ON)
+option(V2D_BUILD_TESTS "Build host tests" ON)
+
+if(VITA)
+    include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+    add_compile_definitions(V2D_VITA=1)
+    add_compile_options(
+        -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb
+        -O2 -g -ffunction-sections -fdata-sections
+        -Wall -Wextra -Wno-unused-parameter
+        -fsigned-char
+    )
+    add_link_options(-Wl,--gc-sections)
+else()
+    add_compile_options(-Wall -Wextra -Wno-unused-parameter -g)
+endif()
+
+execute_process(
+    COMMAND git -C "${CMAKE_SOURCE_DIR}" rev-parse --short HEAD
+    OUTPUT_VARIABLE V2D_GIT_REV
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT V2D_GIT_REV)
+    set(V2D_GIT_REV "nogt")
+endif()
+string(TIMESTAMP V2D_BUILD_TIME "%Y%m%dT%H%M%SZ" UTC)
+set(V2D_BUILD_ID "v2d-${V2D_GIT_REV}-${V2D_BUILD_TIME}")
+add_compile_definitions(V2D_BUILD_ID="${V2D_BUILD_ID}")
+
+if(VITA)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+endif()
+
+add_subdirectory(src)
+
+if(V2D_BUILD_EXAMPLES AND VITA)
+    add_subdirectory(examples/hello_clear)
+endif()
+
+if(V2D_BUILD_TESTS AND NOT VITA)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

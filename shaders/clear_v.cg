@@ -1,0 +1,5 @@
+/* v2d clear vertex program: full-screen triangle, positions already in clip space. */
+float4 main(float2 aPosition) : POSITION
+{
+    return float4(aPosition, 1.0, 1.0);
+}

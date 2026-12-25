@@ -1,0 +1,505 @@
+/*
+ * v2d Sprint 00 GXM bring-up: device init, display buffers, context, render
+ * target, shader patcher, frame begin/end and shutdown.
+ */
+#include "v2d_vita_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <psp2/display.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/dmac.h>
+
+#define V2D_DISPLAY_COUNT 3
+#define V2D_MAX_PENDING_SWAPS 2
+
+typedef struct V2dDisplayData {
+    void *address;
+} V2dDisplayData;
+
+typedef struct V2dDisplayBuffer {
+    SceUID uid;
+    void *data;
+    unsigned int size;
+    SceGxmColorSurface surface;
+    SceGxmSyncObject *sync;
+    V2dDisplayData callback_data;
+} V2dDisplayBuffer;
+
+static volatile int s_vblank_interval = 1;
+
+static struct {
+    int gxm_started;
+    int initialized;
+    int in_scene;
+    SceGxmContext *context;
+    SceGxmRenderTarget *render_target;
+    SceGxmShaderPatcher *patcher;
+    V2dDisplayBuffer display[V2D_DISPLAY_COUNT];
+    int front;
+    int back;
+    void *host_mem;
+    void *rings;
+    SceUID rings_uid;
+    void *frag_usse_ring;
+    SceUID frag_usse_ring_uid;
+    unsigned int frag_usse_ring_offset;
+    void *patcher_buffer;
+    SceUID patcher_buffer_uid;
+    void *patcher_vusse;
+    SceUID patcher_vusse_uid;
+    unsigned int patcher_vusse_offset;
+    void *patcher_fusse;
+    SceUID patcher_fusse_uid;
+    unsigned int patcher_fusse_offset;
+    void *depth_mem;
+    SceUID depth_uid;
+    SceGxmDepthStencilSurface depth_surface;
+    unsigned int frame_count;
+} g;
+
+static unsigned int v2d__align_up(unsigned int x, unsigned int a)
+{
+    return (x + a - 1u) & ~(a - 1u);
+}
+
+void *v2d__gpu_alloc(const char *name, SceKernelMemBlockType type, unsigned int size,
+                     SceUID *uid, int map_rw)
+{
+    unsigned int align = (type == SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW) ? (256u * 1024u) : 4096u;
+    unsigned int alloc_size = v2d__align_up(size, align);
+
+    SceUID id = sceKernelAllocMemBlock(name, type, alloc_size, NULL);
+    if (id < 0) {
+        v2d__log("alloc %s: sceKernelAllocMemBlock(%u) failed 0x%08X", name, alloc_size, (unsigned int)id);
+        return NULL;
+    }
+
+    void *base = NULL;
+    int e = sceKernelGetMemBlockBase(id, &base);
+    if (e < 0 || !base) {
+        v2d__log("alloc %s: sceKernelGetMemBlockBase failed 0x%08X", name, (unsigned int)e);
+        sceKernelFreeMemBlock(id);
+        return NULL;
+    }
+
+    unsigned int attr = SCE_GXM_MEMORY_ATTRIB_READ | (map_rw ? SCE_GXM_MEMORY_ATTRIB_WRITE : 0);
+    e = sceGxmMapMemory(base, alloc_size, attr);
+    if (e < 0) {
+        v2d__log("alloc %s: sceGxmMapMemory failed 0x%08X", name, (unsigned int)e);
+        sceKernelFreeMemBlock(id);
+        return NULL;
+    }
+
+    *uid = id;
+    return base;
+}
+
+void v2d__gpu_free(SceUID uid, void *base)
+{
+    if (base) sceGxmUnmapMemory(base);
+    if (uid >= 0) sceKernelFreeMemBlock(uid);
+}
+
+void *v2d__usse_alloc(const char *name, unsigned int size, int fragment, SceUID *uid,
+                      unsigned int *offset)
+{
+    unsigned int alloc_size = v2d__align_up(size, 4096u);
+    SceUID id = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, alloc_size, NULL);
+    if (id < 0) {
+        v2d__log("allocusse %s: sceKernelAllocMemBlock(%u) failed 0x%08X", name, alloc_size, (unsigned int)id);
+        return NULL;
+    }
+
+    void *base = NULL;
+    int e = sceKernelGetMemBlockBase(id, &base);
+    if (e < 0 || !base) {
+        v2d__log("allocusse %s: sceKernelGetMemBlockBase failed 0x%08X", name, (unsigned int)e);
+        sceKernelFreeMemBlock(id);
+        return NULL;
+    }
+
+    e = fragment ? sceGxmMapFragmentUsseMemory(base, alloc_size, offset)
+                 : sceGxmMapVertexUsseMemory(base, alloc_size, offset);
+    if (e < 0) {
+        v2d__log("allocusse %s: USSE map failed 0x%08X", name, (unsigned int)e);
+        sceKernelFreeMemBlock(id);
+        return NULL;
+    }
+
+    *uid = id;
+    return base;
+}
+
+void v2d__usse_free(SceUID uid, void *base, int fragment)
+{
+    if (base) {
+        if (fragment) sceGxmUnmapFragmentUsseMemory(base);
+        else sceGxmUnmapVertexUsseMemory(base);
+    }
+    if (uid >= 0) sceKernelFreeMemBlock(uid);
+}
+
+static void *patcher_host_alloc(void *user_data, SceSize size)
+{
+    (void)user_data;
+    return malloc(size);
+}
+
+static void patcher_host_free(void *user_data, void *mem)
+{
+    (void)user_data;
+    free(mem);
+}
+
+static void display_callback(const void *callback_data)
+{
+    const V2dDisplayData *data = (const V2dDisplayData *)callback_data;
+    SceDisplayFrameBuf fb;
+
+    memset(&fb, 0, sizeof(fb));
+    fb.size = sizeof(fb);
+    fb.base = data->address;
+    fb.pitch = V2D_SCREEN_STRIDE;
+    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+    fb.width = V2D_SCREEN_WIDTH;
+    fb.height = V2D_SCREEN_HEIGHT;
+
+    int e = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    if (e < 0) {
+        sceClibPrintf("v2d: display callback: sceDisplaySetFrameBuf failed 0x%08X\n", (unsigned int)e);
+    }
+
+    int wait = s_vblank_interval;
+    if (wait > 0) sceDisplayWaitVblankStartMulti((unsigned int)wait);
+}
+
+int v2d__gxm_init(void)
+{
+    if (g.initialized) return 0;
+
+    memset(&g, 0, sizeof(g));
+    g.front = 0;
+    g.back = 1;
+    g.rings_uid = -1;
+    g.frag_usse_ring_uid = -1;
+    g.patcher_buffer_uid = -1;
+    g.patcher_vusse_uid = -1;
+    g.patcher_fusse_uid = -1;
+    g.depth_uid = -1;
+    for (int i = 0; i < V2D_DISPLAY_COUNT; i++) g.display[i].uid = -1;
+    s_vblank_interval = 1;
+
+    SceGxmInitializeParams ip;
+    memset(&ip, 0, sizeof(ip));
+    ip.flags = 0;
+    ip.displayQueueMaxPendingCount = V2D_MAX_PENDING_SWAPS;
+    ip.displayQueueCallback = display_callback;
+    ip.displayQueueCallbackDataSize = sizeof(V2dDisplayData);
+    ip.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE;
+
+    int e = sceGxmInitialize(&ip);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmInitialize failed 0x%08X", (unsigned int)e);
+        return -1;
+    }
+    g.gxm_started = 1;
+    v2d__log("GXM: initialized (parameter buffer %u MiB, pending swaps %u)",
+             ip.parameterBufferSize >> 20, ip.displayQueueMaxPendingCount);
+
+    const unsigned int fb_size = 4u * V2D_SCREEN_STRIDE * V2D_SCREEN_HEIGHT;
+    for (int i = 0; i < V2D_DISPLAY_COUNT; i++) {
+        V2dDisplayBuffer *b = &g.display[i];
+        b->size = fb_size;
+        b->data = v2d__gpu_alloc("v2d_display", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, fb_size,
+                                 &b->uid, 1);
+        if (!b->data) goto fail;
+        memset(b->data, 0, fb_size);
+
+        e = sceGxmColorSurfaceInit(&b->surface, SCE_GXM_COLOR_FORMAT_A8B8G8R8,
+                                   SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                                   SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, V2D_SCREEN_WIDTH,
+                                   V2D_SCREEN_HEIGHT, V2D_SCREEN_STRIDE, b->data);
+        if (e < 0) {
+            v2d__log("GXM: display surface %d init failed 0x%08X", i, (unsigned int)e);
+            goto fail;
+        }
+        e = sceGxmSyncObjectCreate(&b->sync);
+        if (e < 0) {
+            v2d__log("GXM: display sync %d create failed 0x%08X", i, (unsigned int)e);
+            goto fail;
+        }
+        b->callback_data.address = b->data;
+    }
+
+    const unsigned int depth_w = (V2D_SCREEN_WIDTH + 31u) & ~31u;
+    const unsigned int depth_h = (V2D_SCREEN_HEIGHT + 31u) & ~31u;
+    g.depth_mem = v2d__gpu_alloc("v2d_depth", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                                 4u * depth_w * depth_h, &g.depth_uid, 1);
+    if (!g.depth_mem) goto fail;
+    memset(g.depth_mem, 0, 4u * depth_w * depth_h);
+    e = sceGxmDepthStencilSurfaceInit(&g.depth_surface, SCE_GXM_DEPTH_STENCIL_FORMAT_S8D24,
+                                      SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, depth_w, g.depth_mem, NULL);
+    if (e < 0) {
+        v2d__log("GXM: depth/stencil surface init failed 0x%08X", (unsigned int)e);
+        goto fail;
+    }
+    sceGxmDepthStencilSurfaceSetBackgroundDepth(&g.depth_surface, 1.0f);
+    sceGxmDepthStencilSurfaceSetBackgroundStencil(&g.depth_surface, 0);
+
+    const unsigned int vdm_size = SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE;
+    const unsigned int vertex_size = SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE;
+    const unsigned int fragment_size = SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE;
+    g.rings = v2d__gpu_alloc("v2d_rings", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                             vdm_size + vertex_size + fragment_size, &g.rings_uid, 1);
+    if (!g.rings) goto fail;
+
+    g.frag_usse_ring = v2d__usse_alloc("v2d_fusse_ring", SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE,
+                                       1, &g.frag_usse_ring_uid, &g.frag_usse_ring_offset);
+    if (!g.frag_usse_ring) goto fail;
+
+    g.host_mem = malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
+    if (!g.host_mem) {
+        v2d__log("GXM: context host memory allocation failed");
+        goto fail;
+    }
+
+    unsigned char *ring_bytes = (unsigned char *)g.rings;
+    SceGxmContextParams cp;
+    memset(&cp, 0, sizeof(cp));
+    cp.hostMem = g.host_mem;
+    cp.hostMemSize = SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE;
+    cp.vdmRingBufferMem = ring_bytes;
+    cp.vdmRingBufferMemSize = vdm_size;
+    cp.vertexRingBufferMem = ring_bytes + vdm_size;
+    cp.vertexRingBufferMemSize = vertex_size;
+    cp.fragmentRingBufferMem = ring_bytes + vdm_size + vertex_size;
+    cp.fragmentRingBufferMemSize = fragment_size;
+    cp.fragmentUsseRingBufferMem = g.frag_usse_ring;
+    cp.fragmentUsseRingBufferMemSize = SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE;
+    cp.fragmentUsseRingBufferOffset = g.frag_usse_ring_offset;
+
+    e = sceGxmCreateContext(&cp, &g.context);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmCreateContext failed 0x%08X", (unsigned int)e);
+        goto fail;
+    }
+
+    SceGxmRenderTargetParams rp;
+    memset(&rp, 0, sizeof(rp));
+    rp.flags = 0;
+    rp.width = V2D_SCREEN_WIDTH;
+    rp.height = V2D_SCREEN_HEIGHT;
+    rp.scenesPerFrame = 1;
+    rp.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+    rp.multisampleLocations = 0;
+    rp.driverMemBlock = -1;
+    e = sceGxmCreateRenderTarget(&rp, &g.render_target);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmCreateRenderTarget failed 0x%08X", (unsigned int)e);
+        goto fail;
+    }
+
+    const unsigned int patcher_buffer_size = 64u * 1024u;
+    const unsigned int patcher_usse_size = 64u * 1024u;
+    g.patcher_buffer = v2d__gpu_alloc("v2d_patcher_buf", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
+                                      patcher_buffer_size, &g.patcher_buffer_uid, 1);
+    if (!g.patcher_buffer) goto fail;
+    g.patcher_vusse = v2d__usse_alloc("v2d_patcher_vusse", patcher_usse_size, 0,
+                                      &g.patcher_vusse_uid, &g.patcher_vusse_offset);
+    if (!g.patcher_vusse) goto fail;
+    g.patcher_fusse = v2d__usse_alloc("v2d_patcher_fusse", patcher_usse_size, 1,
+                                      &g.patcher_fusse_uid, &g.patcher_fusse_offset);
+    if (!g.patcher_fusse) goto fail;
+
+    SceGxmShaderPatcherParams pp;
+    memset(&pp, 0, sizeof(pp));
+    pp.userData = NULL;
+    pp.hostAllocCallback = patcher_host_alloc;
+    pp.hostFreeCallback = patcher_host_free;
+    pp.bufferMem = g.patcher_buffer;
+    pp.bufferMemSize = patcher_buffer_size;
+    pp.vertexUsseMem = g.patcher_vusse;
+    pp.vertexUsseMemSize = patcher_usse_size;
+    pp.vertexUsseOffset = g.patcher_vusse_offset;
+    pp.fragmentUsseMem = g.patcher_fusse;
+    pp.fragmentUsseMemSize = patcher_usse_size;
+    pp.fragmentUsseOffset = g.patcher_fusse_offset;
+    e = sceGxmShaderPatcherCreate(&pp, &g.patcher);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmShaderPatcherCreate failed 0x%08X", (unsigned int)e);
+        goto fail;
+    }
+
+    if (v2d__shaders_init() < 0) {
+        v2d__log("GXM: shader system init failed");
+        goto fail;
+    }
+
+    g.initialized = 1;
+    v2d__log("GXM: ready (%dx%d stride %d, %d display buffers)", V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT,
+             V2D_SCREEN_STRIDE, V2D_DISPLAY_COUNT);
+    return 0;
+
+fail:
+    v2d__gxm_shutdown();
+    return -1;
+}
+
+void v2d__gxm_set_vblank_interval(int vblanks)
+{
+    if (vblanks < 0) vblanks = 0;
+    s_vblank_interval = vblanks;
+}
+
+int v2d__gxm_is_initialized(void)
+{
+    return g.initialized;
+}
+
+SceGxmContext *v2d__gxm_context(void)
+{
+    return g.context;
+}
+
+SceGxmShaderPatcher *v2d__gxm_patcher(void)
+{
+    return g.patcher;
+}
+
+unsigned int v2d__gxm_frame_count(void)
+{
+    return g.frame_count;
+}
+
+int v2d__gxm_begin(void)
+{
+    if (!g.initialized) return -1;
+
+    V2dDisplayBuffer *b = &g.display[g.back];
+    int e = sceGxmBeginScene(g.context, 0, g.render_target, NULL, NULL, b->sync, &b->surface, &g.depth_surface);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmBeginScene failed 0x%08X", (unsigned int)e);
+        return e;
+    }
+    g.in_scene = 1;
+
+    sceGxmSetViewportEnable(g.context, SCE_GXM_VIEWPORT_ENABLED);
+    sceGxmSetViewport(g.context, V2D_SCREEN_WIDTH * 0.5f, V2D_SCREEN_WIDTH * 0.5f,
+                      V2D_SCREEN_HEIGHT * 0.5f, -(float)V2D_SCREEN_HEIGHT * 0.5f, 0.5f, 0.5f);
+    return 0;
+}
+
+int v2d__gxm_end(void)
+{
+    if (!g.initialized || !g.in_scene) return -1;
+
+    int e = sceGxmEndScene(g.context, NULL, NULL);
+    g.in_scene = 0;
+    if (e < 0) {
+        v2d__log("GXM: sceGxmEndScene failed 0x%08X", (unsigned int)e);
+        return e;
+    }
+
+    V2dDisplayBuffer *b = &g.display[g.back];
+    sceGxmPadHeartbeat(&b->surface, b->sync);
+
+    e = sceGxmDisplayQueueAddEntry(g.display[g.front].sync, b->sync, &b->callback_data);
+    if (e < 0) {
+        v2d__log("GXM: sceGxmDisplayQueueAddEntry failed 0x%08X", (unsigned int)e);
+        return e;
+    }
+
+    g.front = g.back;
+    g.back = (g.back + 1) % V2D_DISPLAY_COUNT;
+    g.frame_count++;
+    return 0;
+}
+
+void v2d__gxm_shutdown(void)
+{
+    if (g.in_scene && g.context) {
+        sceGxmEndScene(g.context, NULL, NULL);
+        g.in_scene = 0;
+    }
+
+    v2d__log("shutdown: begin");
+    if (g.gxm_started) {
+        sceGxmDisplayQueueFinish();
+        v2d__log("shutdown: display queue drained");
+        if (g.context) sceGxmFinish(g.context);
+        v2d__log("shutdown: gpu finished");
+        if (g.initialized && g.display[g.front].data) {
+            V2dDisplayBuffer *b = &g.display[g.front];
+            int se = sceKernelSyncVMDomain(b->uid, b->data, (SceSize)b->size);
+            unsigned int *px = (unsigned int *)b->data;
+            unsigned int *pc = px + (272u * V2D_SCREEN_STRIDE + 480u);
+            v2d__log("framebuffer check: front=%d sync=0x%08X pixel0=0x%08X center=0x%08X",
+                     g.front, (unsigned int)se, px[0], *pc);
+        }
+    }
+
+    v2d__shaders_shutdown();
+    v2d__log("shutdown: shaders released");
+
+    if (g.patcher) {
+        sceGxmShaderPatcherDestroy(g.patcher);
+        g.patcher = NULL;
+    }
+    v2d__log("shutdown: patcher destroyed");
+    v2d__usse_free(g.patcher_fusse_uid, g.patcher_fusse, 1);
+    g.patcher_fusse_uid = -1;
+    g.patcher_fusse = NULL;
+    v2d__usse_free(g.patcher_vusse_uid, g.patcher_vusse, 0);
+    g.patcher_vusse_uid = -1;
+    g.patcher_vusse = NULL;
+    v2d__gpu_free(g.patcher_buffer_uid, g.patcher_buffer);
+    g.patcher_buffer_uid = -1;
+    g.patcher_buffer = NULL;
+
+    if (g.render_target) {
+        sceGxmDestroyRenderTarget(g.render_target);
+        g.render_target = NULL;
+    }
+    v2d__log("shutdown: render target destroyed");
+    if (g.context) {
+        sceGxmDestroyContext(g.context);
+        g.context = NULL;
+    }
+    v2d__log("shutdown: context destroyed");
+    if (g.host_mem) {
+        free(g.host_mem);
+        g.host_mem = NULL;
+    }
+
+    v2d__usse_free(g.frag_usse_ring_uid, g.frag_usse_ring, 1);
+    g.frag_usse_ring_uid = -1;
+    g.frag_usse_ring = NULL;
+    v2d__gpu_free(g.depth_uid, g.depth_mem);
+    g.depth_uid = -1;
+    g.depth_mem = NULL;
+    v2d__gpu_free(g.rings_uid, g.rings);
+    g.rings_uid = -1;
+    g.rings = NULL;
+    v2d__log("shutdown: gpu memory freed");
+
+    for (int i = 0; i < V2D_DISPLAY_COUNT; i++) {
+        if (g.display[i].sync) {
+            sceGxmSyncObjectDestroy(g.display[i].sync);
+            g.display[i].sync = NULL;
+        }
+        v2d__gpu_free(g.display[i].uid, g.display[i].data);
+        g.display[i].uid = -1;
+        g.display[i].data = NULL;
+    }
+    v2d__log("shutdown: display freed");
+
+    if (g.gxm_started) {
+        sceGxmTerminate();
+        g.gxm_started = 0;
+    }
+    v2d__log("shutdown: gxm terminated");
+    g.initialized = 0;
+}

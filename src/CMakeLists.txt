@@ -1,0 +1,39 @@
+add_library(v2d STATIC
+    v2d_version.c
+)
+
+target_include_directories(v2d PUBLIC
+    ${CMAKE_SOURCE_DIR}/include
+    PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+if(VITA)
+    set(V2D_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    set(V2D_SHADERS_C ${V2D_GEN_DIR}/v2d_builtin_shaders.c)
+    set(V2D_SHADERS_H ${V2D_GEN_DIR}/v2d_builtin_shaders.h)
+    set(V2D_CG_FILES
+        ${CMAKE_SOURCE_DIR}/shaders/clear_v.cg
+        ${CMAKE_SOURCE_DIR}/shaders/clear_f.cg
+    )
+    add_custom_command(
+        OUTPUT ${V2D_SHADERS_C} ${V2D_SHADERS_H}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py
+                --out ${V2D_SHADERS_C} --header ${V2D_SHADERS_H}
+                --dir ${CMAKE_SOURCE_DIR}/shaders clear_v.cg clear_f.cg
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
+        VERBATIM
+    )
+    target_sources(v2d PRIVATE
+        platform/vita/v2d_vita_log.c
+        platform/vita/v2d_vita_gxm.c
+        platform/vita/v2d_vita_shader.c
+        platform/vita/v2d_vita_window.c
+        ${V2D_SHADERS_C}
+    )
+    target_include_directories(v2d PRIVATE
+        ${V2D_GEN_DIR}
+        ${CMAKE_SOURCE_DIR}/src/platform/vita
+    )
+endif()

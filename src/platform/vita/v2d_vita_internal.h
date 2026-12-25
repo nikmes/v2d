@@ -1,0 +1,49 @@
+#ifndef V2D_VITA_INTERNAL_H
+#define V2D_VITA_INTERNAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <psp2/gxm.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/types.h>
+
+#define V2D_SCREEN_WIDTH 960
+#define V2D_SCREEN_HEIGHT 544
+#define V2D_SCREEN_STRIDE 1024
+
+#define V2D_TITLE_ID "VITD00001"
+#define V2D_DATA_DIR "ux0:data/" V2D_TITLE_ID
+#define V2D_SHADER_DIR V2D_DATA_DIR "/shaders"
+#define V2D_LOG_PATH V2D_DATA_DIR "/log.txt"
+
+/* Logging */
+void v2d__log_init(void);
+void v2d__log_close(void);
+void v2d__log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* GXM memory helpers (v2d_vita_gxm.c) */
+void *v2d__gpu_alloc(const char *name, SceKernelMemBlockType type, unsigned int size,
+                     SceUID *uid, int map_rw);
+void v2d__gpu_free(SceUID uid, void *base);
+void *v2d__usse_alloc(const char *name, unsigned int size, int fragment, SceUID *uid,
+                      unsigned int *offset);
+void v2d__usse_free(SceUID uid, void *base, int fragment);
+
+/* GXM device and frame loop (v2d_vita_gxm.c) */
+int v2d__gxm_init(void);
+void v2d__gxm_shutdown(void);
+void v2d__gxm_set_vblank_interval(int vblanks);
+int v2d__gxm_begin(void);
+int v2d__gxm_end(void);
+int v2d__gxm_is_initialized(void);
+SceGxmContext *v2d__gxm_context(void);
+SceGxmShaderPatcher *v2d__gxm_patcher(void);
+unsigned int v2d__gxm_frame_count(void);
+
+/* Clear shader pipeline (v2d_vita_shader.c) */
+int v2d__shaders_init(void);
+void v2d__shaders_shutdown(void);
+int v2d__shaders_draw_clear(float r, float g, float b, float a);
+
+#endif /* V2D_VITA_INTERNAL_H */

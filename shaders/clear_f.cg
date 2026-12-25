@@ -1,0 +1,5 @@
+/* v2d clear fragment program: constant colour. */
+float4 main(uniform float4 uClearColor) : COLOR
+{
+    return uClearColor;
+}
