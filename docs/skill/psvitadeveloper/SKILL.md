@@ -1,0 +1,112 @@
+---
+name: psvitadeveloper
+description: >-
+  Develop native PlayStation Vita (PSVita / PS TV) homebrew and 2D game libraries
+  directly on SceGxm with VitaSDK: toolchain and console setup, GXM device/display/frame
+  loop, runtime Cg shader compilation and GXP caching, memory budgets, audio through
+  sceAudioOut, input, VPK packaging, deployment and hardware-verified measurement.
+  Draft (Sprint 00) — grows with the v2d project.
+---
+
+# PS Vita developer (native SceGxm)
+
+Knowledge for building native PS Vita applications and libraries that run well **on real
+hardware**. The draft is seeded from the v2d project (native SceGxm 2D library); it will be
+promoted to a standalone skill at v2d v1.0.
+
+Source tags: `[measured: device, context]` (our hardware), `[public: source]` (SDK header /
+documentation), `[derived]` (arithmetic from tagged facts), `[practice]`. Keep the
+discipline when adding to this skill.
+
+## First run on a new machine or project
+
+1. Check the toolchain: `VITASDK` set (e.g. `/home/psvita/vitasdk`), `arm-vita-eabi-gcc`,
+   `vita-elf-create`, `vita-make-fself`, `vita-pack-vpk`, `vita.toolchain.cmake`,
+   `vita.cmake`, `cmake`, `ninja`, `python3`. The vita-port skill's `check_env.sh` prints
+   the same list.
+2. Confirm the console deploy path: VitaCompanion FTP (1337) + command (1338), console
+   awake and on the same network segment; interface and source IP may need to be set.
+3. Confirm `libshacccg.suprx` is on the console (`ur0:data/external/libshacccg.suprx`, then
+   `ur0:data/libshacccg.suprx`) — the user's own copy, never bundled. If it is absent, plan
+   for offline `psp2cgc` GXP files instead.
+4. Ask/record: console model and firmware, clocks reported by `scePower*`, whether a
+   physical Vita is available (emulators do not prove speed or capacity).
+5. Decide the route: native SceGxm (no GL) vs vitaGL/SDL2. Native SceGxm means owning the
+   shader set and the pipeline; use it when you want a small dependency-free renderer.
+
+## The golden rule: the emulator answers yes/no, the device gives the numbers
+
+Vita3K verifies structure (boots, draws in the right place, logs a line); it does not prove
+memory limits, permissions, shader-compiler behaviour or speed. Every performance claim
+needs a physical-Vita measurement with device, firmware, clocks and build id recorded.
+Take pixel evidence from the framebuffer/readback, not from a filename.
+
+## Workflow for a native SceGxm project
+
+1. **Build skeleton first:** CMake presets (`host` for portable tests, `vita` with
+   `$VITASDK/share/vita.toolchain.cmake`), a static library, an example, placeholder
+   LiveArea assets, `vita_create_self` + `vita_create_vpk`. A clear-colour VPK that installs
+   proves the toolchain, title id and stubs before any real code.
+2. **Title id and packaging:** 9 characters `XXXXYYYYY` (4 uppercase letters + 5 digits);
+   version `NN.NN`; indexed PNG LiveArea assets; check with `check_vpk.py`.
+3. **GXM bring-up:** `sceGxmInitialize` (display callback, `displayQueueMaxPendingCount=2`,
+   16 MiB parameter buffer), 3 CDRAM display buffers + sync objects, render target, context
+   with rings (VDM 128 KiB / vertex 2 MiB / fragment 512 KiB default, fragment-USSE 16 KiB),
+   shader patcher (64 KiB buffer + 64 KiB vertex/fragment USSE).
+4. **Always bind a depth/stencil surface:** `[measured: Vita 0x10000 fw 3.70, 2026-12-25]`
+   `sceGxmBeginScene(..., depthStencil = NULL)` + `sceGxmDraw` returns `0x805B001F` and draws
+   nothing. Use S8D24 tiled (960x544, uncached MAIN, background depth 1.0) with depth write
+   disabled / depth func ALWAYS / stencil ALWAYS for 2D clear.
+5. **Shaders:** fixed Cg program family; compile with `SceShaccCg` at runtime or embed
+   `psp2cgc` GXP offline. Runtime sequence: load `libshacccg.suprx` with
+   `sceKernelLoadStartModule`, `sceShaccCgSetDefaultAllocator(malloc, free)`, then
+   `sceShaccCgCompileProgram`. `[measured: fw 3.70]` `sceShaccCgInitializeCompileOptions`
+   returns `0x3` — informational, do not abort. Cache GXP under `ux0:data/<app>/shaders/` by
+   source hash, validate with `sceGxmProgramCheck` + program type + size; later runs need no
+   compiler module. Do not load PIB for this (it also loads Piglet/GL).
+6. **Frame loop:** no `sceGxmFinish` in the loop. `sceGxmEndScene` with a fragment
+   notification into slot `frame % 8`; wait only when reusing a ring segment (f-3); display
+   queue entry with old/new sync objects; display callback calls `sceDisplaySetFrameBuf(...,
+   NEXTFRAME)` then `sceDisplayWaitVblankStartMulti(n)` for 60/30 Hz pacing; deferred frees
+   retire after the fence.
+7. **Shutdown:** end scene, `sceGxmDisplayQueueFinish`, `sceGxmFinish`, release programs,
+   unregister, destroy patcher, destroy render target/context, unmap/free all blocks,
+   destroy sync objects, `sceGxmTerminate`.
+8. **Deploy and evidence:** `deploy.sh` (stage/promote first time, `eboot.bin` fast loop),
+   app log at `ux0:data/<title>/log.txt`, compare `psp2core-*` count before/after (older dumps
+   exist), verify pixels after `sceGxmFinish` + `sceKernelSyncVMDomain`. Static checks:
+   `check_no_gl.sh`, `check_vpk.py`.
+
+## Memory and threads
+
+- Budgets: MAIN 256 MiB default (365 with `ATTRIBUTE2=12`); CDRAM ~110 MiB; `_newlib_heap_size_user`
+  sizes the newlib heap block at startup; main stack `sceUserMainThreadStackSize`.
+- Placement: display buffers/textures in CDRAM; CPU-written rings/depth in uncached MAIN;
+  CPU-only tables in cached heap.
+- Cores: 3 usable (`USER_0..2`); pin threads deliberately and report the mask; do not assume
+  a 4th core (CapUnlocker is a plugin).
+- Audio: `sceAudioOut`, 48 kHz stereo S16, grain multiple of 64; blocking write paces the
+  mixer; mixer thread should allocate/lock nothing.
+
+## Pitfalls (seeded from v2d)
+
+- Aligned buffer helper must reserve room for its bookkeeping word — writing at `p[-1]` of a
+  naturally aligned `malloc` corrupts the heap when freed. `[measured: fw 3.70]`
+- `scePowerGetGpuClockFrequency` can read 0 on a retail unit — log raw clocks, don't compute
+  budgets from 0. `[measured: model 0x10000 fw 3.70]`
+- Check `libshacccg.suprx` presence and log its load failure code; list both search paths.
+- Verify exit: a clean log ends with a shutdown-complete line and no new core dump.
+
+## Where the full material lives during v2d development
+
+- `docs/lessons-learned.md` — every evidence-backed finding (`LL-NNN`)
+- `docs/recipes/` — step-by-step techniques with verification
+- `docs/hardware.md` — Vita limits and measured costs
+- `docs/design.md` — full v2d architecture (becomes the reference example)
+
+## Final report checklist
+
+State: the route (native GXM vs vitaGL/SDL2); what was built and with which VitaSDK
+version; what was never run on a console; memory settings and their basis; what the user
+must supply (`libshacccg.suprx`, any plugins with minimum version/firmware); thread/core
+placement if threads were touched; measured numbers with device/firmware/clocks/build id.

@@ -23,6 +23,7 @@ cache), release checklist, known limitations, tag. Not in scope: new features.
 | S11-T3 | Optimisations driven by data: NEON corner transform/vertex write, glyph cache hit path, batch cap and ring sizing, state-cache gaps, atlas size; each change measured before/after | every accepted change has before/after numbers; rejected ideas recorded | planned |
 | S11-T4 | Soaks and invariants: 300 s music+SFX soak (0 underruns), 5 min sprite/text stress (flat heap/VRAM), allocation counter zero in frame path, `sceGxmFinish` absent from loop, `check_no_gl.sh` pass, `check_vpk.py` pass | all checks pass with logs | planned |
 | S11-T5 | Release: version v1.0, release notes, README final build/run, known limitations (shader set fixed, no 3D, `libshacccg.suprx` requirement, undocumented behaviours), tag `v1.0` | tag exists; docs match the build | planned |
+| S11-T6 | Skill promotion: finalize `docs/skill/psvitadeveloper/` (self-contained `references/`, no repo-relative links), install to `~/.kimi-code/skills/psvitadeveloper/`, verify it loads and update `docs/skill/README.md` | installed skill directory exists; `SKILL.md` valid; repo draft and installed copy match | planned |
 
 ## Acceptance targets
 

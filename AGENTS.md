@@ -49,6 +49,9 @@ the design doc's decision list.
   build, verify or measure (with the evidence that proves it).
 - `docs/recipes/` — add or update a recipe for each reusable technique or hardware
   gotcha (link the matching `LL-NNN` from the recipe and vice versa).
+- `docs/skill/psvitadeveloper/` — copy anything that generalizes beyond v2d into the
+  skill draft, with a source tag (`[measured: ...]`, `[public: ...]`, `[derived]`,
+  `[practice]`).
 
 A sprint is not done until both are updated or explicitly noted as "no new lessons or
 recipes" in the sprint file.
