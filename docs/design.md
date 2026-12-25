@@ -80,7 +80,7 @@ semantics as raylib for the following groups. Types are raylib's:
 | Textures | `LoadImage*`, `UnloadImage`, `LoadTexture`, `LoadTextureFromImage`, `UnloadTexture`, `DrawTexture*` (`V`, `Ex`, `Rec`, `Pro`), `SetTextureFilter`, `SetTextureWrap`, `GetTextureWidth/Height` |
 | Render textures | `LoadRenderTexture`, `UnloadRenderTexture`, `BeginTextureMode`, `EndTextureMode` |
 | Text | `LoadFont`, `LoadFontEx`, `LoadFontFromMemory`, `UnloadFont`, `IsFontValid`, `DrawText`, `DrawTextEx`, `DrawTextCodepoint`, `MeasureText`, `MeasureTextEx`, `GetFontDefault`, `DrawFPS`, `SetTextLineSpacing`, `TextFormat` |
-| Input | `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `IsGamepadButtonPressed/Down/Released/Up`, `IsGamepadAvailable`, `GetGamepadAxisMovement`, `IsTouchDown`, `GetTouchPosition`, `GetTouchPointCount`, `SetExitKey` |
+| Input | `IsKeyPressed/Down/Released/Up`, `GetKeyPressed`, `PollInputEvents`, `SetExitKey`, `IsGamepadAvailable`, `GetGamepadName`, `IsGamepadButtonPressed/Down/Released/Up`, `GetGamepadButtonPressed`, `GetGamepadAxisCount`, `GetGamepadAxisMovement`, `GetTouchX/Y`, `GetTouchPosition`, `GetTouchPointId`, `GetTouchPointCount` (`IsTouchDown` does not exist in raylib 6.2) |
 | Audio | `InitAudioDevice`, `CloseAudioDevice`, `IsAudioDeviceReady`, `SetMasterVolume`, `LoadSound*`, `UnloadSound`, `PlaySound`, `StopSound`, `PauseSound`, `ResumeSound`, `IsSoundPlaying`, `SetSoundVolume/Pitch/Pan`, `LoadMusicStream`, `UnloadMusicStream`, `PlayMusicStream`, `UpdateMusicStream`, `StopMusicStream`, `PauseMusicStream`, `ResumeMusicStream`, `IsMusicStreamPlaying`, `SetMusicVolume/Pitch/Looping`, `GetMusicTimeLength`, `GetMusicTimePlayed`, `SeekMusicStream` |
 | Files / log | `LoadFileData`, `SaveFileData`, `FileExists`, `DirectoryExists`, `GetFileLength`, `TraceLog`, `SetTraceLogLevel` |
 | Math / colour | raymath subset for 2D (`Vector2*`, `Clamp`, `Lerp`), `Color*` helpers (`ColorFromHSV`, `Fade`, `ColorAlpha`, `ColorBrightness`, …) |
@@ -117,6 +117,11 @@ Additions that raylib cannot express, all optional for raylib-style code:
   the readback cost is acceptable).
 - `v2d_request_close()` — set the close flag so `WindowShouldClose()` returns true (no
   VitaSDK exit callback exists; S07 adds the exit key, S01 adds the flag).
+- `v2d_input()` (`const V2dInputState*`, S07) — read the current input snapshot:
+  timestamp, pad-0 raw bits down/pressed/released, `axis[6]`, touch count/ids/positions,
+  gamepad count/ready mask.
+- `v2d_set_input_deadzone(float)` / `v2d_set_rear_touch(int)` — S07 input tuning
+  (deadzone clamp 0..0.9; rear touch sampling off by default).
 - `v2d_set_vblank_interval(int)` — 1 = 60 Hz, 2 = 30 Hz, 0 = uncapped (measurement only).
 - `v2d_user_dir()` — returns the writable data root `ux0:data/VITD00001`.
 
@@ -408,16 +413,44 @@ code.
 
 ## 7. Input
 
-- One snapshot per frame, polled in `BeginDrawing` (or `PollInputEvents`):
-  `SceCtrlData` via `sceCtrlPeekBufferPositiveExt2` (fallback to
-  `sceCtrlPeekBufferPositive`); both sticks with deadzone; buttons; touch via
-  `sceTouchPeek` (front; rear opt-in, off by default); PSTV L2/R2/L3/R3 from Ext2.
-- Edge sets (`pressed`, `released`) are computed by comparing to the previous snapshot.
-- Mapping: physical buttons map to both raylib gamepad enums (`GAMEPAD_BUTTON_*`) and
-  key enums (`KEY_*`) so both raylib input styles work; the exact table is fixed in S07
-  and documented in the API docs.
-- `WindowShouldClose` returns true on the exit key (default START/ESCAPE mapping) or
-  when the app receives an exit callback.
+Baseline raylib 6.2 (D-031); pinned rules from the S07 review are in
+`docs/sprints/sprint-07-input.md`.
+
+- **Snapshot model:** portable core `src/core/v2d_input.c/.h` holds the snapshot
+  (`down/pressed/released` masks, mapped key/gamepad bitsets, axes, touch list,
+  timestamp) and every public query reads it (no platform calls per query). Platform
+  `v2d_vita_input.c` gathers one raw sample per poll and commits it. Polling is
+  frame-guarded: `BeginDrawing` polls at frame start; `PollInputEvents()` inside a
+  frame re-polls against the same previous state (edges preserved); a between-frame
+  `PollInputEvents()` owns the next frame's snapshot; `EndDrawing` clears the frame
+  flag. `GetKeyPressed` is a FIFO (max 16) rebuilt per poll, popped per call, 0 when
+  empty. `GetGamepadButtonPressed` resets to 0 each poll.
+- **Pad:** root `sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE)`; poll ports 0..3
+  with `sceCtrlPeekBufferPositiveExt2`, falling back to `Positive2` then `Positive`
+  (logged once). Gamepad 0 = internal pad; ports 1..3 = paired controllers on PS TV
+  (`sceCtrlGetControllerPortInfo` logged; ready when a paired controller is reported).
+  Physical buttons map to both `KEY_*` and `GAMEPAD_BUTTON_*`: CROSS = KEY_SPACE /
+  RIGHT_FACE_DOWN, CIRCLE = KEY_BACKSPACE / RIGHT_FACE_RIGHT, SQUARE = KEY_Z /
+  RIGHT_FACE_LEFT, TRIANGLE = KEY_X / RIGHT_FACE_UP, D-pad = arrows / LEFT_FACE_*,
+  L/R = KEY_Q/KEY_E / TRIGGER_1, SELECT/START = KEY_TAB/KEY_ESCAPE / MIDDLE_LEFT/RIGHT,
+  PSTV L2/R2/L3/R3 = KEY_LEFT/RIGHT_SHIFT / LEFT/RIGHT_CONTROL / TRIGGER_2 / THUMB.
+  The physical Ext2 bits for L/R/L1/R1/L2/R2 are resolved by the S07-T0 hardware probe.
+  PS button is system-intercepted and unmapped.
+- **Sticks/axes:** raw 0..255 around 128 → `clamp((raw-128)/127.5, -1, 1)`; per-axis
+  deadzone (default 0.2, `v2d_set_input_deadzone` clamp 0..0.9, zeroing without
+  rescale); X right positive, Y down positive (raw ly=0 up → -1); triggers default -1
+  (PSTV analog lt/rt mapped [-1..1], unverified); `GetGamepadAxisCount` = 6.
+- **Touch:** front sampling on at init; `sceTouchGetPanelInfo` logged and used to map
+  the active area to 960×544 (`(raw-minAa)*960/(maxAa-minAa)`, clamp, fallback raw/2);
+  front points first, rear opt-in via `v2d_set_rear_touch(1)` appended with id + 16;
+  cap 8 (`MAX_TOUCH_POINTS`); inactive slots reset to `(0,0)` / id -1;
+  `GetTouchPosition` returns `(-1,-1)` + warning out of range; `GetTouchX/Y` =
+  `(int)position[0]`. `IsTouchDown` is not part of raylib 6.2.
+- **Exit:** `SetExitKey` default `KEY_ESCAPE` (START), `KEY_NULL` disables;
+  `WindowShouldClose()` = `!ready || close_requested || (exit_key != 0 &&
+  IsKeyPressed(exit_key))`. `SetExitKey(KEY_NULL)` keeps a START-driven app open;
+  `v2d_request_close()` still works. Motion/gestures/remapping are out of scope;
+  `IsKeyPressedRepeat`/`GetKeyName`/`GetCharPressed`/`SetGamepadMappings` are absent.
 
 ## 8. Platform and files
 
@@ -521,4 +554,5 @@ code.
 | D-032 | Text pipeline: stb_truetype, glyphs rasterized once at `LoadFontEx`/`LoadFontFromMemory` (`baseSize = fontSize`, `glyphPadding = 4`, raylib 6.2 metrics formulas, only found codepoints stored, default list 32..126); no on-demand rasterization, no allocation/upload in the frame path; glyphs packed at load into linear 1024×1024 A8 pages (cap 8, no eviction), atlas textures POINT/CLAMP, 1 mip; missing codepoint renders as `'?'`; `Font` fields kept with page-0 texture handle as registry key, `recs`/`glyphs` owned by the font entry, `glyphs[i].image` zeroed; default font = embedded DejaVu Sans subset (197 codepoints, baseSize 10, Bitstream Vera licence, `third_party/fonts/` + `NOTICE`); `UnloadFont` fence-defers page release; shutdown logs `text: fonts/glyphs/pages/bytes`. |
 | D-033 | Glyph atlas format: `mask` program (`mask_f`, sampler on TEXUNIT0, `rgb*t.a`, `a*t.a`) × 6 blends → 19 fragment programs total (+2 vertex programs), patcher buffer 256 KiB; A8 texture format `SCE_GXM_TEXTURE_FORMAT_U8_R111` (byte in alpha, RGB=1; confirmed on hardware, `U8_R000` also works; `U8_000R` is R8, not A8); atlas layout linear POT 1024×1024, 1 mip, POINT/CLAMP. |
 | D-035 | S06 results (2026-12-25): `text_spike` proved linear A8 upload + mask sampling (probes `0xFF000080/0xFF000020/0xFF404040/0xFF808080`) for `U8_R111`/`U8_R000`; default font 197 glyphs = 1 MiB page built at `InitWindow` (every example shows `created/freed` +1, peak ≥ 1 MiB); 60 s soak stable (`fonts=2 glyphs=292 pages=2 bytes=2097152`, after unload `fonts=1`, shutdown all zero, `textures: live=0`); `text_font_loading` proves upright orientation with a 128 px 'F'; remaining detail limits: whitespace has no atlas cell, `glyphs[i].image` zeroed, `recs` page-0 only, only `.ttf`/`.otf`, 8-page cap drops overflow glyphs. |
+| D-036 | Input (S07): portable snapshot core + Vita Ext2/Positive2/Positive polling (ports 0..3, gamepad 0 internal, 1..3 PS TV external), frame-guarded poll/edge model (BeginDrawing + in-frame PollInputEvents preserve edges), deadzone 0.2 per axis (raw 0..255 → -1..1, X right/Y down positive, triggers -1, `v2d_set_input_deadzone`), physical → KEY_/GAMEPAD_ mapping table (CROSS=KEY_SPACE, CIRCLE=KEY_BACKSPACE, SQUARE=KEY_Z, TRIANGLE=KEY_X, D-pad arrows, L/R=KEY_Q/E, SELECT/START=KEY_TAB/KEY_ESCAPE, PS TV L2/R2/L3/R3=shift/ctrl/thumb), touch front-only by default with `sceTouchGetPanelInfo` 960×544 mapping (`v2d_set_rear_touch` appends rear id+16, cap 8), exit key default KEY_ESCAPE / `SetExitKey(KEY_NULL)` disables, `WindowShouldClose` = close flag or exit key; `IsTouchDown` absent (not in raylib 6.2), `IsKeyPressedRepeat`/`GetKeyName`/`GetCharPressed`/`SetGamepadMappings` documented absent; `v2d_input()`/`v2d_set_input_deadzone`/`v2d_set_rear_touch` extensions. S07-T0 hardware probe resolves Ext2 L/R vs L1/R1 bits before coding. |
 | D-034 | raylib 6.2 compatibility pass (2026-12-25): `Draw*LinesEx` outline shapes support negative `thick` and filled fallbacks (incenter-scaled `DrawTriangleLinesEx`, ellipse/ring/sector rules as 6.2), `DrawRing`/`DrawRingLines`/`DrawCircleLinesEx` pass radii through (`DrawRingLines` falls back to sector lines when `innerRadius <= 0`), `ColorFromHSV` truncates, `SetConfigFlags` ORs flags and warns after init, `GetFPS` uses the 30-sample rolling frame-time average, Camera2D uses raw zoom. Implemented subset matches 6.2 types/enums/signatures; documented subset limits: RGBA8-only `LoadTextureFromImage`, 6 image decoders, default mip chain; the remaining 6.2 2D helpers (`CheckCollision*`, rounded rects, splines, image ops, colour/text extras, `LoadRenderTextureEx`, `GetRenderWidth/Height`, `DrawTextPro`, `DrawTextCodepoints`) are folded into S10-T0; 3D collision, BDF/FNT and heavy image filters stay out. |
