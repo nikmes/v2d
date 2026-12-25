@@ -71,6 +71,15 @@ changed yet.
      (`GALAGA_ASSET_ROOT ""`) → `app0:res/...` works as-is if packed; payload
      ≈ 7.3 MB (28 PNG, `PressStart2P.ttf`, 23 WAVs under `res/audio/format44k/`);
      `Res/audio` also has unused lower-rate copies (not needed in the VPK).
+- **Vita native resolution**: v2d's display is fixed at the PS Vita native
+  **960×544** RGBA8 framebuffer (`V2D_SCREEN_WIDTH/HEIGHT`; `GetScreenWidth()/Height()`
+  return 960/544; `InitWindow(1280,720,…)` logs "screen is fixed at 960×544" and uses
+  it). The game's 480×272 logical canvas maps **exactly 2×** at point filtering
+  (`scale = 960/480 = 2`, `dstW=960`, `dstH=544`, `dstX=dstY=0`) — full-screen native
+  output with no letterboxing, every logical pixel = one 2×2 physical-pixel block.
+  Overlays drawn in screen space (LOADING, perf HUD, power line) use
+  `GetScreenWidth()/Height()` (960×544); readback/screenshots are 960×544. The sprint
+  pins this native output and verifies it on hardware.
 - **Memory budget check**: audio block 4 MiB (fixed `V2D_AUDIO_BLOCK_BYTES`):
   sounds PCM 2.94 MiB + 6 music rings 0.375 MiB = 3.32 MiB (fits, shared-PCM aliases
   add no PCM). Fonts: default page + `PressStart2P` at 8 px (1024² A8 = 1 MiB each).
@@ -207,14 +216,51 @@ changed yet.
 - **Frame cap**: map options FRAME CAP 120 to `SetTargetFPS(60)` on Vita (never
   `SetTargetFPS(0)`; LL-055 uncapped stall); FRAME CAP 60 keeps `SetTargetFPS(62)`
   (v2d maps ≥60 to 1 vblank = 60 Hz).
-- **Perf HUD / LOADING text**: scale the screen-space overlay by `screenWidth/480`
-  (2 on Vita): rect `0,0,460×2,108×2`, font sizes 28→56/24→48, positions ×2, or draw
-  it in logical coordinates through the canvas. Keep `DrawText`/`TextFormat` usage.
+- **Perf HUD / LOADING text**: draw screen-space overlays in native 960×544
+  coordinates scaled ×2 from the 480×272 layout: rect `0,0,920,216`, font sizes
+  28→56 / 24→48, positions ×2 (LOADING at ×2 position/size); or draw them in logical
+  coordinates through the canvas. Keep `DrawText`/`TextFormat` usage.
+- **Native 960×544 output** (see pinned section above): `InitWindow(960, 544,
+  "Galaga")`; integer 2× scale computed from `GetScreenWidth()/Height()` and logged
+  (`screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`); canvas + atlas +
+  sprites + font all `TEXTURE_FILTER_POINT`; snap screen-shake offsets to whole
+  physical pixels (`dstX + floorf(shakeX*scale + 0.5f)`, same Y); the canvas present
+  fills the full 960×544 display (`dstX=dstY=0`, `dstW=960`, `dstH=544`).
 - **Misc**: keep `GALAGA_ASSET_ROOT ""` (assets load from `app0:res/...` via v2d's
   relative-read policy); keep `ol::SCREEN_WIDTH/HEIGHT` 480×272 as the logical canvas;
   confirm `ol::saveDir()`-relative screenshots (`ExportImage` to
-  `ux0:data/VLGA00001/capture.png`) work after `EndDrawing`; keep `DIAG`/`printf`
-  log lines and `TraceLog` calls; `Util.cpp` (`TraceLog`) unchanged.
+  `ux0:data/VLGA00001/capture.png`) work after `EndDrawing` and produce 960×544 PNGs;
+  keep `DIAG`/`printf` log lines and `TraceLog` calls; `Util.cpp` (`TraceLog`)
+  unchanged.
+
+### Native 960×544 output (S12-T3/T5/T7)
+
+- **The Vita framebuffer is 960×544; the port must fill it natively.** Keep the
+  game's logical 480×272 coordinate space and rasterise the canvas at 480×272, then
+  present it at an **integer 2× scale** to the full 960×544 display with
+  `TEXTURE_FILTER_POINT` (pixel art stays sharp; no bilinear, no fractional scale, no
+  black bars). No v2d change is needed: v2d is already fixed at 960×544.
+- Port setup: call `InitWindow(960, 544, "Galaga")` (matches native; avoids the
+  "fixed at 960×544" notice), and compute the destination from the actual screen:
+  `scale = min(screenWidth / GALAGA_SCREEN_W, screenHeight / GALAGA_SCREEN_H)` (= 2),
+  `dstW = 480*scale = 960`, `dstH = 272*scale = 544`, centered `dstX = dstY = 0`; log
+  one line at startup `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`
+  (and warn if the screen is not 960×544 or scale < 1).
+- Crispness: all sprite/atlas/font/canvas textures use `TEXTURE_FILTER_POINT`
+  (Galaga already sets point for the atlas, tall sprites and font; keep the canvas
+  point). Snap the screen-shake offset (`shakeX*scale`, `shakeY*scale`) to whole
+  physical pixels before `DrawTexturePro` so the 2× pixel grid never shifts to
+  half-texels during shake/hit-stop.
+- Native-space overlays: perf HUD, LOADING text and the power-on/off line draw in
+  native 960×544 coordinates scaled ×2 from the PSP 480×272 layout (font sizes
+  56/48, rect 920×216, position ×2), not the old 460×108/28/24 constants. In-canvas
+  UI (pause/options menus, HUD, fades) stays in logical 480×272 and is upscaled 2× by
+  the canvas present.
+- Verification (S12-T7): log `GetScreenWidth()/Height()` = 960×544; capture a 960×544
+  screenshot and assert it is 960×544; probe corners/edges to confirm full coverage
+  (no black borders — sample away from the console's top-left FPS overlay, LL-053);
+  confirm each logical pixel spans a 2×2 block (no blurry intermediate pixels) and
+  text/edges are crisp; confirm shake still moves in whole-pixel steps.
 
 ### S12-T6 — Native CRT post-process (stretch, droppable)
 
@@ -236,8 +282,10 @@ changed yet.
 Device: PCH-1000, fw 3.70 (same test unit; record device/fw/clocks/build id with every
 run). Deploy with `./scripts/deploy.sh install --vpk <vpk> --log-wait=...` from v2d.
 
-1. **Boot/title**: title screen renders with PressStart2P text (glyph positions,
-   point-sampled 2× upscale), sprite atlas, no missing-asset log errors; attract demo
+1. **Boot/title + native resolution**: log shows
+   `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`; title screen
+   renders full-screen with PressStart2P text (glyph positions, point-sampled 2×
+   upscale), sprite atlas, no missing-asset log errors; no black bars or blur; attract demo
    starts after 20 s idle (or `START_SCENE=2` to go straight to stage 1); cross starts
    the game and fires; D-pad + left stick move; pause via Start/Circle opens the menu;
    Resume/Options/Screenshot/Restart/Quit work; options persist across relaunch
@@ -256,13 +304,16 @@ run). Deploy with `./scripts/deploy.sh install --vpk <vpk> --log-wait=...` from 
    tracks`), polyphonic rapid fire (4 aliases) does not cut off, pause/resume music
    works, volume option works; audibility/loop/suspend-resume is a manual listen
    checklist item (state it as manual).
-5. **Screenshots**: pause-menu SCREENSHOT and the perf-auto capture write PNGs to
-   `ux0:data/VLGA00001/capture.png`; compare title/stage/hud against the PSP/desktop
-   reference visually (probe pixels away from the console's top-left FPS-overlay
-   region, LL-053); check `NOATLAS=1` build parity (PSP port saw a 4-pixel glyph
-   sub-texel difference; record whether it reproduces).
+5. **Screenshots + native framing**: pause-menu SCREENSHOT and the perf-auto capture
+   write PNGs to `ux0:data/VLGA00001/capture.png`; assert PNG dimensions are
+   **960×544**; probe corners/edges for full coverage (no black borders, avoiding the
+   console's top-left FPS-overlay region, LL-053) and confirm 2×2 physical-pixel
+   blocks / crisp edges (no bilinear blur); compare title/stage/hud against the
+   PSP/desktop reference visually; check `NOATLAS=1` build parity (PSP port saw a
+   4-pixel glyph sub-texel difference; record whether it reproduces).
 6. **Perf check**: default clocks, `SetTargetFPS(62)` 60 Hz; verify `GetFPS` near 60
-   in stage play and option frame cap toggling does not trigger uncapped stalls.
+   in stage play and option frame cap toggling does not trigger uncapped stalls;
+   screen shake/hit-stop keeps whole-pixel steps at 960×544 (no shimmer).
 7. Record: build id, clocks, VPK check output, raw log excerpts (`DIAG`, `STATE`,
    `AUDIO`, `CloseWindow`, `shutdown`), screenshot paths, any warnings/errors.
 
@@ -301,9 +352,9 @@ run). Deploy with `./scripts/deploy.sh install --vpk <vpk> --log-wait=...` from 
 | S12-T2 | `V2D_AUDIO_MAX_MUSIC` 4→8; update `test_music` registry-limit test; docs | 6 music streams load; unit test updated; memory accounting documented | planned |
 | S12-T3 | Port scaffold `/home/psvita/vita-work/galaga-vita`: sources, CMake+v2d, title `VLGA00001`, `sce_sys`, `APP_FILES` packing, CMake switches, README, local-only assets | VPK builds and `check_vpk.py` 0 errors/warnings; assets resolve from `app0:res/` | planned |
 | S12-T4 | PlayOS Vita shim (`playos/playos.h` + `playos_vita.c`): lifecycle, saves dir, atomic write, log; `SetExitKey(KEY_NULL)` | port compiles with shim; saves/options/hiscore/continue write under `ux0:data/VLGA00001` and persist; Start never exits | planned |
-| S12-T5 | Port source edits: RT inside `BeginDrawing`; `GALAGA_CRT=0` compile-out; frame cap 120→60 Hz; perf HUD 2× scale; asset root/log/screenshot checks | builds cleanly; no shader symbols needed; menu/HUD readable; screenshot file path works | planned |
+| S12-T5 | Port source edits: RT inside `BeginDrawing`; `GALAGA_CRT=0` compile-out; frame cap 120→60 Hz; perf HUD 2× scale in native 960×544; `InitWindow(960,544)` + integer 2× full-screen scale log; point filters + shake pixel snap; asset root/log/screenshot checks | builds cleanly; no shader symbols needed; logs `screen=960x544 logical=480x272 scale=2 dst=960x544 offset=0,0`; menu/HUD readable; full-screen native output; screenshot path works | planned |
 | S12-T6 | (stretch) Native CRT post-process extension in v2d + `Game.cpp` wiring | CRT on/off screenshots differ as expected, 60 fps, host test if core code; else recorded as v1.1 backlog | planned |
-| S12-T7 | Hardware validation: boot/title, controls, pause/options/saves, 60 s DIAG autoplay, 300 s autoplay soak (audio/tex/mem stats), screenshots, NOATLAS parity, frame timing | logs + screenshots recorded with device/fw/clocks/build id; all functional checks pass; no errors/underruns or documented | planned |
+| S12-T7 | Hardware validation: native 960×544 check (log, 960×544 PNG, border probes, 2×2 blocks), boot/title, controls, pause/options/saves, 60 s DIAG autoplay, 300 s autoplay soak (audio/tex/mem stats), screenshots, NOATLAS parity, frame timing | logs + screenshots recorded with device/fw/clocks/build id; native 960×544 full-screen output verified; all functional checks pass; no errors/underruns or documented | planned |
 | S12-T8 | Release v1.1: version bump 1.1.0, release notes, api.md/design/plan/README, LLs, recipes, skill update + install, `v1.1` tag after green checks | `check_release.sh` green; tag on verified tree; skill diff empty; docs updated | planned |
 
 ## Implementation order
@@ -327,6 +378,10 @@ run). Deploy with `./scripts/deploy.sh install --vpk <vpk> --log-wait=...` from 
 - [ ] `/home/psvita/vita-work/galaga-vita` builds a `VLGA00001` VPK that passes
       `check_vpk.py`; assets load from `app0:res/...`; nothing from `res/` or the VPK
       is committed to v2d.
+- [ ] Native **960×544** output confirmed: startup log `screen=960x544 logical=480x272
+      scale=2 dst=960x544 offset=0,0`, screenshots 960×544, full coverage with no black
+      borders, point-filtered 2×2 block crispness, overlays scaled in native space,
+      shake snapped to whole pixels.
 - [ ] Physical Vita run: title → stage 1 playable with pad/stick/Cross, pause menu and
       all 5 items work, options/hiscore/continue/screenshot persist under
       `ux0:data/VLGA00001/`, clean quit (`shutdown: complete`), no crash.
