@@ -534,3 +534,22 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   the bench_suite example target's full relative path (`bench_suite/<name>.vpk`); don't edit a shell script while it runs. If apps stall
   mid-frame with no core dump, test a pre-change binary and `hello_clear` first; never
   reboot/destroy the console from scripts. `[measured: v2d S19]`
+
+## Real-game 2D port validation and developer workflow (from v2d Sprint 20)
+
+- SDL2 2D games port cleanly to the public raylib/v2d 2D surface: map renderer/shapes,
+  timing to `GetTime`/`GetFrameTime` + `SetTargetFPS(60)`, input to keys/gamepad/stick,
+  SDL audio callbacks to generated 48 kHz `Wave`+`LoadSoundFromWave`, logging to
+  `TraceLog`; remove SDL and `vita_runtime_init`. Keep logical 2× coordinates and draw
+  native rectangles at 960×544; replace bitmap fonts with `DrawTextEx(GetFontDefault())`
+  and use `MeasureTextEx` for layout. `[measured: v2d S20 space-invaders]`
+- Use an absolute path from `v2d_user_dir()` for runtime saves/loads: relative reads
+  resolve to `app0:`. Set `SetExitKey(KEY_NULL)` when START is pause and quit via
+  `v2d_request_close()` on SELECT. Log one `GAME` line per second in autoplay builds
+  (fixed seed, compile-time duration, optional blocking screenshots disabled for soak),
+  and verify normal input with VitaCompanion synthetic `press`/`release` (sticks use
+  0..255, centre 128; short commands, `release all`). `[measured: fw 3.70]`
+- Deploying a sibling game project: pass `BUILD_DIR=$PWD/build` to `scripts/deploy.sh`
+  (it reads the title ID from that cache); run `install` after asset changes. Fresh
+  template copies must build a valid VPK via the getting-started commands.
+  `[measured: v2d S20]`

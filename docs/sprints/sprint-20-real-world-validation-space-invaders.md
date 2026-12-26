@@ -1,6 +1,6 @@
 # Sprint 20 — Real-world validation: `space-invaders` on v2d, showcase and getting-started
 
-> Status: planned (2026-12-26) · Depends on: S19 (v1.8.0) · Deliverable: a complete
+> Status: done (2026-12-26) · Depends on: S19 (v1.8.0) · Deliverable: a complete
 > existing 2D game ported to v2d using only public raylib/v2d APIs, native 960×544
 > layout, procedural art/audio, save/log, deterministic autoplay/soak, developer
 > getting-started guide + template polish, hardware evidence, v1.9.0 release
@@ -227,16 +227,52 @@ screenshots for hardware validation.
   count 46 and host tests at 31 unless a library fix adds one (record the count);
   `scripts/check_release.sh` green; commit and annotated tag `v1.9`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `ab3f04e` (v1.8.0 + S20–S21 plans) and the local SDL2 source:
+- **APIs verified:** public 2D surface covers every call the port needs (`InitWindow`,
+  `SetTargetFPS`, `BeginDrawing`/`EndDrawing`, `ClearBackground`, `DrawRectangle`,
+  `DrawTextEx`/`MeasureTextEx`/`GetFontDefault`, `SetExitKey`, `IsKeyDown`/`IsKeyPressed`,
+  `IsGamepadButtonDown`, `GetGamepadAxisMovement`, `LoadSoundFromWave`/`PlaySound`/
+  `SetSoundVolume`/`UnloadSound`, `InitAudioDevice`/`CloseAudioDevice`, `Wave`,
+  `FileExists`/`LoadFileText`/`SaveFileText`/`UnloadFileText`, `LoadTextureFromImage` if
+  needed, `TraceLog`, `TakeScreenshot`, `v2d_request_close`, `v2d_user_dir`,
+  `v2d_audio_stats`/`v2d_memory_stats`/`v2d_texture_get_stats`/`v2d_stats`,
+  `v2d_prof_draw_hud`/`v2d_prof_log`). No library gap expected; none found during
+  implementation.
+- **Plan facts confirmed:** original `space-invaders` is 693 lines, one `src/main.c`,
+  no external assets, 480×272 logical ×2 → 960×544; bitmap 5×7 font; single square-wave
+  callback; SDL gamepad/keyboard; `ux0:data/vitainvaders/log.txt`; states playing/paused/
+  game over (port adds a TITLE state: 0=title, 1=playing, 2=paused, 3=gameover);
+  original `spawn_wave` leaves invaders at (0,0) until first grid step (port calls
+  `set_grid_positions()` at spawn).
+- **Port facts verified on hardware:** title `VINV00001`, `check_vpk.py` 0 errors/0
+  warnings; no SDL/GL/EGL symbols; normal build 60 fps; 9 generated sounds loaded
+  (`xruns=0/underruns=0/clipped=0`); high score at `ux0:data/VINV00001/highscore.txt`
+  via absolute `v2d_user_dir()` path; synthetic VitaCompanion `press`/`release` drives
+  start, fire edge (hold no auto-fire), left stick (screenshot pixel bbox), pause/resume,
+  manual screenshot and SELECT quit; 60 s autoplay + screenshots, 110 s gameover-capture
+  and 20 s profiling/HUD runs clean.
+- **Tooling/documentation friction:** `deploy.sh` reads the title ID from
+  `$BUILD_DIR/CMakeCache.txt`, so sibling projects must pass `BUILD_DIR=$PWD/build`;
+  relative reads resolve to `app0:` so runtime saves need an absolute `v2d_user_dir()`
+  path; these are documented in getting-started/template/recipe/lessons instead of
+  changing the library API. Fresh template copy builds a valid VDK with the
+  getting-started commands.
+- **Console note:** one 300 s soak attempt stalled at t=160 s with no new core dump
+  (same LL-055 display/GPU wait symptom as S19); quit worked, shorter runs completed,
+  and the soak was retried. The retried 300 s soak completed cleanly (17,979 frames, 60.00 fps avg, 0 audio errors, flat 1 MiB CDRAM / 0 MAIN / tex_live=1, 2 gameover/restart cycles, wave 2, high score 910 saved).
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S20-T0 | Sibling port scaffold (`~/vita-work/space-invaders-v2d`, `VINV00001`), SDL removal, v2d platform shim | builds VPK, `check_vpk` clean, launches/exits clean, no SDL/GL | planned |
-| S20-T1 | Native 960×544 layout, shapes/sprites, `DrawTextEx` HUD/menus, screenshots/pixel checks | 960×544 screenshots, layout reviewed, no clipping | planned |
-| S20-T2 | Pad/stick/touch-or-key input edges, generated `Wave` sounds, high-score persistence | manual checklist + autoplay input works; 0 audio errors; save survives restart | planned |
-| S20-T3 | Deterministic `AUTOPLAY` logs, 60 s run, 300 s soak, profiling/HUD check on hardware | logs recorded, ~60 fps, flat memory, 0 audio errors, clean shutdown, no core dumps | planned |
-| S20-T4 | `docs/getting-started.md`, template polish, SDL2→v2d recipe, LL/skill updates | fresh template build valid; docs accurate; skill diff empty | planned |
-| S20-T5 | Any library gap fixes + v1.9.0 release | fixes tested/documented if needed; `check_release.sh` green; tag `v1.9` | planned |
+| S20-T0 | Sibling port scaffold (`~/vita-work/space-invaders-v2d`, `VINV00001`), SDL removal, v2d platform shim | builds VPK, `check_vpk` clean, launches/exits clean, no SDL/GL | done — `CMakeLists.txt` + `src/main.c` (903 lines) + own `sce_sys`; `VINV00001` VPK `check_vpk.py` 0 errors/0 warnings; `InitWindow(960,544)`, `SetExitKey(KEY_NULL)`, `TraceLog` log, `CloseWindow`; no SDL/GL/EGL symbols; clean `shutdown: complete` |
+| S20-T1 | Native 960×544 layout, shapes/sprites, `DrawTextEx` HUD/menus, screenshots/pixel checks | 960×544 screenshots, layout reviewed, no clipping | done — 480×272 logical ×2 native `rect_px` (no RT/letterbox), run-length invader rectangles, `DrawTextEx` title/hint/high-score top bar, score/wave/lives bottom bar, TITLE/PAUSED/GAME OVER overlays; 960×544 `si_title/si_gameplay/si_paused/si_gameover.png` captured and pixel-probed (text/green player bbox/yellow paused/red gameover pixels); stored under `space-invaders-v2d/captures/` |
+| S20-T2 | Pad/stick/touch-or-key input edges, generated `Wave` sounds, high-score persistence | manual checklist + autoplay input works; 0 audio errors; save survives restart | done — synthetic VitaCompanion input verified start, fire edge (one shot per press, hold >1 s no auto-fire, single-bullet/cooldown), left-stick bbox 464..495→203..234 native x (≈−130 logical px for 0.87 s), pause/resume, manual screenshot, SELECT quit; 9 generated 48 kHz mono S16 Wave sounds (`sounds_live=9`, `xruns=underruns=clipped=0`, mix 517/905 normal, 541/1009 60 s); high score `ux0:data/VINV00001/highscore.txt` via absolute `v2d_user_dir()` path, verified 0→70→loaded 70→510; unload before `CloseAudioDevice` |
+| S20-T3 | Deterministic `AUTOPLAY` logs, 60 s run, 300 s soak, profiling/HUD check on hardware | logs recorded, ~60 fps, flat memory, 0 audio errors, clean shutdown, no core dumps | done — compile-time `SPACE_INVADERS_AUTOPLAY`/`_SECONDS`/`_SHOTS`; fixed seed, nearest-target movement, pause/resume, gameover restart, timed clean exit, per-second `GAME` lines; 60 s + shots clean (score 510, wave1, lives1, highscore saved, 0 audio errors, mix 541/1009); 110 s gameover-capture clean (gameover score500 at frame3222, restart, autoplay_done t=110.01, frames6172, 60.00 fps, 0 audio errors); 20 s profiling/HUD: `PROF frame=986 enabled=1 total 16,202/record 1,494/submit 14,430/wait 44 µs`, audio_mix 539/989, input 28, HUD screenshots; 300 s soak completed on retry cleanly: 299 GAME lines fps 59.0–60.0, frame_ms 16.59–16.76, 0 audio errors, CDRAM 1 MiB/32 MiB + MAIN 0/8 MiB + tex_live=1 constant, 2 gameover/restart, wave 2, high score 910, frames=17979 elapsed=300.04 fps=60.00, mix 546/1163, clean shutdown, no new core dumps |
+| S20-T4 | `docs/getting-started.md`, template polish, SDL2→v2d recipe, LL/skill updates | fresh template build valid; docs accurate; skill diff empty | done — `docs/getting-started.md` (10 sections), `templates/v2d_game/README.md` polished (link, BUILD_DIR, paths, exit key, audio/input notes), recipe `docs/recipes/sdl2-to-v2d-port.md` + recipe index, LL-105..LL-110, skill refs updated and installed (repo/install diff empty); fresh template copy built valid `my_game.vpk` (`check_vpk` 0 errors) |
+| S20-T5 | Any library gap fixes + v1.9.0 release | fixes tested/documented if needed; `check_release.sh` green; tag `v1.9` | done — no v2d library/API gap found; port uses only public APIs (ledger 515/630, 29 extensions, 568 docs, host tests 31, default VPKs 46 unchanged); version 1.9.0, release notes v1.9, D-068, plan/README/index/sprints updated, `check_release.sh` green, annotated tag `v1.9` |
 
 ## Implementation order
 
@@ -248,16 +284,16 @@ screenshots for hardware validation.
 
 ## Exit criteria
 
-- [ ] `~/vita-work/space-invaders-v2d` builds a valid `VINV00001` VPK and uses only
+- [x] `~/vita-work/space-invaders-v2d` builds a valid `VINV00001` VPK and uses only
       public raylib/v2d APIs (no SDL/GL/direct GXM); game runs natively at 960×544.
-- [ ] Gameplay, input, generated audio and high-score persistence work on hardware;
+- [x] Gameplay, input, generated audio and high-score persistence work on hardware;
       screenshots and manual checks recorded with device/firmware/clocks/build id.
-- [ ] Deterministic autoplay 60 s and 300 s soak logs show ~60 fps, 0 audio
+- [x] Deterministic autoplay 60 s and 300 s soak logs show ~60 fps, 0 audio
       xruns/underruns/clipped, flat texture/font/memory counters, clean
-      `shutdown: complete`, no new core dumps.
-- [ ] `docs/getting-started.md` works from a fresh template copy; template README and
+      `shutdown: complete`, no new core dumps. Retry completed: 299 GAME lines, 17,979 frames / 300.04 s (60.00 fps avg), 0 audio errors, flat pools, high score 910, clean shutdown; first attempt stalled at t=160 s with no core dump and was recovered/retried.
+- [x] `docs/getting-started.md` works from a fresh template copy; template README and
       recipe updated; LL entries and skill refs installed with diff empty.
-- [ ] Any library gap fixed with tests and ledger/API updates, or explicitly recorded as
+- [x] Any library gap fixed with tests and ledger/API updates, or explicitly recorded as
       none; v1.9.0 release notes, D-065/D-068, plan/README/index/sprints updated,
       `check_release.sh` green, annotated tag `v1.9`.
 
@@ -286,3 +322,27 @@ screenshots for hardware validation.
 - 5×7 bitmap font in the source is replaced by `DrawTextEx` default font at native
   sizes (validates text API and readability); invader/player art remains rectangle
   pixel art, so no external assets are required.
+
+- Implementation notes (2026-12-26): port `~/vita-work/space-invaders-v2d` uses only
+  public raylib/v2d APIs (no v2d source changes; no API/ledger/docs-count change).
+  States: 0=title, 1=playing, 2=paused, 3=gameover. `SetExitKey(KEY_NULL)`; SELECT
+  (`KEY_TAB`) -> `v2d_request_close()`; high score path built from `v2d_user_dir()`.
+  Normal hardware run: 60 fps, 0 audio errors, 9 sounds, synthetic input verified
+  start/fire/stick/pause/resume/screenshot/quit and save/reload (0→70→loaded 70→510).
+  60 s autoplay + shots: `autoplay_done t=60.01`, score 510, wave 1, lives 1,
+  highscore saved, 0 errors, clean shutdown, title/gameplay/paused screenshots 960×544.
+  110 s gameover-capture run: `si_gameover.png` 960×544, gameover score 500 at frame
+  3222, restart, `autoplay_done t=110.01 frames=6172`, 60.00 fps avg, mix 542/1089,
+  0 errors, clean shutdown. 20 s profiling/HUD: `PROF frame=986 enabled=1 total
+  16202/record 1494/submit 14430/wait 44 µs`, audio_mix 539/989, input 28, HUD
+  screenshots saved 960×544. Screenshots copied to `space-invaders-v2d/captures/`.
+  300 s soak: completed on retry cleanly: build `v2d-ab3f04e-20261226T122402Z`, 299 GAME lines (t=1..299), `autoplay_done t=300.01 frames=17979 score=480`, `GAME_EXIT frames=17979 elapsed=300.04 fps=60.00 high_score=910 sounds_live=9 xruns/underruns/clipped=0 mix_us_avg=546 mix_us_max=1163`, per-second fps 59.0–60.0 / frame_ms 16.59–16.76, CDRAM 1,048,576/33,554,432 / MAIN 0/8,388,608 / tex_live=1 constant, 2 gameovers+2 restarts, wave 2, pause/resume, high score 910 saved, clean `shutdown: complete`, no new core dumps. The first soak attempt stalled at t=160 s (frame 9300) mid-frame with no core dump (same display/GPU wait symptom as S19); quit worked, shorter runs completed, and the retry finished cleanly.
+- Five build dirs in the sibling project: `build` (normal), `build-autoplay` (60 s +
+  shots), `build-soak` (300 s, shots off), `build-prof` (GAME_PROFILING, 20 s + shots),
+  `build-shots-go` (110 s + shots for gameover). Build IDs recorded in logs; VPKs all
+  `check_vpk.py` 0 errors/0 warnings.
+- Tooling/docs friction fixed by documentation only: `deploy.sh` needs
+  `BUILD_DIR=$PWD/build` for the sibling title ID; runtime save reads need the absolute
+  `v2d_user_dir()` path (relative reads go to `app0:`); the original SDL `spawn_wave`
+  left invaders at (0,0) until first grid step (port sets positions immediately).
+  Fresh template copy built valid `my_game.vpk` with the getting-started commands.

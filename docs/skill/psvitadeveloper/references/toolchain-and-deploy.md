@@ -59,3 +59,29 @@
 - Template option `-DGAME_PROFILING=ON` forwards `V2D_PROFILING=ON`, shows the built-in
   HUD toggled by SELECT (`KEY_TAB`) and logs `v2d_prof_log()` at exit.
   `[measured: v2d S18]`
+
+## Sibling-game project and template workflow (S20)
+
+- For a game project outside the library tree, copy the game template and pass
+  `-DV2D_DIR=/path/to/v2d`. `v2d_add_vpk` sets `VITA_TITLEID` in the project cache, and
+  `scripts/deploy.sh` reads the title from `$BUILD_DIR/CMakeCache.txt`: pass
+  `BUILD_DIR=$PWD/build` when deploying a sibling project, otherwise it uses the
+  library's `VITD00001` and uploads/launches the wrong app. `[measured: v2d S20]`
+- Template deployment: first run `deploy.sh --no-build --vpk ... --log-wait=10 install`
+  (promotes app dir/assets); later edits only need the fast loop (uploads `eboot.bin`),
+  unless `APP_FILES` changed. `[measured: v2d S20]`
+- A fresh template copy built with the getting-started commands
+  (`cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
+  -DV2D_DIR=... && cmake --build build && check_vpk.py`) produced a valid VPK with 0
+  errors; use this as the smoke check for template/README edits. `[measured: v2d S20]`
+- For repeatable autoplay/soak validation, model the run as separate build trees:
+  `build-autoplay` (`SPACE_INVADERS_AUTOPLAY=ON`, `..._SECONDS=60`, `..._SHOTS=ON`),
+  `build-soak` (300 s, shots OFF), `build-prof` (`GAME_PROFILING=ON`, autoplay 20 s,
+  shots ON). Compile-time duration + deterministic seed makes the app exit cleanly and
+  emit `GAME` lines without a human. Disable automatic screenshots for timing/soak
+  runs: v2d `TakeScreenshot` blocks ~1.6 s and distorts fps averages (a 60 s run with
+  four screenshots logged `fps=13.0` at t=2). `[measured: v2d S20]`
+- For a sibling game's autoplay soak, poll `ux0:/data/<TITLE>/log.txt` over FTP until it
+  contains `event=autoplay_done` and `shutdown: complete` (or use `deploy.sh
+  --log-wait=<duration+5>`); keep the console awake (`screen on`, `nosleep on` commands
+  to 1338) during long runs. `[measured: v2d S20]`

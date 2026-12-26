@@ -163,3 +163,28 @@
 - Touch: front panel sampled; rear opt-in; map active area from `sceTouchGetPanelInfo`
   to 960×544, cap 8 points, front first then rear (id + 16); inactive slots reset.
 - No mouse/gestures on Vita; keep the 2D API surface free of them or stub explicitly.
+
+## Real-game audio and synthetic input testing (S20, space-invaders port)
+
+- Replacing an SDL audio callback that plays square-wave tones: generate 48 kHz S16
+  `Wave` buffers at boot and call `LoadSoundFromWave` (the mixer copies the PCM into
+  the audio heap; mono is upmixed to the stereo `sceAudioOut` port). Keep the original
+  `±amp*7000` sample scale and frequencies/durations per event (9 sounds in the port:
+  fire 880 Hz/40 ms/0.10, step 90 Hz/30 ms/0.05, hit 70 Hz/260 ms/0.14, game over
+  120 Hz/350 ms/0.12, kill 300+row*60 Hz/70 ms/0.12). Reuse one static scratch buffer;
+  call `UnloadSound` for every handle before `CloseAudioDevice()`. Hardware: all 9
+  loaded, `xruns=0 stream_underruns=0 clipped=0`, mix 517–541 µs avg / 905–1009 µs max
+  in normal/autoplay runs. Audibility stays a manual listen check. `[measured: v2d S20]`
+- VitaCompanion 1.11 supports synthetic input on fw 3.70 for automated manual-path
+  verification: `press cross` / `release cross`, button names `select/start/up/right/
+  down/left/l/triangle/circle/x/square`, sticks `press left-stick 0 128` (0..255,
+  128 centre) + `release left-stick`, touches `press front-touch 0 x y` (1920×1088) +
+  `release front-touch 0`, and `release all`. Use short commands (`nc -q 0`) and short
+  chains; a long semicolon chain returns `Error: Too many chained commands.` and does
+  not execute. `nc -q 2` keeps the connection open ~2 s, so a press can last seconds
+  longer than intended. `[measured: v2d S20]`
+- Verify game input without human hands: poll `IsKeyDown` edges (hold fire >1 s to prove
+  one shot per press), move the left stick for ~0.8 s then take a manual screenshot and
+  locate the player's bright-green pixel bounding box (port: center 464..495 native x;
+  after 0.8 s left stick 203..234 = −130 logical px, matching 150 logical px/s).
+  `[measured: fw 3.70]`

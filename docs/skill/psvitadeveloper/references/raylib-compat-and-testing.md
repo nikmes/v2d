@@ -208,3 +208,36 @@
   stall mid-frame with no core dump, test a pre-change binary and a trivial example
   (`hello_clear`) before blaming new code; check for new `psp2core-*` files; never reboot
   or destroy the console via VitaCompanion. `[measured: v2d S19]`
+
+## Real-world 2D game port validation: SDL2 → v2d (S20)
+
+- SDL2→raylib mapping used for `space-invaders`: `SDL_RenderClear/FillRect` →
+  `ClearBackground`/`DrawRectangle`; `SDL_RenderPresent` → `EndDrawing` (wrap in
+  `BeginDrawing`); `SDL_GetTicks/SDL_Delay` → `GetTime`/`GetFrameTime` +
+  `SetTargetFPS(60)`; `SDL_GetKeyboardState`/GameController → `IsKeyDown/IsKeyPressed`,
+  `IsGamepadButtonDown`, `GetGamepadAxisMovement`; SDL audio callback → generated 48 kHz
+  `Wave` + `LoadSoundFromWave`/`PlaySound`; `fopen` log → `TraceLog`. Remove all SDL
+  includes/libs and `vita_runtime_init`. `[measured: v2d S20]`
+- Native layout: a game authored for 480×272 at 2× can keep logical coordinates and
+  draw through a `rect_px` helper multiplying by 2 into the fixed 960×544 framebuffer
+  (no RT/letterbox); replace bitmap fonts with `DrawTextEx(GetFontDefault(), ...)` at
+  native 20–64 px, use `MeasureTextEx` for centering/right alignment, run-length
+  horizontal sprite pixels into rectangles, and draw translucent overlays for
+  title/pause/game-over. Verified 960×544 screenshots and pixel bounding boxes.
+  `[measured: fw 3.70]`
+- Save/path rule found by the port: an absolute `v2d_user_dir()` path is required to
+  read back a file written at runtime; a relative `LoadFileText("highscore.txt")`
+  resolves to `app0:` and fails. Save on game over/exit only when improved; log
+  `HIGHSCORE: loaded N` at boot and `event=highscore score=N saved=1` on write; verified
+  0→70→loaded 70→510 across normal/autoplay launches. `[measured: v2d S20]`
+- Set `SetExitKey(KEY_NULL)` when START is pause; SELECT (`KEY_TAB`) calls
+  `v2d_request_close()`. Synthetic VitaCompanion input (`press`/`release`) verifies the
+  normal input path: start/fire edges (held fire = one shot), left-stick movement,
+  pause/resume, manual screenshot, SELECT quit and clean `shutdown: complete`.
+  `[measured: v2d S20]`
+- Deterministic autoplay mode: fixed seed, one-frame fire/start pulses, move toward
+  nearest alive target, pause/resume injection, restart on game over, clean exit at a
+  compile-time duration, and one machine-readable `GAME` line per second (state, wave,
+  score, lives, alive, fps, frame_ms, audio xruns/underruns/clipped, cdram/main,
+  tex_live, build). 60 s run (shots on): score 510, wave 1, lives 1, 0 audio errors,
+  high score saved, clean shutdown. `[measured: v2d S20]`

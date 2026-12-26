@@ -30,7 +30,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S17](sprint-17-window-input-desktop-gaps.md) | Window/input/desktop gaps: touch gestures, virtual mouse, clipboard, input helpers, paired vibration, window stubs | S16 | done |
 | [S18](sprint-18-profiling-benchmarking-infrastructure.md) | Profiling/benchmarking infrastructure for raylib builds: profiling spans/HUD, bench variants/routes, runner/report tools, tool/plugin detection | S17 | done |
 | [S19](sprint-19-performance-2d-hotpaths.md) | Performance pass: 2D renderer CPU hot paths (shapes, batcher, sprites) | S18 | done |
-| [S20](sprint-20-real-world-validation-space-invaders.md) | Real-world validation: `space-invaders` on v2d, showcase and getting-started | S19 | planned |
+| [S20](sprint-20-real-world-validation-space-invaders.md) | Real-world validation: `space-invaders` on v2d, showcase and getting-started | S19 | done |
 | [S21](sprint-21-native-2d-effects-and-v2-api-freeze.md) | Native 2D post-processing effects and v2.0 API freeze | S20 | planned |
 
 ## Sprint template

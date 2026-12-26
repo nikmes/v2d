@@ -1936,3 +1936,128 @@ VitaCompanion.
 baseline stalled at frame 720); `hello_clear` deploy log (`shutdown: complete`); no
 Dec-26 core dumps in `ux0:/data/`.
 **Action:** `scripts/bench_run.sh`, sprint 19 notes, recipe pitfalls.
+
+### LL-105 — SDL2 → v2d port mapping and native 960×544 presentation
+
+S20 ported `~/vita-work/space-invaders` (693-line SDL2 game, no external assets) to
+`~/vita-work/space-invaders-v2d` (`VINV00001`, 903 lines) using only public raylib/v2d
+APIs: `SDL_RenderClear`/`SDL_RenderFillRect` → `ClearBackground`/`DrawRectangle`;
+`SDL_RenderPresent` → `EndDrawing` inside `BeginDrawing`; `SDL_GetTicks`/`SDL_Delay` →
+`GetTime`/`GetFrameTime` + `SetTargetFPS(60)`; SDL keyboard/controller →
+`IsKeyDown`/`IsKeyPressed`, `IsGamepadButtonDown`, `GetGamepadAxisMovement`; SDL audio
+callback → generated 48 kHz `Wave` + `LoadSoundFromWave`; `fopen` log → `TraceLog`.
+All SDL includes/libs and `vita_runtime_init` were removed; `arm-vita-eabi-nm` finds no
+SDL/GL/EGL symbols. Presentation keeps the original 480×272 logical coordinates
+through a `rect_px` helper that multiplies by 2 into the fixed 960×544 framebuffer (no
+render target, no letterbox); invader pixel rows are run-length merged into rectangles;
+bitmap font replaced by `DrawTextEx(GetFontDefault(), ...)` at native 14–64 px with
+`MeasureTextEx` centering/right alignment; top bar (title/hint/high score), bottom HUD
+(score/wave/lives) and translucent title/pause/game-over overlays. Hardware: 60 fps,
+960×544 screenshots (`si_title.png`, `si_gameplay.png`, `si_paused.png`), title/gameplay
+text pixels and 234 yellow paused-text pixels probe-checked; gameplay player green
+bbox 474..505 native x. **Lesson:** a small SDL_Renderer/SDL_audio game maps directly
+to the public 2D surface; keeping logical coords with a 2× helper gives native 960×544
+pixel art without an RT or shader work. **Evidence:** port `src/main.c`, README,
+`/tmp/si_normal_test.log`, `/tmp/si_title.png` etc. **Action:** `space-invaders-v2d`,
+recipe `docs/recipes/sdl2-to-v2d-port.md`.
+
+### LL-106 — Testing normal input paths with VitaCompanion synthetic input
+
+VitaCompanion 1.11 on fw 3.70 supports synthetic input from the host command port:
+`press cross`/`release cross`, button names `select/start/up/right/down/left/l/r/l1/r1/
+l2/r2/l3/r3/triangle/circle/x/square`, sticks `press left-stick 0 128` (`0..255`, 128
+centre) + `release left-stick`, touches `press front-touch 0 x y` (1920×1088) +
+`release front-touch 0`, and `release all`. Use short single-line connections
+(`printf 'press cross\n' | nc ... -q 0 -w 2`); a long semicolon chain returned
+`Error: Too many chained commands.` and did not execute, while `nc -q 2` blocks ~2 s
+before closing so the synthetic press lasts longer than the following shell sleep
+suggests. Verified the normal (non-autoplay) game path end-to-end: title→playing via
+`press cross`/`release cross`; each press produced one `event=fire` (a >1 s hold did
+not auto-fire; a press while the bullet was active was ignored, matching the original
+single-bullet rule); `press left-stick 0 128` for 0.8 s moved the player from centered
+native x 464..495 to 203..234 (bbox in screenshot; −130 logical px ≈ 150 px/s ×
+0.87 s); `press start` paused (`state=2`) and resumed (`state=1`); `press triangle`
+wrote `si_manual_0.png` 960×544; `press select` called `v2d_request_close()` and shut
+down cleanly. **Lesson:** synthetic input lets an agent exercise the real input path
+(not just autoplay), and screenshot pixel bboxes prove steering numerically.
+**Evidence:** `/tmp/si_normal_test.log`, `/tmp/si_input_test.log`,
+`/tmp/si_input_shot.png`. **Action:** getting-started §7, recipe, skill
+`audio-and-input.md`.
+
+### LL-107 — SDL audio callback to generated 48 kHz Wave sounds
+
+The SDL audio callback's square-wave tones became nine boot-generated 48 kHz S16 mono
+`Wave` buffers loaded with `LoadSoundFromWave`: fire 880 Hz/40 ms/amp 0.10, step
+90 Hz/30 ms/0.05, hit 70 Hz/260 ms/0.14, game over 120 Hz/350 ms/0.12, and five kill
+tones 300+row*60 Hz/70 ms/0.12 (rows 0..4). One static `int16_t` scratch buffer (max
+48,000 frames) is reused because `LoadSoundFromWave` copies PCM into the audio heap;
+sample formula is `±amp*7000` matching the original callback; mono is upmixed by the
+mixer. All nine sounds loaded valid (`AUDIO: ready sounds=9 rate=48000 format=S16
+channels=1`), and hardware runs showed `audio_xruns=0 stream_underruns=0 clipped=0`
+with `mix_us_avg/max` 517/905 µs (normal) and 541/1009 µs (60 s autoplay).
+`GAME_EXIT` logged `sounds_live=9` at shutdown before unload; every sound is unloaded
+before `CloseAudioDevice()`. Audibility remains a manual listen check. **Evidence:**
+port logs `/tmp/si_normal_test.log`, `/tmp/si_autoplay60.log`; source `init_audio` in
+the port. **Action:** port `src/main.c`, getting-started §6, skill `audio-and-input.md`.
+
+### LL-108 — Exit key, absolute save paths and lifecycle details found by the port
+
+Three small game-level requirements surfaced: (1) `SetExitKey(KEY_NULL)` must be called
+after `InitWindow` when START is pause, otherwise pressing START quits the app; SELECT
+(`KEY_TAB`, edge) calls `v2d_request_close()` and `CloseWindow()` logs
+`shutdown: complete`. (2) The high score lives at `ux0:data/VINV00001/highscore.txt`;
+because an unset cwd resolves relative `LoadFileText` to `app0:`, the path is built as
+an absolute string from `v2d_user_dir()`. Loading at boot logged
+`HIGHSCORE: no save ... (starting at 0)` on first launch; game over/exit saved only
+when improved (`event=highscore score=70 saved=1`), the next launch logged
+`HIGHSCORE: loaded 70`, and the autoplay run then saved 510. (3) The original SDL
+`spawn_wave` left invaders at (0,0) until the first grid step; the port calls
+`set_grid_positions()` at wave spawn. **Lesson:** document the exit-key/pause conflict
+and the absolute-save-path rule in every game template/port; a saved score round-trip
+across app launches is the proof. **Evidence:** `/tmp/si_normal_test.log`,
+`/tmp/si_autoplay60.log`, FTP `ux0:/data/VINV00001/highscore.txt`. **Action:** port
+`src/main.c`, getting-started §4/§5/§8, template README, skill `toolchain-and-deploy.md`.
+
+### LL-109 — Deterministic autoplay, state screenshots and 300 s soak for a game
+
+The port adds compile-time `SPACE_INVADERS_AUTOPLAY`, `SPACE_INVADERS_AUTOPLAY_SECONDS`
+and `SPACE_INVADERS_SHOTS` options: fixed random seed (`0x5EA1`), synthetic one-frame
+`fire`/`start` pulses (never held), movement toward the nearest alive invader, one
+pause/resume cycle at ~15 s, restart after game over, clean exit at the configured
+duration (`v2d_request_close` + `event=autoplay_done`), one `GAME` line per second and
+optional state screenshots taken after `EndDrawing` at state-frame thresholds
+(`si_title.png` at 30, `si_gameplay.png` at 60, `si_paused.png` at 30, `si_gameover.png`
+at 30). The 60 s shots run completed at score 510, wave 1, lives 1, 0 audio errors and
+saved high score; `si_title/gameplay/paused` 960×544 screenshots verified (non-bg
+pixels, 234 yellow paused-text pixels, player bbox 474..505). The 110 s shots run
+reached real `event=gameover score=500 wave=1 reason=lives` at frame 3222, captured
+`si_gameover.png` 960×544 (904 red-ish GAME OVER pixels), restarted, and ended
+`autoplay_done t=110.01 frames=6172` at 60.00 fps average, 0 audio errors, clean
+shutdown. Automatic screenshots block ~1.6 s: the 60 s run logged `fps=13.0` at the
+title-shot second, so the soak build uses `SPACE_INVADERS_SHOTS=OFF`.
+**300 s soak result:** retried `build-soak` (`SPACE_INVADERS_SHOTS=OFF`, build `v2d-ab3f04e-20261226T122402Z`) completed cleanly: 299 per-second `GAME` lines (t=1..299), `autoplay_done t=300.01 frames=17979 score=480`, `GAME_EXIT frames=17979 elapsed=300.04 fps=60.00 high_score=910 sounds_live=9 xruns/underruns/clipped=0 mix_us_avg=546/max=1163`; per-second fps 59.0–60.0 and frame_ms 16.59–16.76; CDRAM 1,048,576/33,554,432, MAIN 0/8,388,608 and tex_live=1 constant; 2 gameovers + 2 restarts, wave 2, 1 pause/resume, high score 910 saved; clean shutdown, no new core dumps. The first 300 s attempt stalled mid-frame at t=160 s/frame 9300 with no core dump (LL-055 display/GPU wait symptom); quit worked, shorter runs passed, and the retry completed, so the first attempt is recorded as a console/display-state stall rather than a game bug.
+**Evidence:** `/tmp/si_autoplay60.log`, `/tmp/si_shots_go.log`, `/tmp/si_prof20.log`,
+`space-invaders-v2d/captures/`. **Action:** port `CMakeLists.txt`/`src/main.c`, README,
+getting-started, recipe, skill refs.
+
+### LL-110 — S20 developer workflow friction: sibling deploy and fresh template
+
+Two workflow issues surfaced while building and deploying the sibling game and
+documenting a fresh project. (1) `scripts/deploy.sh` derives the title ID from
+`$BUILD_DIR/CMakeCache.txt`; running it for a sibling project without
+`BUILD_DIR=$PWD/build` uses v2d's `VITD00001` and fails to quit/upload/launch the new
+app. Setting `BUILD_DIR=$PWD/build` fixed install/launch of `VINV00001`; the first
+install must use `deploy.sh ... install` to promote the app directory, while later
+builds use the fast eboot-only loop unless `APP_FILES` changes. (2) A fresh copy of
+`templates/v2d_game` built with the exact getting-started commands
+(`cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
+-DV2D_DIR=/home/psvita/vita-work/v2d && cmake --build build`) produced a valid
+`my_game.vpk` (`check_vpk.py` 0 errors/0 warnings), confirming the guide and template
+README match the tree. No v2d API/library fix was required for the port; runtime save
+reads need an absolute `v2d_user_dir()` path (relative reads go to `app0:`), and
+`SetExitKey(KEY_NULL)` is needed when START pauses. **Lesson:** test a guide by
+following its commands on a fresh copy and record the exact `BUILD_DIR` requirement in
+the template/getting-started docs. **Evidence:** `/tmp/si_install.log`,
+`/tmp/fresh-template-build.log`, `space-invaders-v2d/README.md`,
+`docs/getting-started.md`. **Action:** template README, getting-started, recipe,
+skill `toolchain-and-deploy.md`.
