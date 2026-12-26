@@ -51,10 +51,10 @@ Checked 2026-12-26. Firmware compatibility is the main filter: the test console 
 | **Sony DevKit / Performance Analyzer / Razor / Target Manager** | Proprietary tooling | DevKit hardware + Sony software; never redistribute modules | Deep CPU/GPU traces | Not present here; psp2-tooling wraps the useful parts for Linux on 3.65 |
 | **Vita3K** (`Vita3K/Vita3K`, GPL-2.0) | Emulator | PC | Boots/renders, pixel assertions, draw-count deltas, log order | **Never quote timings**; hides memory/permission/thermal behaviour; timing spread can be hundreds of ms (measured 171–504 ms/frame on a port) |
 
-Related helper in-repo: `tools/vita_hot_order.py` turns a CPU profile into a linker
-fragment that puts the hottest functions at the start of `.text` (no source change; see
-`docs/recipes/vita-benchmark-and-bottleneck-measurement.md` and
-`references/toolchain` in the skill).
+Related helper: the `vita-port` skill's `scripts/vita_hot_order.py` turns a PC-sample CPU
+profile into a linker fragment that puts the hottest functions at the start of `.text`
+(no source change; see `docs/recipes/vita-benchmark-and-bottleneck-measurement.md` and
+the `psvitadeveloper` skill's `profiling-and-benchmarking` reference).
 
 ## 3. Measurement grades
 

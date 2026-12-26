@@ -1,7 +1,7 @@
 # v2d plan
 
 > Status: v1.6.0 released — S00–S17 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`, `v1.6`)
+> `v1.3`, `v1.4`, `v1.5`, `v1.6`); S18 planned (target v1.7)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port.
@@ -45,6 +45,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M8 2D/audio ledger completion | S14–S15 | Shapes texture, image/font gaps (22), wave/stream/processor audio gaps (14), v1.3 + v1.4 |
 | M9 Core/files/system completion | S16 | Data utilities, directory APIs, file callbacks, virtual cwd, modtime, stubs (33), v1.5 |
 | M10 Window/input/desktop completion | S17 | Touch gestures, virtual mouse/cursor, clipboard, input helpers, paired vibration, window stubs (46), v1.6 |
+| M11 Profiling/benchmarking infrastructure | S18 | Profiling spans/HUD, bench variants/routes, runner/report tools, tool detection, hardware baseline, v1.7 |
 
 ## 3. Sprint map
 
@@ -68,6 +69,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S15](sprints/sprint-15-audio-gaps.md) | Audio gaps: wave editing, stream callbacks/processors, sound update | S13 | 14 audio functions, ledger 436/630, v1.4 |
 | [S16](sprints/sprint-16-core-file-system.md) | Core/files/system gaps | S15 | 33 data/file/directory/system functions, ledger 469/630, v1.5 |
 | [S17](sprints/sprint-17-window-input-desktop-gaps.md) | Window/input/desktop gaps | S16 | 46 input/mouse/gesture/clipboard/window functions, ledger 515/630, v1.6 |
+| [S18](sprints/sprint-18-profiling-benchmarking-infrastructure.md) | Profiling and benchmarking infrastructure for raylib builds | S17 | Profiling spans/HUD, bench variants/routes, runner/report tools, tool detection, v1.7 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -135,3 +137,4 @@ open and the reason is written down.
 | S15 | Done |
 | S16 | Done |
 | S17 | Done |
+| S18 | Planned |
