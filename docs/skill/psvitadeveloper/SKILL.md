@@ -305,9 +305,12 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   ~10.4 ms (512) / ~20.3 ms (1024) per buffer; `GetRestSample` 256/768 before a
   `NULL` drain, 0 after; a thread pinned to `SCE_KERNEL_CPU_MASK_USER_1` reads back
   `0x20000`. `[measured: fw 3.70]`
-- Mixer thread pattern: blocking `sceAudioOutOutput` paces the loop; render into a
-  static 512-frame S16 stereo buffer, no logging/allocation/locks in the thread,
-  publish counters via atomics and log from the main thread at close. `[practice]`
+- Mixer thread pattern: blocking `sceAudioOutOutput` paces the loop; render into one
+  of **two** static 512-frame S16 stereo buffers (double-buffer; `sceAudioOutOutput`
+  returns while the submitted grain is still playing — single-buffering corrupts the
+  playing grain and sounds like high-frequency crackle with clean counters, LL-072),
+  no logging/allocation/locks in the thread, publish counters via atomics and log from
+  the main thread at close. `[measured: fw 3.70]`
 - A `__attribute__((weak))` platform-ops reference does **not** extract the platform
   object from a static archive: the link succeeds and audio silently reports "no
   device". Use a strong reference and give host tests a stub. `[measured: fw 3.70]`

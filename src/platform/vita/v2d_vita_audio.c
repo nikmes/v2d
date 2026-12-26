@@ -32,7 +32,10 @@ static struct {
     uint64_t out_last_us;
 } a = { -1, NULL, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
-static int16_t s_mix_buf[V2D_AUDIO_BUFFER_FRAMES * V2D_AUDIO_CHANNELS];
+/* Two grains: sceAudioOutOutput returns while the submitted grain is still being
+ * played, so the mixer must render the next grain into the other buffer. */
+static int16_t s_mix_buf[2][V2D_AUDIO_BUFFER_FRAMES * V2D_AUDIO_CHANNELS]
+    __attribute__((aligned(64)));
 
 static int decode_thread(SceSize args, void *argp)
 {
@@ -65,6 +68,7 @@ static int audio_thread(SceSize args, void *argp)
     }
     a.port = port;
     a.state = 1;
+    int buf_idx = 0;
 
     while (!v2d__audio_stop_requested() && !a.quit) {
         uint64_t t0 = (uint64_t)sceKernelGetProcessTimeWide();
@@ -76,12 +80,14 @@ static int audio_thread(SceSize args, void *argp)
         }
         a.out_last_us = t0;
         a.out_calls++;
+        int16_t *mix = s_mix_buf[buf_idx];
+        buf_idx ^= 1;
         v2d__audio_process_commands();
-        v2d__audio_render(s_mix_buf, V2D_AUDIO_BUFFER_FRAMES);
+        v2d__audio_render(mix, V2D_AUDIO_BUFFER_FRAMES);
         uint64_t t1 = (uint64_t)sceKernelGetProcessTimeWide();
         v2d__audio_record_mix((uint32_t)(t1 - t0));
 
-        int e = sceAudioOutOutput(port, s_mix_buf);
+        int e = sceAudioOutOutput(port, mix);
         if (e >= 0) continue;
 
         v2d__audio_record_output_error();
@@ -94,6 +100,7 @@ static int audio_thread(SceSize args, void *argp)
                                        V2D_AUDIO_SAMPLE_RATE, SCE_AUDIO_OUT_MODE_STEREO);
             if (port >= 0) {
                 a.port = port;
+                buf_idx = 0;
                 v2d__audio_record_reopen();
                 break;
             }

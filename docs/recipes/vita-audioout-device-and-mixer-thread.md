@@ -18,9 +18,10 @@ a physical Vita to confirm port/timing (audibility needs a human listener).
    `sceKernelChangeThreadCpuAffinityMask` is discarded at start (LL-047).
 3. Inside the thread: `sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, 512, 48000,
    SCE_AUDIO_OUT_MODE_STEREO)` (returns the port; config reads back len/freq/mode);
-   loop: drain command ring → render 512 stereo S16 frames into a static buffer →
-   measure render time → `sceAudioOutOutput(port, buf)` (blocks ~10.4 ms per block
-   after the first immediate call) → handle errors by recording a counter, waiting
+   loop: drain command ring → render 512 stereo S16 frames into one of **two**
+   static buffers (alternate each grain) → measure render time →
+   `sceAudioOutOutput(port, buf)` (blocks ~10.4 ms per block after the first immediate
+   call) → handle errors by recording a counter, waiting
    ~250 ms, releasing and reopening the port. Keep logging/allocation/locks out of the
    thread; publish diagnostics via atomics.
 4. Shutdown: set a quit flag/command; on loop exit call
@@ -40,6 +41,9 @@ thread mask `0x20000`; `audio_sound_loading`: 948 buffers in 10.15 s, mix avg 36
 
 **Pitfalls** — grain must be a multiple of 64 (512 is safe; 480 fails `0x80260006`);
 the first `sceAudioOutOutput` returns immediately, so don't average it as a period;
+**double-buffer the grain (LL-072)**: `sceAudioOutOutput` returns while the submitted
+buffer is still playing, so rendering the next grain into the same buffer corrupts
+~90% of every grain (harsh high-frequency noise with 0 xruns/underruns/clipped);
 a weak platform-ops reference silently disables audio on device (LL-042); no
 `InitWindow` dependency is needed for `InitAudioDevice`.
 

@@ -301,3 +301,9 @@ Device PCH-1000 fw 3.70 (same unit), clocks/build id recorded:
 - Native resolution decision: redesign at 960×544 (not 1920×1080 with scale); the
   layout table above is the starting point and exact pixel positions will be confirmed
   by 960×544 captures in S13-T6.
+- 2026-12-26: METracker and Galaga both sounded glitchy/noisy at high frequencies with
+  clean audio counters; root cause was v2d's single output buffer being overwritten
+  while `sceAudioOutOutput` played it. Fixed with double-buffered grains in
+  `v2d_vita_audio.c` (LL-072; recipe + skill updated). Galaga VPK rebuilt with the fix.
+  Also observed: a blocking `TakeScreenshot` (~1.6 s) starves the stream (`under=155`);
+  capture builds only.

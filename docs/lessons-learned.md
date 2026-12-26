@@ -1310,3 +1310,26 @@ all 26 host tests pass. The port's FRAME log now also carries audio telemetry
 **Evidence:** /tmp/galaga_clickfix.log (FRAME lines clip=0 vpeak=0 xruns=0 under=0),
 host 26/26; `tests/test_audio.c` restart-continuity block.
 **Action:** `src/core/v2d_mixer.c`, `tests/test_audio.c`, Galaga `Game.cpp` telemetry.
+
+### LL-072 — v2d audio output must double-buffer `sceAudioOutOutput` grains (continuous noise/crackle with clean counters)
+
+Both the Galaga port and METracker sounded noisy/glitchy on high frequencies while every
+v2d audio counter looked clean (0 xruns, 0 underruns, 0 clipped, cadence `late=0`,
+`max_gap_us≈10.7 ms`, host stream pass-through exact to ±1 LSB). The cause was the mixer
+thread reusing one static output buffer `s_mix_buf[512*2]`: on Vita `sceAudioOutOutput`
+returns while the submitted grain is still being played (the first call returns
+immediately; later calls block only until the *previous* grain finishes), so the next
+`v2d__audio_render` overwrote the grain the hardware was reading. Mixing ~1 ms after
+submit leaves ~9.7 ms of every 10.67 ms grain corrupted; the corrupt samples are
+in-band, so xrun/underrun/clipped counters stay zero and the signal sounds like harsh
+high-frequency hiss/crackle (worse for bright content). Fix: two 64-byte-aligned static
+grains, render into `s_mix_buf[buf_idx]`, submit it, toggle `buf_idx` (the submit then
+waits for the buffer from the previous iteration); reset index 0 after a port reopen.
+The same single-buffer pattern is a known Vita pitfall (SDL's Vita backend and
+VitaKotor2's `AUDIO_DOUBLE_BUFFER` use two buffers for this reason).
+**Evidence:** host `test_audio` stream pass-through / 26/26 green; device METracker log
+`under=0 vclip=0 xr=0 mixmax=1243` before and after (counters cannot detect the race);
+Galaga + METracker both affected; fix in `src/platform/vita/v2d_vita_audio.c` deployed
+to METracker for listening (user confirmation pending).
+**Action:** `src/platform/vita/v2d_vita_audio.c`, recipe
+`vita-audioout-device-and-mixer-thread.md`, skill audio notes.

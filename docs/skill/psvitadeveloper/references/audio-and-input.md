@@ -10,6 +10,13 @@
 - Pacing: the first `sceAudioOutOutput` returns immediately (~0.15 ms); later calls block
   ~10.4 ms per 512-frame buffer (48 kHz) / ~20.3 ms per 1024. Drain with
   `sceAudioOutOutput(port, NULL)` before `ReleasePort`; rest sample drops to 0.
+- **Double-buffer every output grain (LL-072):** `sceAudioOutOutput` returns while the
+  submitted buffer is still being played (it blocks only until the *previous* grain is
+  done). Rendering the next grain into the same buffer overwrites ~90% of a playing
+  grain, producing continuous high-frequency noise/crackle while xruns, underruns,
+  clipped and cadence counters all read clean. Alternate two 64-byte-aligned static
+  buffers (`render(buf[i]); sceAudioOutOutput(port, buf[i]); i ^= 1`). Same pattern as
+  SDL's Vita backend and VitaKotor2's `AUDIO_DOUBLE_BUFFER`. `[measured: v2d S13]`
 - Software mixer: 32 voices, 48 kHz stereo S16; linear resampling `rate*pitch/48000`,
   mono→stereo, equal-power pan, 32-frame attack/release ramps, float accumulate →
   round+saturate S16; loop (whole/range) and oldest-voice steal. Keep the mixer thread
