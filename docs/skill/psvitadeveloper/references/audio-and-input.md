@@ -200,3 +200,26 @@
   consumed key edges (`resetKeyConsumed(Key::FIRE)`) at that transition so a button
   held since the title/START prompt fires on the first playable frame. `[measured:
   Galaga Vita, 60 fps ARCADE after fix]`
+
+## PollInputEvents timing and synthetic press holds (jungle cave port)
+
+- v2d polls once per frame in `BeginDrawing`, but `PollInputEvents()` before the game's
+  input read is the supported zero-latency pattern: `v2d__input_update()` opens the
+  frame's poll slot (`prev<-cur`, edges computed, `polled=1`) when no frame is open,
+  `v2d__input_frame_begin()` then returns 0 so `BeginDrawing` skips its poll, and
+  `EndDrawing` closes the frame. A poll inside an open frame is ignored by the guard.
+  `[measured: fw 3.70, LL-133]`
+- `v2d_set_input_deadzone(0)` disables v2d's default 0.2 stick zeroing so a game's own
+  deadzone/rescale runs unchanged; `SetExitKey(KEY_NULL)` is required when START is a
+  game button (v2d default exit key `KEY_ESCAPE` maps from START). Compile out
+  `SetTargetFPS(0)` — v2d maps fps 0 to uncapped vblank. `[measured: fw 3.70]`
+- VitaCompanion synthetic input: hold action buttons >=0.3-0.6 s (a 0.12 s
+  `press square`/`release square` pair was missed once; 0.6 s broke two pots) and verify
+  through logged game events; `press left-stick 255 128` moved and collected. A guarded
+  title-screen `backPressed` -> `v2d_request_close()` produced `close requested` ->
+  `DONE` -> `shutdown: complete`; the companion then reports the app not running.
+  `[measured: fw 3.70, LL-133]`
+- XM/MOD tracker music has no decoder in v2d (OGG/MP3/WAV/QOA only): render the module
+  to OGG and embed it with `embed_blob.py`; memory: compressed copy (~1.05 MB) + 16 KiB
+  decode scratch are newlib-heap malloc, 64 KiB ring + sound PCM are in the 4 MiB audio
+  block. `[measured: fw 3.70]`

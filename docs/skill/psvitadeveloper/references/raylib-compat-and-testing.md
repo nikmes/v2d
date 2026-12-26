@@ -332,3 +332,31 @@
 - Batch probe frames: combine multiple shader tiles per captured frame and save PNGs
   with `ExportImage` on the already captured `Image`; ~18 blocking reads stalled after
   ~16 s, 8 batched frames completed in 10 s. `[measured: S25, LL-129]`
+
+## PSP raylib sample -> v2d with one shared source tree (jungle cave port)
+
+- Keep the PSP `Makefile` untouched; add `vita/` with a CMake project compiling the same
+  `main.c` against v2d (`V2D_BUILD_EXAMPLES/TESTS OFF`, `V2D_TITLE_ID` directory-scope
+  before `add_subdirectory(v2d)`, `CAVE_VITA=1` + game options target-scope, `v2d_add_vpk`).
+  Guard every shared edit with `#if defined(CAVE_VITA)`/`#if defined(PLATFORM_PSP)`.
+  `[measured: PCH-1000 fw 3.70]`
+- Host API probe: `gcc -fsyntax-only -std=c11 -Wall -Wno-unused-function -I<v2d>/include
+  -I<sample> -include <shim.h> main.c` -> 0 errors/0 warnings before touching the source.
+  Shim list: vsync -> `v2d_set_vblank_interval`, no-op texture format + constants,
+  text-cache create/replay -> `DrawTextEx` table, empty module macros as declarations,
+  light2d API on an RT, counters from `v2d_stats`/`v2d_audio_stats`/`v2d_memory_stats`,
+  save path from `v2d_user_dir()`. `[measured: fw 3.70]`
+- PSP regression evidence: default + scripted builds 0 warnings; PSP-preprocessed source
+  contains 0 Vita tokens (`CAVE_VITA`/`vita_`/`v2d_`); default PSP `EBOOT.PBP` hash
+  unchanged across rebuilds. `[measured: psp_2d_jungle_cave]`
+- Deterministic cross-device check: add a guarded fixed-seed definition (`CAVE_FIXED_SEED`)
+  replacing the time/address boot seed, build scripted test variants on both platforms
+  with the same seed and diff the per-frame gameplay/light log lines; time-derived stats
+  differ. Optional `v2d_screenshot` hooks at pinned frames run after `EndDrawing()`,
+  block for readback, save under `v2d_user_dir()` and must stay out of timing/soak builds.
+  `[measured: fw 3.70]`
+- Verification numbers on PCH-1000: 600-frame fixed-seed run `STATS avg_ms=16.656
+  fps=60.04`, frame logs 16.61-16.76 ms, `COUNT` draws 14384 / verts 996384 / commands
+  14384 / tex_switches 4800 / tex_bytes 2053444, `audio_xruns=0`, `shutdown: complete`,
+  `render targets: live=0`, `textures: live=0`; screenshots 960x544 ~99% non-black.
+  `[measured: fw 3.70, LL-130..LL-132]`

@@ -2495,3 +2495,131 @@ core dumps before/after and remove old spike dumps. **Evidence:**
 `/tmp/s25-bench333-run{1,2,3}.log`, `/tmp/shaders-run5.log`, `/tmp/s25-si-run.log`,
 `/tmp/s25-si-ab-run.log`, `/tmp/s25-si_paused.png`, `/tmp/s25-si_gameplay.png`.
 **Action:** `examples/raylib_shaders`, bench route 23, Space Invaders port, hardware doc.
+
+### LL-130 — One raylib-psp sample source builds for PSP and PS Vita (`CAVE_VITA` guards)
+
+The 4712-line single-file raylib-psp game `psp_2d_jungle_cave` (Creepy Cavern Crawl) was
+ported to PS Vita inside the same sample directory: the PSP `Makefile` stays the PSP build
+and a new `vita/CMakeLists.txt` compiles the **same `main.c`** against v2d 2.2.0. Every
+raylib/2D call, type, enum and constant the game uses already exists in v2d headers; a host
+`gcc -fsyntax-only -Wall` against v2d headers plus a PSP-shim header reported **0 errors /
+0 warnings** before any guard was added. The compatibility layer is small and mechanical:
+`PSP_SetVsync` → `v2d_set_vblank_interval`; `PSP_SetTextureFormat` + `PSP_TEXTURE_*` no-ops
+(v2d uploads RGBA8 with mips; whole texture set ~2.05 MB); `PSP_TextCacheCreate/Replay` → a
+parameter table replayed with `DrawTextEx` (same clamp rule as PSP raylib: size < 10 → 10,
+spacing = size/10); `rlpsp_light2d` reimplemented on a 240x136 RT (LL-132); `psp_counters`
+reimplemented on `v2d_stats`/`v2d_texture_get_stats`/`v2d_audio_stats`/`v2d_memory_stats`;
+`vita_save_path()` → `v2d_user_dir()/intothecaves.sav`. Build gotchas fixed during bring-up:
+file-scope `PSP_MODULE_INFO`/`PSP_MAIN_THREAD_ATTR` stubs must expand to a declaration
+(`extern int cave_vita_..._dummy`), not `((void)0)`, or C rejects the statement at file
+scope; the shared `psp_counters.h` needs `#include <GL/gl.h>` guarded by
+`#if defined(PLATFORM_PSP)` (the PSP CFLAGS define it); the profile header include from
+`vita/` is `../../../../profile` (4 levels, not 3); `V2D_TITLE_ID` is compiled into v2d
+itself (log/`v2d_user_dir()` paths), so `add_compile_definitions(V2D_VITA=1
+V2D_TITLE_ID="${GAME_TITLE_ID}")` must be directory-scope **before**
+`add_subdirectory(v2d)` while `CAVE_*`/`FRAMES`/`VSYNC` stay target-scoped. PSP regression:
+default, `CAVE_TEST` and `TITLE_TEST` builds compile with **0 warnings**; PSP-preprocessed
+`main.c` contains **0** `CAVE_VITA`/`vita_`/`v2d_` tokens; the default PSP `EBOOT.PBP`
+(`efa63504…`) is byte-identical across rebuilds. On PCH-1000 fw 3.70 the VPK boots the title
+screen at 60 fps, synthetic Cross starts a run (`CAVE start run seed=…`), Square breaks pots,
+D-pad/left-stick move and collect, Start does not exit, Circle on the title screen quits
+through `CAVE quit requested` → `DONE` → `shutdown: complete` with `render targets: live=0`
+and `textures: live=0`. **Lesson:** a raylib-psp 2D game shares one `main.c` cleanly with
+v2d when PSP-only APIs are shimmed behind a `CAVE_VITA` define, the title ID is defined
+before the v2d subdirectory, and each platform's loader macros have valid syntax at file
+scope. **Evidence:** `/home/psvita/vita-work/cave-vita-evidence/` (`title_run.log`,
+`capture_clean_run.log`, `interactive_a.log`, `quit_run.log`, `save_roundtrip.log`,
+`psp_build_default.log`, `screenshots/`). **Action:** `vita/` + `docs/sprint-001-psvita-port.md`
+in the sample, recipe `psp-sample-to-v2d-port.md`, skill.
+
+### LL-131 — 480×272 → 960×544 on v2d via two Camera2D projections (no canvas RT)
+
+v2d's framebuffer is fixed at 960×544, which is exactly 2× the game's 480×272 logical
+screen (`VW 240 × S 2`, world `ZOOM 2.25`). Instead of rendering to a 480×272 RT and
+blitting (which would collide with the non-nested `BeginTextureMode` rule when the lightmap
+pass runs), both projections were doubled in place: all screen-space drawing
+(`drawBackdrop`, `drawLighting`, `drawHud`, `drawTitleScreen`, credits) runs under a
+`Camera2D { offset=(0,0), target=(0,0), zoom=2 }`, and `makeCaveCam()` uses
+`offset=(VW*S, VH*S)=(480,272)` and `zoom=ZOOM*2=4.5` — for the same `camTX/camTY` every
+world vertex maps to exactly 2× its PSP position. `v2d_batch_add_quad_fast()` →
+`batch_emit_quad_prepared()` applies the active camera to every fast quad (solid rects,
+sprites, `DrawTexturePro`, text glyphs) and gradients use the same camera path in
+`v2d_batch_add_quad_verts()`, so no draw call coordinates were edited; camera logic
+(dead-zone margins as view fractions, clamping, snapping, culling, `buildFrameLights`)
+stays in logical units. At `ZOOM 2.25` a world art texel (12/18 logical px) becomes exactly
+3 physical px, a tile 54×54, the player 54×72; `floorf` sprite placement and the 1/ZOOM camera
+snap carry over (snap steps are 2 physical px, texel pattern stays stable). Probe on a
+gameplay screenshot: the HUD panel's 1-logical-px border is 2 physical px thick
+(rows y=12 and y=13 identical, y=11/14 different); all 14 screenshots are 960×544 with
+~99% non-black coverage (full-screen fill, no letterbox). v2d's `v2d_batch_new_scene()`
+(called by `gxm_apply_scene_state()` on both `BeginTextureMode` and `EndTextureMode`)
+clears the batch camera and batch blend — the lightmap shim re-applies the 2× screen camera
+after `EndTextureMode` (LL-132). **Lesson:** double Camera2D projections beat a canvas RT
+for integer 2× pixel-art upscales on v2d when a mid-frame RT pass is needed; verify the
+scale with a 1-px logical border probe and a world texel/tile measurement. **Evidence:**
+`capture_clean_run.log` (`STATS avg_ms=16.656 fps=60.04`, frame ms 16.61–16.76,
+`COUNT … draws=14384 verts=996384 commands=14384 tex_switches=4800 tex_bytes=2053444`),
+`screenshots/cave_gp_000.png`, `cave_title_005.png`, probes in the sprint doc. **Action:**
+`main.c` (`makeCaveCam`, frame draw block), `vita/vita_compat.c` (`vita_screen_camera`),
+recipe, skill.
+
+### LL-132 — PSP `rlpsp_light2d` semantics on a v2d render target (premultiplied additive + multiply)
+
+The PSP lightmap helper was reimplemented behind the same API/struct fields
+(`PspLight2DTarget`, `PspLight2D`, `rlpspLoadLight2DTarget`/`Begin`/`Draw`/`End`/`Unload`)
+so the game's lighting code stayed untouched: `LoadRenderTexture(240,136)` (downscale 2 of
+the 480×272 logical screen; 130,560 B colour + 163,840 B depth), a 64×64 white-RGB texture
+with alpha `(1-d)^2` (bilinear, clamp), `Begin` = `BeginTextureMode` +
+`ClearBackground(ambient)` (alpha 255) + `BLEND_ADDITIVE`, `Draw` = falloff quads at
+`(pos-r)/downscale`, size `2r/downscale`, tinted `light.color`, `End` = `EndTextureMode` →
+re-apply the 2× screen camera → `BeginBlendMode(BLEND_MULTIPLIED)` → full logical
+`(0,0,480,272)` draw of the RT → `EndBlendMode`. Two v2d facts make this exact without
+shaders: (a) uploaded RGBA8 textures are premultiplied (`premultiply_rgba()`), and ADDITIVE
+is `(ONE, ONE)`, so the alpha-falloff texture adds `alpha*color` — equivalent to raylib's
+additive `(SRC_ALPHA, ONE)`; (b) ambient alpha 255 keeps the lightmap opaque through
+desired ONE/ONE additive accumulation, so `BLEND_MULTIPLIED` (`DST_COLOR, 1-SRC_ALPHA`)
+computes `src*dst`, matching PSP's `glBlendFunc(GL_ZERO, GL_SRC_COLOR)`. Only one RT switch
+per frame is used (display scenes limit 8, max 7 switches; RT `scenesPerFrame=2`); never
+nest `BeginTextureMode`. Boot log:
+`LIGHT2D target 240x136 downscale=2 ready=1 fallback=0` and
+`CAVE lights ready=1 240x136 downscale=2 fallback=0 lights=44 glow=65540`; pixel probes on
+`cave_gp_000.png`: lamp pool centre luminance 237 vs dark bottom 19 (~12.7×), torch 204,
+title torch glow 97 vs dark background 25 (~3.8×). `CAVE_LIGHTS=0` builds/runs cleanly (control
+arm). **Lesson:** v2d's premultiplied pipeline makes alpha-ramp additivity and opaque
+multiply compositing map 1:1 to raylib/PSP lightmap math; the only extra work is restoring
+the camera after the RT scene switch. **Evidence:**
+`/home/psvita/vita-work/cave-vita-evidence/capture_run.log`,
+`capture_clean_run.log`, `screenshots/cave_gp_000.png`, `cave_title_005.png`. **Action:**
+`vita/rlpsp_light2d_vita.c`, `vita/include/platforms/rlpsp_light2d.h`, recipe, skill.
+
+### LL-133 — Input polling, exit key, title-ID save dir and synthetic press timing
+
+v2d polls input once per frame inside `BeginDrawing`, but `PollInputEvents()` called at loop
+top (before the game's `readInput()`, outside any open frame) is the supported zero-latency
+pattern: `v2d__input_update()` opens the frame's poll slot (`prev←cur`, edges computed,
+`polled=1`), `v2d__input_frame_begin()` then returns 0 so `BeginDrawing` skips its own poll,
+and `EndDrawing` closes the frame. `InitWindow` polls once at init. The game calls
+`PollInputEvents()` before `readInput()` (guarded `CAVE_VITA`) and
+`v2d_set_input_deadzone(0.0f)` after `InitWindow` (accepted, clamped 0..0.9, disables v2d's
+0.2 zeroing so the game's own 0.30 deadzone + rescale runs unchanged; analog stick
+`press left-stick 255 128` moved and collected pickups). `SetExitKey(KEY_NULL)` is
+mandatory when START is a game button: v2d's default exit key is `KEY_ESCAPE`, mapped from
+`V2D_PAD_START`/`GAMEPAD_BUTTON_MIDDLE_RIGHT`, and `WindowShouldClose()` includes
+`v2d__input_exit_requested()`. `SetTargetFPS(0)` sets vblank interval 0 (uncapped) and
+undoes `PSP_SetVsync`; keep `v2d_set_vblank_interval(1)` only. Saves go under
+`v2d_user_dir()` = `ux0:data/<V2D_TITLE_ID>` (created by `v2d__ensure_data_dir()` in
+`v2d__log_init()` at `InitWindow`); the title ID must be compiled into v2d
+(`V2D_TITLE_ID` before `add_subdirectory`). Round-trip check: FTP-seeded
+`intothecaves.sav` (ints 1234,7) → boot log `CAVE highscore loaded score=1234 cave=7`, title
+screenshot `BEST 001234`, high-score screen `001234 / BEST CAVE 07`, clean exit
+`CAVE highscore saved score=1234 cave=7`. Synthetic input via VitaCompanion: a `press
+square` + `release square` pair with a 0.12 s hold was missed once while a 0.6 s hold fired
+two shots and broke two pots — use ≥0.3–0.6 s holds for action buttons and verify through
+logged game events (not just "Input pressed"); `press circle` on the title screen produced
+`CAVE quit requested` → `close requested` → stats → `DONE` → `shutdown: complete` and the
+companion then reported the app not running. **Lesson:** put `PollInputEvents()` in front
+of the game's input read, disable the duplicate deadzone, clear the exit key, seed test
+saves via FTP, and hold synthetic presses long enough to be sampled. **Evidence:**
+`interactive_a.log`, `interactive_b.log`, `quit_run.log`, `save_roundtrip.log`,
+`screenshots/cave_highscore_115_saved.png`, `cave_title_005_saved.png`. **Action:**
+`vita/vita_compat.c`, `main.c` guards, recipe, skill.

@@ -85,3 +85,23 @@
   contains `event=autoplay_done` and `shutdown: complete` (or use `deploy.sh
   --log-wait=<duration+5>`); keep the console awake (`screen on`, `nosleep on` commands
   to 1338) during long runs. `[measured: v2d S20]`
+
+## Dual PSP/Vita build from one checkout (jungle cave port)
+
+- Keep the PSP `Makefile` in the sample directory; add `vita/CMakeLists.txt` +
+  `vita/CMakePresets.json` building the same `main.c` against v2d via `V2D_DIR` (cache or
+  env, fatal error if unset). `V2D_BUILD_EXAMPLES OFF`, `V2D_BUILD_TESTS OFF`,
+  `add_compile_definitions(V2D_VITA=1 V2D_TITLE_ID="${GAME_TITLE_ID}")` before
+  `add_subdirectory`, target-scoped `CAVE_VITA=1`/`FRAMES`/`VSYNC`/options, link v2d plus
+  the Sce stubs, `v2d_add_vpk`. Build dir `build-vita/` is covered by the repo's
+  `build-*/` ignore. `[measured: psp_2d_jungle_cave]`
+- Include paths: `-I <sample_dir>` (shared `vita_compat.h`), `-I <sample>/vita/include`
+  (shadow platform headers such as `platforms/rlpsp_light2d.h`), the profile helper
+  directory, and the generated audio header directory. Quoted includes resolve first in
+  the including file's directory, so a shared header next to `main.c` cannot be shadowed
+  by `-I` — guard its platform includes instead. `[measured: LL-130]`
+- `deploy.sh` reads `VITA_TITLEID` from `$BUILD_DIR/CMakeCache.txt`: pass `BUILD_DIR`
+  for a project outside the v2d tree; `install` first, fast loop after; separate build
+  dirs per variant (e.g. title-shot and capture builds). `v2d_screenshot` (via
+  `TakeScreenshot`) must run after `EndDrawing()`, blocks for readback and writes relative
+  names to `v2d_user_dir()`. `[measured: fw 3.70]`

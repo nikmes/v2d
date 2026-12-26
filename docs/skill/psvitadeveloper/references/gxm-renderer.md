@@ -234,3 +234,27 @@
   at run close into a 16 KiB frame uniform ring, and flush the active run before a
   uniform/texture/location change. Defer program release via the frame fence. `[measured:
   S25, LL-128]`
+
+## 2x logical scaling and PSP lightmaps on v2d RTs (jungle cave port)
+
+- Fixed 960x544 screen with a 480x272 logical game: use a screen-space Camera2D
+  (`offset=0, target=0, zoom=2`) for HUD/backdrop/title/lightmap composite and a world
+  Camera2D with `offset=(VW*S,VH*S)` and `zoom=ZOOM*2` (e.g. 4.5 at ZOOM 2.25); every
+  world point maps to exactly 2x its PSP position. Camera2D transforms all quads
+  (sprites, rotated sprites, `DrawTexturePro`, gradients, text glyphs); `floorf` sprite
+  placement and 1/ZOOM camera snap stay logical. Verified: 1-logical-px HUD border = 2
+  physical px; tile 12 logical = 54 px; art texel 3 px; 60 fps. `[measured: PCH-1000 fw
+  3.70, LL-131]`
+- `v2d_batch_new_scene()` is called by `gxm_apply_scene_state()` on both
+  `BeginTextureMode` and `EndTextureMode`: it zeroes the batch camera/scissor/run and
+  resets batch blend to ALPHA (global blend state survives and re-applies on next draw).
+  Re-apply the screen camera after `EndTextureMode`; set blends explicitly. `[measured:
+  fw 3.70]`
+- Premultiplied uploads + ADDITIVE `(ONE, ONE)`: a white-RGB texture with alpha ramp adds
+  `alpha*color` (raylib `SRC_ALPHA, ONE` equivalent). Clearing an RT to an opaque ambient
+  (alpha 255) keeps it opaque under ONE/ONE additive, so MULTIPLIED (`DST_COLOR,
+  1-SRC_ALPHA`) computes `src*dst`. This reproduces the PSP lightmap exactly: 240x136 RT
+  (logical/downscale), 64x64 falloff `(1-d)^2`, falloff quads at logical/downscale,
+  composite back at (0,0,480,272) logical. One RT switch per frame (display 8 scenes, max
+  7 switches; RT scenesPerFrame 2); never nest. Probe: lamp pool lum 237 vs dark 19,
+  title torch glow 97 vs dark 25. `[measured: fw 3.70, LL-132]`

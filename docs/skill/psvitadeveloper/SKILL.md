@@ -411,6 +411,15 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
 - Audio: weak platform-ops references in a static lib silently disable the device;
   make them strong and stub them in host tests.
 
+- raylib-psp -> v2d shared source: file-scope PSP module macros stubbed as `((void)0)`
+  fail C syntax; use declarations. Also set `V2D_TITLE_ID` before `add_subdirectory(v2d)`
+  or logs/saves go to the default title ID. `[measured: fw 3.70, LL-130]`
+- v2d Camera2D scales text glyphs too, so a 2x screen camera scales HUD/title text
+  without changing draw calls; remember RT scene switches clear the camera. `[measured:
+  fw 3.70, LL-131]`
+- Synthetic press/release shorter than ~0.3 s can be missed by the frame poll; hold
+  action buttons and check game-event logs. `[measured: fw 3.70, LL-133]`
+
 ## Reference files
 
 - [references/hardware.md](references/hardware.md) — Vita CPU/memory/GPU/audio limits and
@@ -671,3 +680,53 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   default program. Keep probe apps to a few batched frames + `ExportImage` from captured
   images — ~18 blocking `LoadImageFromScreen` reads can hit the console stall. `[measured:
   PCH-1000 fw 3.70, v2d S25, LL-129]`
+
+## Sharing one raylib-psp game source between PSP and PS Vita (from the jungle cave port)
+
+- One checkout, two builds: leave the PSP `Makefile` untouched and add a `vita/` CMake
+  project that compiles the same `main.c` against v2d. Guard every shared-file edit with
+  `#if defined(CAVE_VITA)` (`#if defined(PLATFORM_PSP)` for PSP-only includes/blocks); the
+  PSP preprocessed source must contain no Vita tokens and the PSP build must stay
+  0-warning. `[measured: psp_2d_jungle_cave port, PCH-1000 fw 3.70]`
+- Survey first: a host `gcc -fsyntax-only -Wall` of the game against v2d headers plus a
+  PSP-symbol shim reported 0 errors/0 warnings for a 4712-line raylib-psp 2D game; the
+  port needed only shims (`PSP_SetVsync` -> `v2d_set_vblank_interval`, no-op
+  `PSP_SetTextureFormat`, text-cache table -> `DrawTextEx`, `rlpsp_light2d` and
+  `psp_counters` reimplemented on v2d stats), no gameplay or draw-call edits.
+  `[measured: fw 3.70]`
+- Shim pitfalls: file-scope PSP module macros must expand to declarations
+  (`extern int ...`), not `((void)0)` (invalid C at file scope); guard `<GL/gl.h>` in
+  shared headers with `PLATFORM_PSP`; `V2D_TITLE_ID` compiles into v2d's
+  `v2d_user_dir()`/log paths, so define it directory-scope **before**
+  `add_subdirectory(v2d)`, and keep `CAVE_*`/`FRAMES`/`VSYNC` target-scoped.
+  `[measured: fw 3.70, LL-130]`
+- 480x272 logical -> 960x544 on v2d without a canvas RT: double both Camera2D
+  projections — screen-space draws under `{offset=(0,0),target=(0,0),zoom=2}`, world
+  camera `offset=(VW*S,VH*S)`, `zoom=ZOOM*2`. v2d's Camera2D transforms every quad
+  (sprites, gradients, `DrawTexturePro`, text glyphs), so no draw coordinates change; a
+  1-logical-px HUD border rendered 2 physical px, world art texels 3 px, steady 60 fps
+  (`STATS avg_ms=16.656`). `[measured: fw 3.70, LL-131]`
+- `BeginTextureMode`/`EndTextureMode` call `v2d_batch_new_scene()`, clearing the batch
+  camera and batch blend; a lightmap shim must re-`BeginMode2D(screen_camera)` after
+  `EndTextureMode` and set blends explicitly. `[measured: fw 3.70]`
+- PSP `rlpsp_light2d` on a v2d RT: 240x136 RT, white-RGB alpha `(1-d)^2` falloff, opaque
+  `ClearBackground(ambient)` + ADDITIVE `(ONE, ONE)` (v2d premultiplied textures make it
+  alpha-weighted, equivalent to raylib `SRC_ALPHA, ONE`), then MULTIPLIED
+  `(DST_COLOR, 1-SRC_ALPHA)` = `src*dst`; one RT switch per frame; pixel probes: lamp
+  pool luminance 237 vs dark 19, title torch glow 97 vs dark 25. `[measured: fw 3.70,
+  LL-132]`
+- Input/save/lifecycle: `PollInputEvents()` immediately before the game's input read is
+  the frame's single poll (`BeginDrawing` then skips its own; edges fresh,
+  zero-latency); `v2d_set_input_deadzone(0)` when the game has its own deadzone;
+  `SetExitKey(KEY_NULL)` when START is a game button (default exit key is START);
+  compile out `SetTargetFPS(0)` (v2d treats 0 as uncapped) and keep
+  `v2d_set_vblank_interval(1)`; saves use `v2d_user_dir()/...` (directory created at
+  `InitWindow`). `[measured: fw 3.70, LL-133]`
+- Tracker music: v2d decodes OGG/MP3/WAV/QOA only (no XM/MOD); render the module to OGG,
+  embed it with `embed_blob.py` and keep the PSP XM branch under the guard. The
+  compressed copy + 16 KiB decode scratch are newlib-heap malloc; the 64 KiB stream ring
+  and sound PCM live in the 4 MiB audio block. `[measured: fw 3.70]`
+- Synthetic input: hold action presses >=0.3-0.6 s and verify through logged game events
+  (a 0.12 s press/release pair was missed once; a 0.6 s hold fired two shots and broke
+  two pots). Circle on the title screen as a guarded quit path produced `close
+  requested` -> `DONE` -> `shutdown: complete`. `[measured: fw 3.70]`

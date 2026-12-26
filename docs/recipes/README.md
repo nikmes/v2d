@@ -55,3 +55,4 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 - **Verify** — how to prove it worked (log line, test, pixel value, measurement).
 - **Pitfalls** — what failed and why (link the lesson).
 - [raylib-compat-port-gaps-and-playos-shim.md](raylib-compat-port-gaps-and-playos-shim.md) — closing raylib 2D gaps found by a real port (font-page `DrawTexturePro`, shared-PCM sound aliases, music stream cap), PlayOS-style Vita shim + exit-key trap, RT ordering/frame-cap/native 2x output, verification checklist (LL-060..LL-065).
+- [psp-sample-to-v2d-port.md](psp-sample-to-v2d-port.md) — port a raylib-psp 2D game to v2d from one shared source tree (CAVE_VITA guards, compat shims, 2x Camera2D scaling, lightmap RT, XM→OGG, input/save; LL-130..LL-133).
