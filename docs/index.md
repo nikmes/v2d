@@ -27,6 +27,6 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
 - [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
-- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S23)
+- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S24)
 
-Status: v2.1.0 released (Sprints 00–23 done, hardware-verified); API frozen for v2.x.
+Status: v2.1.0 released (Sprints 00–23 done, hardware-verified); S24 planned (v2.1.1 transitions/grading in the Galaga and Space Invaders ports).

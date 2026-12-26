@@ -1,14 +1,15 @@
 # v2d plan
 
 > Status: v2.1.0 released — S00–S23 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`, `v2.1`);
-> v2.x API frozen
+> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`, `v2.1`); S24 planned
+> (v2.1.1 transitions/grading in the Galaga/Space Invaders ports); v2.x API frozen
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
 > complete game port (space-invaders-v2d) + getting-started; v2.0 adds native 2D effects and freezes the API;
 > v2.0.1 wires the effects into the Galaga port, measures effect fill cost and verifies chained passes;
-> v2.1 adds additive transition/colour-grade APIs and a benchmarked low-res CRT path.
+> v2.1 adds additive transition/colour-grade APIs and a benchmarked low-res CRT path;
+> v2.1.1 wires them into the real ports with hardware verification.
 
 ## 1. Goal and success criteria
 
@@ -55,6 +56,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M14 Native 2D effects + v2.0 API freeze | S21 | Effect shader/pass (scanlines/vignette/CRT/desaturate/pixelate), pixel verification, API stability policy, v2.0 |
 | M15 Effect ports, fill benchmark + chained passes | S22 | Galaga native CRT wiring, bench effect/chain routes, focused-mode hardware runs, v2.0.1 |
 | M16 Effects 2.1: transitions, grading, low-res path | S23 | Additive transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
+| M17 Transitions/grading in real ports | S24 | Galaga + Space Invaders scene transitions and grade, hardware validation, v2.1.1 |
 
 ## 3. Sprint map
 
@@ -84,6 +86,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S21](sprints/sprint-21-native-2d-effects-and-v2-api-freeze.md) | Native 2D post-processing effects and v2.0 API freeze | S20 | Built-in effect pass + shader, pixel verification, API stability policy, v2.0 |
 | [S22](sprints/sprint-22-effect-ports-and-fill-benchmark.md) | Effect pass in real ports, fill-cost benchmark and chained passes | S21 | Galaga native CRT, bench effect/chain routes, chained-pass probes, v2.0.1 |
 | [S23](sprints/sprint-23-effects-2-transitions-and-grading.md) | Effects 2.1: transitions, colour grading and low-res effect path | S22 | Transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
+| [S24](sprints/sprint-24-transitions-and-grading-in-ports.md) | Transitions and colour grading in the real ports | S23 | Galaga/Space Invaders scene transitions + grade, hardware validation, v2.1.1 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -157,3 +160,4 @@ open and the reason is written down.
 | S21 | Done |
 | S22 | Done |
 | S23 | Done |
+| S24 | Planned |

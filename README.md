@@ -5,7 +5,7 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** v2.1.0 — sprints 00–23 complete; v2.x API frozen (additive transition/grade extensions + semver policy) — native SceGxm bring-up, runtime shader compilation
+**Status:** v2.1.0 — sprints 00–23 complete; S24 planned (v2.1.1 transitions/grading in Galaga/Space Invaders); v2.x API frozen — native SceGxm bring-up, runtime shader compilation
 with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
 pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
 quad submit), raylib 2D shapes, Camera2D, math/colour helpers, pixel-exact stencil
@@ -42,7 +42,7 @@ and sprint plans are in [`docs/`](docs/index.md).
 | [`docs/release-notes-v2.1.md`](docs/release-notes-v2.1.md) | v2.1 transitions, colour grading and low-res CRT benchmark |
 | [`docs/hardware.md`](docs/hardware.md) | PS Vita hardware limits and measured costs that drive the design |
 | [`docs/profiling-and-benchmarking.md`](docs/profiling-and-benchmarking.md) | Profiling/benchmarking methodology and PS Vita tools/plugins catalog |
-| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S23, all done) |
+| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S24; S00–S23 done, S24 planned) |
 
 ## Build
 
