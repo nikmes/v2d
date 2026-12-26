@@ -616,6 +616,150 @@ int main(void)
         CHECK(st.sounds_live == 0 && st.mem_used == 0);
     }
 
+    /* ---- AudioStream push API (S13) ---- */
+    reset_audio();
+    {
+        SetAudioStreamBufferSizeDefault(1024);
+        AudioStream st = LoadAudioStream(48000, 16, 2);
+        CHECK(IsAudioStreamValid(st));
+        CHECK(st.processor == NULL);
+        CHECK(st.sampleRate == 48000 && st.sampleSize == 16 && st.channels == 2);
+        CHECK(IsAudioStreamProcessed(st));
+        CHECK(!IsAudioStreamPlaying(st));
+        CHECK(!IsAudioStreamValid(LoadAudioStream(48000, 8, 2)));
+        CHECK(!IsAudioStreamValid(LoadAudioStream(0, 16, 2)));
+        CHECK(!IsAudioStreamValid(LoadAudioStream(48000, 16, 3)));
+        AudioStream zero = { 0 };
+        CHECK(!IsAudioStreamValid(zero));
+        CHECK(!IsAudioStreamProcessed(zero));
+        CHECK(!IsAudioStreamPlaying(zero));
+
+        static int16_t buf[1024 * 2];
+        for (int i = 0; i < 1024 * 2; i++) buf[i] = 1000;
+        UpdateAudioStream(st, buf, 1024);
+        CHECK(IsAudioStreamProcessed(st)); /* free 3072 >= 1024 */
+        UpdateAudioStream(st, buf, 1024);
+        UpdateAudioStream(st, buf, 1024);
+        CHECK(IsAudioStreamProcessed(st)); /* free 1024 */
+        UpdateAudioStream(st, buf, 1024);  /* ring full: 4096 frames */
+        CHECK(!IsAudioStreamProcessed(st));
+        UpdateAudioStream(st, buf, 1024);  /* dropped, ring stays full */
+        CHECK(!IsAudioStreamProcessed(st));
+        render(64);
+        CHECK(s_out[0] == 0); /* not playing yet; ring stays full until Play */
+        CHECK(!IsAudioStreamProcessed(st));
+        UnloadAudioStream(st);
+        CHECK(!IsAudioStreamValid(st));
+
+        /* Play with ramp, pause/resume continuity, volume, underrun+recovery */
+        st = LoadAudioStream(48000, 16, 2);
+        CHECK(IsAudioStreamValid(st));
+        UpdateAudioStream(st, buf, 1024);
+        PlayAudioStream(st);
+        CHECK(IsAudioStreamPlaying(st));
+        render(64);
+        const float sbase = 1000.0f * 0.70710678f;
+        CHECK(s_out[0] == s16_round(sbase * (1.0f / 32.0f)));
+        CHECK(s_out[1] == s16_round(sbase * (1.0f / 32.0f)));
+        CHECK(s_out[31 * 2] == s16_round(sbase));
+        CHECK(s_out[40 * 2] == 707 && s_out[40 * 2 + 1] == 707);
+        PauseAudioStream(st);
+        CHECK(!IsAudioStreamPlaying(st));
+        render(16);
+        for (int i = 0; i < 16 * 2; i++) CHECK(s_out[i] == 0);
+        ResumeAudioStream(st);
+        CHECK(IsAudioStreamPlaying(st));
+        render(16);
+        CHECK(s_out[0] == 707 && s_out[1] == 707);
+        SetAudioStreamVolume(st, 0.5f);
+        render(32);
+        CHECK(s_out[10 * 2] == s16_round(sbase * 0.5f));
+        SetAudioStreamVolume(st, 1.0f);
+        render(1024); /* starves: 1024 source frames consumed by now */
+        V2dAudioStats ust;
+        v2d_audio_stats(&ust);
+        CHECK(ust.streams_live == 1);
+        CHECK(ust.stream_underruns >= 1);
+        uint32_t ur_before = ust.stream_underruns;
+        UpdateAudioStream(st, buf, 64);
+        render(32);
+        CHECK(s_out[0] != 0); /* recovers after refill */
+        render(24);
+        v2d_audio_stats(&ust);
+        CHECK(ust.stream_underruns == ur_before); /* data present: no new underrun */
+
+        /* Stop resets positions and state; restart plays from frame 0 */
+        StopAudioStream(st);
+        CHECK(!IsAudioStreamPlaying(st));
+        render(64);
+        for (int i = 0; i < 64 * 2; i++) CHECK(s_out[i] == 0);
+        CHECK(IsAudioStreamProcessed(st));
+        UpdateAudioStream(st, buf, 1024);
+        PlayAudioStream(st);
+        CHECK(IsAudioStreamPlaying(st));
+        render(8);
+        CHECK(s_out[0] == s16_round(sbase * (1.0f / 32.0f)));
+        UnloadAudioStream(st); /* unload while playing */
+        CHECK(!IsAudioStreamValid(st));
+        render(16);
+        for (int i = 0; i < 16 * 2; i++) CHECK(s_out[i] == 0);
+        v2d_audio_stats(&ust);
+        CHECK(ust.streams_live == 0 && ust.voices_active == 0 && ust.mem_used == 0);
+
+        /* Registry limit, ring memory, slot reuse and stale handles */
+        AudioStream four[V2D_AUDIO_MAX_STREAMS];
+        for (int i = 0; i < V2D_AUDIO_MAX_STREAMS; i++) {
+            four[i] = LoadAudioStream(48000, 16, 2);
+            CHECK(IsAudioStreamValid(four[i]));
+        }
+        AudioStream fifth = LoadAudioStream(48000, 16, 2);
+        CHECK(!IsAudioStreamValid(fifth));
+        v2d_audio_stats(&ust);
+        CHECK(ust.streams_live == V2D_AUDIO_MAX_STREAMS);
+        CHECK(ust.mem_used == V2D_AUDIO_MAX_STREAMS * 16384u);
+        UnloadAudioStream(four[1]);
+        CHECK(!IsAudioStreamValid(four[1]));
+        AudioStream reuse = LoadAudioStream(48000, 16, 2);
+        CHECK(IsAudioStreamValid(reuse));
+        CHECK(reuse.buffer != four[1].buffer);
+        for (int i = 0; i < V2D_AUDIO_MAX_STREAMS; i++) {
+            if (i != 1) UnloadAudioStream(four[i]);
+        }
+        UnloadAudioStream(reuse);
+        v2d_audio_stats(&ust);
+        CHECK(ust.streams_live == 0 && ust.mem_used == 0);
+
+        /* SetAudioStreamBufferSizeDefault affects the processed threshold */
+        static int16_t big[4096 * 2];
+        memset(big, 0, sizeof(big));
+        SetAudioStreamBufferSizeDefault(512);
+        AudioStream s512 = LoadAudioStream(48000, 16, 2);
+        CHECK(IsAudioStreamValid(s512));
+        UpdateAudioStream(s512, big, 512 * 7); /* 3584 frames: free 512 */
+        CHECK(IsAudioStreamProcessed(s512));
+        UpdateAudioStream(s512, big, 512);     /* 4096: free 0 */
+        CHECK(!IsAudioStreamProcessed(s512));
+        UnloadAudioStream(s512);
+        SetAudioStreamBufferSizeDefault(1024);
+
+        /* Non-48 kHz mono stream resampled in the mixer */
+        AudioStream rs = LoadAudioStream(24000, 16, 1);
+        CHECK(IsAudioStreamValid(rs));
+        CHECK(rs.channels == 1 && rs.sampleRate == 24000);
+        static int16_t mono[4096];
+        for (int i = 0; i < 4096; i++) mono[i] = 1000;
+        UpdateAudioStream(rs, mono, 4096);
+        PlayAudioStream(rs);
+        render(64); /* consumes 32 source frames (step 0.5) */
+        CHECK(s_out[0] == s16_round(sbase * (1.0f / 32.0f)));
+        CHECK(s_out[63 * 2] == 707);
+        for (int k = 0; k < 8; k++) render(1024);
+        v2d_audio_stats(&ust);
+        CHECK(ust.stream_underruns >= 1);
+        UnloadAudioStream(rs);
+        CHECK(ust.streams_live == 0 || ust.stream_underruns >= 1);
+    }
+
     /* ---- Allocation-free render+drain path ---- */
     reset_audio();
     {
@@ -631,6 +775,20 @@ int main(void)
         s_alloc_counting = 0;
         CHECK(s_alloc_calls == 0);
         UnloadSound(s);
+
+        AudioStream zst = LoadAudioStream(48000, 16, 2);
+        CHECK(IsAudioStreamValid(zst));
+        int16_t zpcm[64 * 2];
+        for (int i = 0; i < 64 * 2; i++) zpcm[i] = 500;
+        UpdateAudioStream(zst, zpcm, 64);
+        PlayAudioStream(zst);
+        s_alloc_calls = 0;
+        s_alloc_counting = 1;
+        v2d__audio_process_commands();
+        v2d__audio_render(s_out, 32);
+        s_alloc_counting = 0;
+        CHECK(s_alloc_calls == 0);
+        UnloadAudioStream(zst);
     }
 
     /* ---- Command ring: ordering, full/empty (raw API) ---- */

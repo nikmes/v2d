@@ -87,8 +87,17 @@ The first run compiles the fixed shader set and caches GXP files in
   (16-bit generation handles); `LoadSoundAlias` creates an independent sound instance
   (own playing/paused/volume/pitch/pan state, 1 slot, own mixer voice) that shares the
   source's decoded PCM — the PCM is freed when the last reference (`UnloadSound` /
-  `UnloadSoundAlias`, either order) unloads. Public `AudioStream` API, FLAC/XM/MOD and
-  wave editing are absent. Output is fixed at the Vita MAIN-port rate 48 kHz (the
+  `UnloadSoundAlias`, either order) unloads. **AudioStream** (push model) supports up to
+  4 streams, 16-bit S16 mono/stereo at any sample rate (resampled linearly to 48 kHz in
+  the mixer), each with a power-of-two ring from the 4 MiB audio block sized
+  `next_pow2(max(4 * chunk, 4096))` frames where `chunk` is
+  `SetAudioStreamBufferSizeDefault` (default 1024; 48 kHz stereo default = 4096 frames
+  = 16 KiB): `UpdateAudioStream` appends `min(frames, free)` frames,
+  `IsAudioStreamProcessed` is true when the ring has room for one chunk,
+  `StopAudioStream` resets the ring/position and `PlayAudioStream` starts from frame 0
+  with a 32-frame ramp; a starved playing stream outputs silence and counts an
+  underrun (`V2dAudioStats.stream_underruns`). Stream callbacks/processors, FLAC/XM/MOD
+  and wave editing are absent. Output is fixed at the Vita MAIN-port rate 48 kHz (the
   device rejects 44.1 kHz on MAIN, `0x80260008`); sources at other rates are resampled
   linearly in the mixer, so 44.1 kHz assets should be resampled to 48 kHz offline for
   best fidelity. `v2d_audio_stats()` reports `clipped` (output samples that saturated
@@ -109,15 +118,15 @@ The first run compiles the fixed shader set and caches GXP files in
 Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **410** (386 shared + 24 superset helpers: `Clamp`,
+- v2d `include/raylib.h` functions: **424** (400 shared + 24 superset helpers: `Clamp`,
   `Lerp`, `Vector2*`, `GetTextureWidth/Height`)
-- Deliberately absent: **233** (categorized below)
+- Deliberately absent: **219** (categorized below)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
 **3D / shaders / VR** (101): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadTextureCubemap`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
-**Audio streams / wave editing** (27): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `IsAudioStreamPlaying`, `IsAudioStreamProcessed`, `IsAudioStreamValid`, `LoadAudioStream`, `LoadWaveSamples`, `PauseAudioStream`, `PlayAudioStream`, `ResumeAudioStream`, `SetAudioStreamBufferSizeDefault`, `SetAudioStreamCallback`, `SetAudioStreamPan`, `SetAudioStreamPitch`, `SetAudioStreamVolume`, `StopAudioStream`, `UnloadAudioStream`, `UnloadWaveSamples`, `UpdateAudioStream`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
+**Audio streams / wave editing** (13): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `LoadWaveSamples`, `SetAudioStreamCallback`, `UnloadWaveSamples`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
 **Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
 **Font-data / text-in-image helpers** (17): `FileTextFindIndex`, `FileTextReplace`, `GenImageText`, `GetShapesTexture`, `GetShapesTextureRectangle`, `ImageDrawText`, `ImageDrawTextEx`, `ImageDrawTextPro`, `ImageText`, `ImageTextEx`, `LoadFontData`, `LoadFontFromImage`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `SetShapesTexture`, `UnloadFileText`, `UnloadFontData`
 **Image animations / heavy filters / hashing** (14): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`, `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadImageRaw`
@@ -309,6 +318,20 @@ above. Sections follow the header order.
 | `SetMusicPan` | `void SetMusicPan(Music music, float pan);` |
 | `GetMusicTimeLength` | `float GetMusicTimeLength(Music music);` |
 | `GetMusicTimePlayed` | `float GetMusicTimePlayed(Music music);` |
+| `LoadAudioStream` | `AudioStream LoadAudioStream(unsigned int sampleRate, unsigned int sampleSize, unsigned int channels);` |
+| `IsAudioStreamValid` | `bool IsAudioStreamValid(AudioStream stream);` |
+| `UnloadAudioStream` | `void UnloadAudioStream(AudioStream stream);` |
+| `UpdateAudioStream` | `void UpdateAudioStream(AudioStream stream, const void *data, int frameCount);` |
+| `IsAudioStreamProcessed` | `bool IsAudioStreamProcessed(AudioStream stream);` |
+| `PlayAudioStream` | `void PlayAudioStream(AudioStream stream);` |
+| `PauseAudioStream` | `void PauseAudioStream(AudioStream stream);` |
+| `ResumeAudioStream` | `void ResumeAudioStream(AudioStream stream);` |
+| `IsAudioStreamPlaying` | `bool IsAudioStreamPlaying(AudioStream stream);` |
+| `StopAudioStream` | `void StopAudioStream(AudioStream stream);` |
+| `SetAudioStreamVolume` | `void SetAudioStreamVolume(AudioStream stream, float volume);` |
+| `SetAudioStreamPitch` | `void SetAudioStreamPitch(AudioStream stream, float pitch);` |
+| `SetAudioStreamPan` | `void SetAudioStreamPan(AudioStream stream, float pan);` |
+| `SetAudioStreamBufferSizeDefault` | `void SetAudioStreamBufferSizeDefault(int size);` |
 ### Shapes
 
 | Function | Signature |
@@ -645,6 +668,8 @@ above. Sections follow the header order.
 - `v2d_texture_get_stats(V2dTextureStats*)` — live/bytes/peak/created/freed GPU textures.
 - `v2d_memory_stats(V2dMemoryStats*)` — CDRAM/MAIN pool used/peak/total and the 4 MiB
   audio block; excludes the libc heap.
+- `v2d_audio_stats(V2dAudioStats*)` — sound/music counters plus `clipped` (saturated
+  output samples), `streams_live` and `stream_underruns` (starved playing streams).
 - `v2d_draw_sprites(Texture2D, const V2dSprite*, int)` — records quads in painter's
   order under the current blend/camera/scissor; `position` is the sprite centre,
   `rotation` is in degrees around the centre, `scale` is uniform, negative source

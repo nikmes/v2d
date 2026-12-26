@@ -595,6 +595,20 @@ void SetMusicPitch(Music music, float pitch);
 void SetMusicPan(Music music, float pan);
 float GetMusicTimeLength(Music music);
 float GetMusicTimePlayed(Music music);
+AudioStream LoadAudioStream(unsigned int sampleRate, unsigned int sampleSize, unsigned int channels);
+bool IsAudioStreamValid(AudioStream stream);
+void UnloadAudioStream(AudioStream stream);
+void UpdateAudioStream(AudioStream stream, const void *data, int frameCount);
+bool IsAudioStreamProcessed(AudioStream stream);
+void PlayAudioStream(AudioStream stream);
+void PauseAudioStream(AudioStream stream);
+void ResumeAudioStream(AudioStream stream);
+bool IsAudioStreamPlaying(AudioStream stream);
+void StopAudioStream(AudioStream stream);
+void SetAudioStreamVolume(AudioStream stream, float volume);
+void SetAudioStreamPitch(AudioStream stream, float pitch);
+void SetAudioStreamPan(AudioStream stream, float pan);
+void SetAudioStreamBufferSizeDefault(int size);
 
 /* Shapes */
 void DrawPixel(int posX, int posY, Color color);

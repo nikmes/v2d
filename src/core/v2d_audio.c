@@ -178,6 +178,19 @@ typedef struct V2dMusicCmd {
     uint32_t arg;
 } V2dMusicCmd;
 
+typedef struct V2dAudioStreamSlot {
+    int used;
+    int alive;
+    uint16_t gen;
+    int16_t *ring;
+    uint32_t capacity_frames;
+    uint32_t chunk_frames;
+    float volume;
+    float pitch;
+    float pan;
+    V2dMusicShared shared;
+} V2dAudioStreamSlot;
+
 enum {
     CMD_NONE = 0,
     CMD_PLAY = 1,
@@ -196,7 +209,15 @@ enum {
     CMD_MUSIC_SET_VOLUME = 14,
     CMD_MUSIC_SET_PITCH = 15,
     CMD_MUSIC_SET_PAN = 16,
-    CMD_MUSIC_FREE = 17
+    CMD_MUSIC_FREE = 17,
+    CMD_STREAM_PLAY = 18,
+    CMD_STREAM_STOP = 19,
+    CMD_STREAM_PAUSE = 20,
+    CMD_STREAM_RESUME = 21,
+    CMD_STREAM_SET_VOLUME = 22,
+    CMD_STREAM_SET_PITCH = 23,
+    CMD_STREAM_SET_PAN = 24,
+    CMD_STREAM_FREE = 25
 };
 
 typedef struct V2dAudioCmd {
@@ -243,7 +264,14 @@ static struct {
     uint32_t music_underruns_total;
     uint32_t music_decode_errors_total;
     volatile uint32_t music_mix_ack;
+    V2dAudioStreamSlot streams[V2D_AUDIO_MAX_STREAMS];
+    uint16_t stream_gen_next[V2D_AUDIO_MAX_STREAMS];
+    volatile uint32_t stream_stop_pending;
+    volatile uint32_t stream_stop_ack;
+    uint32_t stream_underruns_total;
 } s;
+
+static int g_stream_buffer_default = (int)V2D_AUDIO_STREAM_DEFAULT_CHUNK;
 
 static void music_sync_epochs(void);
 static const V2dAudioPlatformOps *s_ops;
@@ -269,6 +297,9 @@ void v2d__audio_core_shutdown(void)
         free(m->compressed);
         free(m->scratch);
         if (m->shared.ring) heap_free(&s.heap, m->shared.ring);
+    }
+    for (int i = 0; i < V2D_AUDIO_MAX_STREAMS; i++) {
+        if (s.streams[i].ring) heap_free(&s.heap, s.streams[i].ring);
     }
     memset(&s, 0, sizeof(s));
 }
@@ -429,6 +460,52 @@ void v2d__audio_process_commands(void)
                 v2d__mixer_kill_music(&s.mixer, slot);
                 if (msl && msl->gen == gen) msl->mix_freed = 1;
                 __atomic_add_fetch(&s.music_mix_ack, 1u, __ATOMIC_SEQ_CST);
+                break;
+            default:
+                break;
+            }
+            break;
+        }
+        case CMD_STREAM_PLAY:
+        case CMD_STREAM_STOP:
+        case CMD_STREAM_PAUSE:
+        case CMD_STREAM_RESUME:
+        case CMD_STREAM_SET_VOLUME:
+        case CMD_STREAM_SET_PITCH:
+        case CMD_STREAM_SET_PAN:
+        case CMD_STREAM_FREE: {
+            V2dAudioStreamSlot *ssl =
+                (slot >= 0 && slot < V2D_AUDIO_MAX_STREAMS) ? &s.streams[slot] : NULL;
+            int svalid = ssl && ssl->used && ssl->alive && ssl->gen == gen;
+            int mix_slot = V2D_AUDIO_MAX_MUSIC + slot;
+            switch (op) {
+            case CMD_STREAM_PLAY:
+                if (svalid && ssl->ring)
+                    v2d__mixer_start_music(&s.mixer, mix_slot, gen, &ssl->shared,
+                                           ssl->volume, ssl->pitch, ssl->pan);
+                break;
+            case CMD_STREAM_STOP:
+                v2d__mixer_kill_music(&s.mixer, mix_slot);
+                __atomic_add_fetch(&s.stream_stop_ack, 1u, __ATOMIC_SEQ_CST);
+                break;
+            case CMD_STREAM_PAUSE:
+                if (svalid) v2d__mixer_pause_music(&s.mixer, mix_slot);
+                break;
+            case CMD_STREAM_RESUME:
+                if (svalid) v2d__mixer_resume_music(&s.mixer, mix_slot);
+                break;
+            case CMD_STREAM_SET_VOLUME:
+                if (svalid) v2d__mixer_set_volume_music(&s.mixer, mix_slot, arg);
+                break;
+            case CMD_STREAM_SET_PITCH:
+                if (svalid) v2d__mixer_set_pitch_music(&s.mixer, mix_slot, arg);
+                break;
+            case CMD_STREAM_SET_PAN:
+                if (svalid) v2d__mixer_set_pan_music(&s.mixer, mix_slot, arg);
+                break;
+            case CMD_STREAM_FREE:
+                v2d__mixer_kill_music(&s.mixer, mix_slot);
+                __atomic_add_fetch(&s.stream_stop_ack, 1u, __ATOMIC_SEQ_CST);
                 break;
             default:
                 break;
@@ -1465,6 +1542,293 @@ void UnloadMusicStream(Music music)
     s.music_mixer_epoch[slot] = 0;
 }
 
+/* ---- audio streams (S13) ---- */
+
+static uint32_t stream_next_pow2(uint32_t v)
+{
+    uint32_t p = 1u;
+    while (p < v && p < 0x80000000u) p <<= 1;
+    return p;
+}
+
+static V2dAudioStreamSlot *stream_from_handle(AudioStream stream, int *slot_out,
+                                              uint16_t *gen_out)
+{
+    uintptr_t h = (uintptr_t)stream.buffer;
+    if (h == 0u) return NULL;
+    uint32_t slot = (uint32_t)(h & 0xFFFFu);
+    uint32_t gen = (uint32_t)(h >> 16);
+    if (slot == 0u || slot > V2D_AUDIO_MAX_STREAMS || gen == 0u) return NULL;
+    slot--;
+    V2dAudioStreamSlot *sl = &s.streams[slot];
+    if (!sl->used || !sl->alive || sl->gen != (uint16_t)gen) return NULL;
+    if (slot_out) *slot_out = (int)slot;
+    if (gen_out) *gen_out = (uint16_t)gen;
+    return sl;
+}
+
+AudioStream LoadAudioStream(unsigned int sampleRate, unsigned int sampleSize,
+                            unsigned int channels)
+{
+    AudioStream out;
+    memset(&out, 0, sizeof(out));
+    if (!s.attached) {
+        audio_log(LOG_WARNING, "STREAM: LoadAudioStream: audio core not initialized (InitAudioDevice)");
+        return out;
+    }
+    if (sampleRate == 0 || (channels != 1 && channels != 2)) {
+        audio_log(LOG_WARNING, "STREAM: unsupported parameters (rate=%u ch=%u)", sampleRate, channels);
+        return out;
+    }
+    if (sampleSize != 16) {
+        audio_log(LOG_WARNING, "STREAM: unsupported sample size %u (16-bit S16 only)", sampleSize);
+        return out;
+    }
+    int slot = -1;
+    for (int i = 0; i < V2D_AUDIO_MAX_STREAMS; i++) {
+        if (!s.streams[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        audio_log(LOG_WARNING, "STREAM: stream registry full (%d slots)", V2D_AUDIO_MAX_STREAMS);
+        return out;
+    }
+    uint32_t chunk = (uint32_t)g_stream_buffer_default;
+    if (chunk == 0u) chunk = V2D_AUDIO_STREAM_DEFAULT_CHUNK;
+    uint32_t want = chunk * 4u;
+    if (want < V2D_AUDIO_STREAM_MIN_RING) want = V2D_AUDIO_STREAM_MIN_RING;
+    uint32_t capacity = stream_next_pow2(want);
+    size_t bytes = (size_t)capacity * channels * sizeof(int16_t);
+    int16_t *ring = (int16_t *)heap_alloc(&s.heap, bytes);
+    if (!ring) {
+        audio_log(LOG_WARNING, "STREAM: audio memory full (%u bytes requested, %u used)",
+                  (unsigned int)bytes, (unsigned int)heap_used(&s.heap));
+        return out;
+    }
+    V2dAudioStreamSlot *sl = &s.streams[slot];
+    memset(sl, 0, sizeof(*sl));
+    uint16_t gen = s.stream_gen_next[slot];
+    gen++;
+    if (gen == 0) gen = 1;
+    s.stream_gen_next[slot] = gen;
+    sl->used = 1;
+    sl->alive = 1;
+    sl->gen = gen;
+    sl->ring = ring;
+    sl->capacity_frames = capacity;
+    sl->chunk_frames = chunk;
+    sl->volume = 1.0f;
+    sl->pitch = 1.0f;
+    sl->pan = 0.0f;
+    sl->shared.ring = ring;
+    sl->shared.capacity_frames = capacity;
+    sl->shared.rate = sampleRate;
+    sl->shared.total_frames = 0;
+    sl->shared.channels = (int)channels;
+    sl->shared.state = V2D_MUSIC_STOPPED;
+    sl->shared.looping = 0;
+    sl->shared.eof = 0;
+    sl->shared.primed = 0;
+
+    uint32_t handle = ((uint32_t)gen << 16) | (uint32_t)(slot + 1);
+    out.buffer = (rAudioBuffer *)(uintptr_t)handle;
+    out.processor = NULL;
+    out.sampleRate = sampleRate;
+    out.sampleSize = sampleSize;
+    out.channels = channels;
+    audio_log(LOG_INFO, "STREAM: loaded rate=%u ch=%u chunk=%u ring_frames=%u bytes=%u",
+              sampleRate, channels, chunk, capacity, (unsigned int)bytes);
+    return out;
+}
+
+bool IsAudioStreamValid(AudioStream stream)
+{
+    return stream_from_handle(stream, NULL, NULL) != NULL;
+}
+
+bool IsAudioStreamProcessed(AudioStream stream)
+{
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, NULL, NULL);
+    if (!sl) return false;
+    uint64_t w = __atomic_load_n(&sl->shared.write_pos, __ATOMIC_RELAXED);
+    uint64_t r = __atomic_load_n(&sl->shared.read_pos, __ATOMIC_ACQUIRE);
+    uint64_t used = (w > r) ? (w - r) : 0ull;
+    if (used > sl->capacity_frames) used = sl->capacity_frames;
+    return (sl->capacity_frames - used) >= sl->chunk_frames;
+}
+
+void UpdateAudioStream(AudioStream stream, const void *data, int frameCount)
+{
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, NULL, NULL);
+    if (!sl || !data || frameCount <= 0) return;
+    uint64_t w = __atomic_load_n(&sl->shared.write_pos, __ATOMIC_RELAXED);
+    uint64_t r = __atomic_load_n(&sl->shared.read_pos, __ATOMIC_ACQUIRE);
+    uint64_t used = (w > r) ? (w - r) : 0ull;
+    if (used > sl->capacity_frames) used = sl->capacity_frames;
+    uint64_t freef = sl->capacity_frames - used;
+    uint32_t n = (uint32_t)frameCount;
+    if ((uint64_t)n > freef) n = (uint32_t)freef;
+    if (n > 0u) {
+        uint32_t ch = (uint32_t)sl->shared.channels;
+        uint32_t mask = sl->capacity_frames - 1u;
+        uint32_t start = (uint32_t)(w & (uint64_t)mask);
+        uint32_t first = sl->capacity_frames - start;
+        if (first > n) first = n;
+        const int16_t *src = (const int16_t *)data;
+        memcpy(&sl->ring[(size_t)start * ch], src, (size_t)first * ch * sizeof(int16_t));
+        if (n > first) {
+            memcpy(&sl->ring[0], src + (size_t)first * ch,
+                   (size_t)(n - first) * ch * sizeof(int16_t));
+        }
+        __atomic_store_n(&sl->shared.write_pos, w + (uint64_t)n, __ATOMIC_RELEASE);
+        __atomic_store_n(&sl->shared.primed, 1, __ATOMIC_RELAXED);
+    }
+}
+
+void PlayAudioStream(AudioStream stream)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    int st = __atomic_load_n(&sl->shared.state, __ATOMIC_RELAXED);
+    if (st == V2D_MUSIC_PLAYING) return;
+    if (st == V2D_MUSIC_PAUSED) {
+        __atomic_store_n(&sl->shared.state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+        audio_send(CMD_STREAM_RESUME, slot, gen, 0.0f);
+        return;
+    }
+    __atomic_store_n(&sl->shared.state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+    audio_send(CMD_STREAM_PLAY, slot, gen, 0.0f);
+}
+
+void PauseAudioStream(AudioStream stream)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    if (__atomic_load_n(&sl->shared.state, __ATOMIC_RELAXED) != V2D_MUSIC_PLAYING) return;
+    __atomic_store_n(&sl->shared.state, V2D_MUSIC_PAUSED, __ATOMIC_RELAXED);
+    audio_send(CMD_STREAM_PAUSE, slot, gen, 0.0f);
+}
+
+void ResumeAudioStream(AudioStream stream)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    if (__atomic_load_n(&sl->shared.state, __ATOMIC_RELAXED) != V2D_MUSIC_PAUSED) return;
+    __atomic_store_n(&sl->shared.state, V2D_MUSIC_PLAYING, __ATOMIC_RELAXED);
+    audio_send(CMD_STREAM_RESUME, slot, gen, 0.0f);
+}
+
+bool IsAudioStreamPlaying(AudioStream stream)
+{
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, NULL, NULL);
+    if (!sl) return false;
+    return __atomic_load_n(&sl->shared.state, __ATOMIC_RELAXED) == V2D_MUSIC_PLAYING;
+}
+
+static void stream_wait_ack(uint32_t target)
+{
+    if (!s.threaded) return;
+    int waited = 0;
+    while (__atomic_load_n(&s.stream_stop_ack, __ATOMIC_SEQ_CST) < target && waited < 50) {
+        if (s_ops && s_ops->sleep_ms) s_ops->sleep_ms(s_ops->ctx, 1);
+        else break;
+        waited++;
+    }
+    if (__atomic_load_n(&s.stream_stop_ack, __ATOMIC_SEQ_CST) < target) {
+        audio_log(LOG_WARNING, "STREAM: mixer ack timeout; continuing");
+    }
+}
+
+void StopAudioStream(AudioStream stream)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    __atomic_store_n(&sl->shared.state, V2D_MUSIC_STOPPED, __ATOMIC_RELAXED);
+    if (s.attached) {
+        uint32_t target = __atomic_add_fetch(&s.stream_stop_pending, 1u, __ATOMIC_SEQ_CST);
+        audio_send(CMD_STREAM_STOP, slot, gen, 0.0f);
+        stream_wait_ack(target);
+    }
+    __atomic_store_n(&sl->shared.write_pos, 0ull, __ATOMIC_RELAXED);
+    __atomic_store_n(&sl->shared.read_pos, 0ull, __ATOMIC_RELAXED);
+    __atomic_store_n(&sl->shared.frames_played, 0ull, __ATOMIC_RELAXED);
+    __atomic_store_n(&sl->shared.primed, 0, __ATOMIC_RELAXED);
+}
+
+void SetAudioStreamVolume(AudioStream stream, float volume)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    if (volume < 0.0f) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    sl->volume = volume;
+    audio_send(CMD_STREAM_SET_VOLUME, slot, gen, volume);
+}
+
+void SetAudioStreamPitch(AudioStream stream, float pitch)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl || pitch <= 0.0f) return;
+    if (pitch < 0.01f) pitch = 0.01f;
+    if (pitch > 8.0f) pitch = 8.0f;
+    sl->pitch = pitch;
+    audio_send(CMD_STREAM_SET_PITCH, slot, gen, pitch);
+}
+
+void SetAudioStreamPan(AudioStream stream, float pan)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    sl->pan = pan;
+    audio_send(CMD_STREAM_SET_PAN, slot, gen, pan);
+}
+
+void SetAudioStreamBufferSizeDefault(int size)
+{
+    if (size < 1) return;
+    if (size > 65536) size = 65536;
+    g_stream_buffer_default = size;
+}
+
+void UnloadAudioStream(AudioStream stream)
+{
+    int slot = -1;
+    uint16_t gen = 0;
+    V2dAudioStreamSlot *sl = stream_from_handle(stream, &slot, &gen);
+    if (!sl) return;
+    sl->alive = 0;
+    __atomic_store_n(&sl->shared.state, V2D_MUSIC_STOPPED, __ATOMIC_RELAXED);
+    if (s.attached) {
+        uint32_t target = __atomic_add_fetch(&s.stream_stop_pending, 1u, __ATOMIC_SEQ_CST);
+        audio_send(CMD_STREAM_FREE, slot, gen, 0.0f);
+        stream_wait_ack(target);
+    }
+    s.stream_underruns_total += __atomic_load_n(&sl->shared.underruns, __ATOMIC_RELAXED);
+    if (sl->ring) heap_free(&s.heap, sl->ring);
+    uint16_t keep_gen = sl->gen;
+    memset(sl, 0, sizeof(*sl));
+    sl->gen = keep_gen;
+    s.stream_gen_next[slot] = keep_gen;
+}
+
 /* ---- device API ---- */
 
 void InitAudioDevice(void)
@@ -1502,6 +1866,8 @@ void CloseAudioDevice(void)
               st.mem_peak);
     audio_log(LOG_INFO, "music: live=%u underruns=%u decode_errors=%u mem=%u/%u", st.music_live,
               st.music_underruns, st.decode_errors, st.music_mem_used, st.music_mem_peak);
+    audio_log(LOG_INFO, "streams: live=%u underruns=%u mem=%u/%u", st.streams_live,
+              st.stream_underruns, st.mem_used, st.mem_peak);
     v2d__audio_core_shutdown();
     if (s_ops && s_ops->free_block) s_ops->free_block(s_ops->ctx);
     s_ops = NULL;
@@ -1563,4 +1929,12 @@ void v2d_audio_stats(V2dAudioStats *out)
     }
     out->music_mem_used = s.music_mem_used;
     out->music_mem_peak = s.music_mem_peak;
+    out->streams_live = 0;
+    out->stream_underruns = s.stream_underruns_total;
+    for (int i = 0; i < V2D_AUDIO_MAX_STREAMS; i++) {
+        V2dAudioStreamSlot *sl = &s.streams[i];
+        if (!sl->used || !sl->alive) continue;
+        out->streams_live++;
+        out->stream_underruns += __atomic_load_n(&sl->shared.underruns, __ATOMIC_RELAXED);
+    }
 }
