@@ -190,3 +190,17 @@ fps. Space Invaders hit-flash brightness was not separately captured. Evidence l
 and captures: `/tmp/s24-galaga-{cap2-run,pause-clean,ab-run}.log`,
 `/tmp/s24-galaga-{transition,flash,pause-clean}.png`, `/tmp/s24-si-run.log`,
 `/tmp/s24-si-go-run.log`, `/tmp/s24-si-go120-run.log`, `/tmp/s24-si_*.png`.
+
+## S25 custom 2D shaders and probe/bench runs (PCH-1000 fw 3.70)
+
+| Run | Build | Result |
+|---|---|---|
+| T0 `SceShaccCg` custom Cg spike | `build` | `fs_uniforms` 488 B, `fs_matrix` 396 B, `vs_custom` 400 B, all `sceGxmProgramCheck=0`; metadata: `uTint` res2 comp4, `uTime` res6 comp1, `uWeights` res0 comp1 arr2, `uMode` res7 comp1 int, `texture0` sampler res0, `uMat` res0 comp4 arr4; VS `aPos/aUV/aColor` res0/4/8, `uScreen` res0, `uOffset` res4. First attempt called SceShaccCg without the module loaded (hang/core dump; removed); loading `libshacccg.suprx` first worked. |
+| `examples/raylib_shaders` focused probes | `v2d-fe23a10-20261226T175059Z` | 40/40 PASS (`SHADERS DONE pass=40 fail=0`), 8 frames / 10.06 s due to blocking screen readbacks, 4 screenshots 960×544, user GXP `user_f_*.gxp`/`user_v_*.gxp` cache hits on repeat boots, `shutdown: complete`, no new core dumps |
+| Bench route 23 `custom_shader` (960×544 single-tap Cg + uTint; `BENCH_EFFECT_ONLY`, 300 frames, default clocks 333/222/111/111, 3 repeats) | `v2d-fe23a10-20261226T175838Z` | `draw_avg_us` 10/8/9 (median 9), `cpu_avg_us` 16602/16607/16574, `wall_avg_ms` 16.625/16.630/16.606, `fps` 60.1/60.1/60.2, draws 600/vertices 2100/tex_sw 300/prog_sw 600; at 444/222/222/166 clocks 5/6/6 µs draw, 60.2 fps |
+| Space Invaders `SPACE_INVADERS_CUSTOM_SHADER=ON` 30 s autoplay+shots | `v2d-fe23a10-20261226T180204Z` | `CUSTOM_SHADER active (Cg pause/flash)`, `GAME_EXIT frames=1367 elapsed=30.02 fps=60.00 score=190 xruns=0 stream_underruns=0 clipped=0 tex_live=4`; `si_paused.png` relative chroma 0.160 vs gameplay 0.441, bright max 113.1 vs 175.3; `shutdown: complete` |
+| Space Invaders A/B `SPACE_INVADERS_CUSTOM_SHADER=OFF` 30 s autoplay+shots | `v2d-fe23a10-20261226T180348Z` | `GRADE active` (no CUSTOM_SHADER line), `GAME_EXIT frames=1476 elapsed=30.03 fps=60.00`, `shutdown: complete` |
+
+The shader probe session also confirmed the readback budget lesson: ~18 blocking
+`LoadImageFromScreen` reads plus `TakeScreenshot` hit the console's LL-055 stall after
+~16 s; 8 batched probe frames + `ExportImage` from captured images completed in 10 s.

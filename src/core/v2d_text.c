@@ -78,8 +78,10 @@ int v2d_text_draw_glyph_data(const V2dFontData *fd, int glyph_index, float x, fl
     float u1 = (src_x + src_w) * inv;
     float v1 = (src_y + src_h) * inv;
 
-    v2d_batch_set_state(b, V2D_PROG_MASK, blend);
-    v2d_batch_set_texture(b, tex);
+    if (!v2d__draw_custom_begin(b, tex)) {
+        v2d_batch_set_state(b, V2D_PROG_MASK, blend);
+        v2d_batch_set_texture(b, tex);
+    }
     uint32_t rgba = pack_color(tint);
     return v2d_batch_add_quad_fast(b, dst_x, dst_y, dst_x + dst_w, dst_y,
                                    dst_x, dst_y + dst_h, dst_x + dst_w, dst_y + dst_h,
@@ -293,8 +295,10 @@ static int text_draw_glyph_rotated(const V2dFontData *fd, int glyph_index, float
         v[i].v = vv[i];
         v[i].rgba = pack_color(tint);
     }
-    v2d_batch_set_state(b, V2D_PROG_MASK, blend);
-    v2d_batch_set_texture(b, tex);
+    if (!v2d__draw_custom_begin(b, tex)) {
+        v2d_batch_set_state(b, V2D_PROG_MASK, blend);
+        v2d_batch_set_texture(b, tex);
+    }
     return v2d_batch_add_quad_verts(b, v);
 }
 

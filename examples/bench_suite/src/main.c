@@ -55,8 +55,12 @@ static char s_text_lines[20][128];
  * 11 effect_none, 12 effect_scanlines, 13 effect_vignette, 14 effect_crt,
  * 15 effect_desaturate, 16 effect_pixelate, 17 effect_chain (desat -> CRT),
  * 18 effect_crt_lowres (480x272 CRT target + 2x blit), 19 grade,
- * 20 transition_fade, 21 transition_dissolve, 22 transition_wipe. */
+ * 20 transition_fade, 21 transition_dissolve, 22 transition_wipe,
+ * 23 custom_shader (user Cg single-tap shader with a uniform). */
 static int s_route;
+static Shader s_custom_shader;
+static int s_custom_loc = -1;
+static int s_custom_ready;
 static RenderTexture2D s_effect_rt;
 static RenderTexture2D s_effect_rt2;
 static RenderTexture2D s_effect_rt_to;
@@ -404,6 +408,13 @@ static void route_draw(double t)
                                 (Rectangle){ 0, 0, 960, 544 },
                                 k_trans[s_route - 20], &tp);
         }
+    } else if (s_route == 23) {
+        if (s_effect_ready && s_custom_ready) {
+            BeginShaderMode(s_custom_shader);
+            DrawTexturePro(s_effect_rt.texture, (Rectangle){ 0, 0, 960, 544 },
+                           (Rectangle){ 0, 0, 960, 544 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+            EndShaderMode();
+        }
     }
     (void)t;
 }
@@ -538,6 +549,24 @@ static void init_effect_bench(void)
     memset(&s_effect_rt_lo, 0, sizeof(s_effect_rt_lo));
     memset(&s_effect_rt_lo2, 0, sizeof(s_effect_rt_lo2));
     s_effect_ready = 0;
+    s_custom_ready = 0;
+    s_custom_loc = -1;
+    static const char *FS_BENCH =
+        "half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,\n"
+        "           uniform sampler2D texture0 : TEXUNIT0,\n"
+        "           uniform float4 uTint) : COLOR\n"
+        "{\n"
+        "    half4 c = (half4)tex2D(texture0, vUV);\n"
+        "    return c * vColor * (half4)uTint;\n"
+        "}\n";
+    s_custom_shader = LoadShaderFromMemory(NULL, FS_BENCH);
+    s_custom_ready = IsShaderValid(s_custom_shader);
+    if (s_custom_ready) {
+        s_custom_loc = GetShaderLocation(s_custom_shader, "uTint");
+        float tint[4] = { 1.0f, 0.9f, 0.8f, 1.0f };
+        SetShaderValue(s_custom_shader, s_custom_loc, tint, SHADER_UNIFORM_VEC4);
+    }
+    TraceLog(LOG_INFO, "effect bench: custom_shader %s", s_custom_ready ? "ready" : "unavailable");
     s_effect_rt = LoadRenderTexture(960, 544);
     s_effect_rt2 = LoadRenderTexture(960, 544);
     s_effect_rt_to = LoadRenderTexture(960, 544);
@@ -800,7 +829,7 @@ static int effect_only_route(void)
     char *txt = LoadFileText(path);
     if (txt) {
         int v = atoi(txt);
-        if (v >= 11 && v <= 22) route = v;
+        if (v >= 11 && v <= 23) route = v;
         UnloadFileText(txt);
     }
     return route;
@@ -827,11 +856,11 @@ int main(void)
      * and shows headroom when the route is faster than 60 fps. */
 #if BENCH_EFFECT_ONLY
     {
-        static const char *k_effect_routes[12] = {
+        static const char *k_effect_routes[13] = {
             "effect_none", "effect_scanlines", "effect_vignette", "effect_crt",
             "effect_desaturate", "effect_pixelate", "effect_chain",
             "effect_crt_lowres", "grade", "transition_fade", "transition_dissolve",
-            "transition_wipe",
+            "transition_wipe", "custom_shader",
         };
         init_effect_bench();
         int route = effect_only_route();
@@ -890,6 +919,8 @@ int main(void)
     run_window("transition_dissolve", 960 * 544, 0, MEASURE_FRAMES, 1);
     s_route = 22;
     run_window("transition_wipe", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 23;
+    run_window("custom_shader", 960 * 544, 0, MEASURE_FRAMES, 1);
 
     s_route = 5;
     init_audio_bench();
@@ -916,6 +947,7 @@ int main(void)
     if (IsRenderTextureValid(s_effect_rt_to)) UnloadRenderTexture(s_effect_rt_to);
     if (IsRenderTextureValid(s_effect_rt_lo)) UnloadRenderTexture(s_effect_rt_lo);
     if (IsRenderTextureValid(s_effect_rt_lo2)) UnloadRenderTexture(s_effect_rt_lo2);
+    if (IsShaderValid(s_custom_shader)) UnloadShader(s_custom_shader);
     UnloadTexture(s_bunny_tex);
     UnloadTexture(s_blit_tex);
     if (s_blit_alpha_tex.id) UnloadTexture(s_blit_alpha_tex);

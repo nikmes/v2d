@@ -45,6 +45,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-2d-effect-shader.md](gxm-2d-effect-shader.md) | Native 2D effect shader pass (scanlines/vignette/CRT/desaturate/pixelate), uniform branches, texel-space math, NONE parity, Galaga mapping, fill-cost/chain verification (S21/S22) |
 | [gxm-2d-transition-and-grade.md](gxm-2d-transition-and-grade.md) | Two-texture transitions (FADE/DISSOLVE/WIPE), colour grading, GXM texture unit 1/state/mock, low-res CRT bench and focused hardware runs (S23) |
 | [gxm-2d-transitions-in-ports.md](gxm-2d-transitions-in-ports.md) | Wiring S23 transitions/grading into ports: change-only snapshot RT, composite before CRT/upscale, pause/hit grade, screenshot probes and A/B toggles (S24) |
+| [gxm-custom-2d-shaders.md](gxm-custom-2d-shaders.md) | User 2D Cg shaders: raylib shader API subset, SceShaccCg compile/GXP cache, uniform packing/ring, samplers, probes and pitfalls (S25) |
 
 ## Recipe format
 

@@ -30,6 +30,10 @@ int gxm_mock_last_effect_uniform(float out[4]);
 int gxm_mock_last_tex_size_uniform(float out[4]);
 int gxm_mock_last_transition_uniform(float out[4]);
 int gxm_mock_last_grade_uniform(float out[4]);
+int gxm_mock_custom_uniform(const char *name, float out[16], unsigned int *count);
+int gxm_mock_unregister_count(void);
+int gxm_mock_fp_release_count(void);
+int gxm_mock_vp_release_count(void);
 
 int gxm_mock_stencil_event_count(void);
 int gxm_mock_stencil_event(int index, int *func, int *sfail, int *dfail, int *dpass);

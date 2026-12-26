@@ -111,15 +111,15 @@ timed loop and probe outside the FPS overlay. For audio confirm `xruns=0`, under
 
 ### Step 3 — Collect baseline (Grade A)
 
-`examples/bench_suite` runs clock/pacing probes and 27 route windows: bunnymark
+`examples/bench_suite` runs clock/pacing probes and 28 route windows: bunnymark
 1k/5k/10k/20k, bunnymark 5k rot=0, shapes 900, primitive-split `shapes_circle` 500 /
 `shapes_line` 200 / `shapes_rrect` 100 / `shapes_tri` 100 (same geometry as `shapes`),
 text 20 lines, blit opaque, blit alpha, full-screen 960×544 effect routes
 `effect_none` / `effect_scanlines` / `effect_vignette` / `effect_crt` /
 `effect_desaturate` / `effect_pixelate`, `effect_chain` (DESATURATE into a second RT,
 then CRT), `effect_crt_lowres` (480×272 CRT target + 2× point blit), `grade`,
-`transition_fade`, `transition_dissolve`, `transition_wipe`, `audio_mix` and
-`input_queries`. Each window is 60 warm-up + 300 measured frames under
+`transition_fade`, `transition_dissolve`, `transition_wipe`, `custom_shader`, `audio_mix`
+and `input_queries`. Each window is 60 warm-up + 300 measured frames under
 `SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot `core_load` `BENCH
 load` lines run outside the windows. Suite run time is longer with the effect routes
 (see the S22/S23 sprint logs); `bench_run.sh` defaults to a 180 s log poll, so pass
@@ -128,11 +128,11 @@ load` lines run outside the windows. Suite run time is longer with the effect ro
 For focused diagnostics or when the console enters the documented mid-frame
 display/GPU stall state (LL-055), configure a separate build with
 `-DBENCH_EFFECT_ONLY=ON`: the focused binary runs exactly one route per launch
-(selected by an optional integer 11–22 in `ux0:data/<TITLE>/bench_route.txt`,
+(selected by an optional integer 11–23 in `ux0:data/<TITLE>/bench_route.txt`,
 defaulting to 11/effect_none), skips the pacing/load probes, and still uses the same
 300 measured frames (warm-up 0 in focused mode) and `BENCH` log format, so the
 resulting logs can be concatenated into 3-run summaries and parsed by
-`tools/bench_report.py`. The default build keeps all 27 route windows.
+`tools/bench_report.py`. The default build keeps all 28 route windows.
 
 1. Install `v2d_bench333.vpk` (default clocks) or `v2d_bench.vpk` (opt-in 444/222/222/166)
    once (`deploy.sh install`, or reuse the already-installed title prefix if the app list
@@ -363,3 +363,14 @@ draws 600/vertices 2,100/tex_sw 300); `transition_fade/dissolve/wipe`
 **60.2 fps** (`draw` 8 µs, `tex_sw` 600 = two texture-unit binds/frame, draws
 600/vertices 2,100). Low-res CRT restores 60 fps vs S22 full-screen CRT 24.28 ms/41.2
 fps; transitions and grade stay single-tap and fit the 16.67 ms budget.
+
+
+### Measured S25 custom-shader fill cost (PCH-1000 fw 3.70, default clocks)
+
+Focused route-file run 23 (`-DBENCH_EFFECT_ONLY=ON`, 960×544 single-tap user Cg shader
+with a `uTint` uniform over the deterministic source RT, 300 frames, 3 clean repeats,
+build `v2d-fe23a10-20261226T175838Z`; `docs/hardware.md` LL-129): `draw_avg_us`
+10/8/9 (median 9), `cpu_avg_us` 16602/16607/16574, `wall_avg_ms`
+16.625/16.630/16.606, `fps` 60.1/60.1/60.2, draws 600 / vertices 2,100 / `tex_sw` 300
+/ `prog_sw` 600. At 444/222/222/166 clocks the same route records 5/6/6 µs draw and
+60.2 fps. A single-tap custom shader has the same fill-cost class as `grade`.

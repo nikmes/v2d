@@ -148,7 +148,7 @@ static void submit_grade_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxP
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
                      const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
                      const void *clear_verts, const void *clear_indices,
-                     int screen_w, int screen_h, V2dGfxStats *stats)
+                     int screen_w, int screen_h, const float *uniform_base, V2dGfxStats *stats)
 {
     if (!ctx || !st || !cmds) return;
     if (screen_w <= 0 || screen_h <= 0) return;
@@ -218,9 +218,51 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
                     int te2 = v2d__gfx_state_set_texture2(st, ctx, &t2->tex, t2->epoch);
                     if (te2 < 0) continue;
                 }
+            } else if (c->program == V2D_PROG_CUSTOM) {
+                int need_primary = 0, need_secondary = 0;
+                v2d__gfx_custom_sampler_flags(c->reserved, &need_primary, &need_secondary);
+                uint32_t hp = c->u.custom.texture;
+                uint32_t hs = c->u.custom.texture2;
+                if (hp != 0u) {
+                    t = v2d__gfx_texture_lookup(hp);
+                    if (!t && need_primary) {
+                        if (stats && stats->stale_texture_logged != hp) {
+                            stats->stale_texture_logged = hp;
+                            v2d__gfx_log("gfx: draw with stale texture handle 0x%08X skipped",
+                                         (unsigned int)hp);
+                        }
+                        continue;
+                    }
+                }
+                if (hs != 0u) {
+                    t2 = v2d__gfx_texture_lookup(hs);
+                    if (!t2 && need_secondary) {
+                        if (stats && stats->stale_texture_logged != hs) {
+                            stats->stale_texture_logged = hs;
+                            v2d__gfx_log("gfx: draw with stale texture handle 0x%08X skipped",
+                                         (unsigned int)hs);
+                        }
+                        continue;
+                    }
+                }
+                if (need_secondary && !t2) t2 = t;
+                if (t) {
+                    int te = v2d__gfx_state_set_texture(st, ctx, &t->tex, t->epoch);
+                    if (te < 0) continue;
+                }
+                if (t2) {
+                    int te2 = v2d__gfx_state_set_texture2(st, ctx, &t2->tex, t2->epoch);
+                    if (te2 < 0) continue;
+                }
+            }
+            const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
+            if (c->program == V2D_PROG_CUSTOM) {
+                const float *ub = uniform_base ? uniform_base + c->u.custom.uniform_offset : NULL;
+                v2d__gfx_custom_submit(ctx, st, c, u_screen, v, static_ib, c->quad_count * 6u,
+                                       c->vertex_count, ub, t, t2, stats);
+                continue;
             }
             const V2dGfxProgram *p = v2d__gfx_program_get(c->program, c->blend);
-            const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
             if (c->program == V2D_PROG_EFFECT) {
                 submit_effect_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
                                    c->vertex_count, c, t, stats);

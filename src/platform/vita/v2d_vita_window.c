@@ -5,6 +5,7 @@
 #include "v2d.h"
 #include "v2d_vita_internal.h"
 #include "v2d_draw.h"
+#include "v2d_shader.h"
 #include "v2d_lifecycle.h"
 #include "v2d_error.h"
 #include "v2d_time.h"
@@ -146,6 +147,7 @@ void BeginDrawing(void)
     V2D_PROF_BEGIN(V2D_PROF_SPAN_FRAME);
     if (v2d__input_frame_begin()) v2d__vita_input_poll();
     v2d__draw_set_blend(V2D_BLEND_ALPHA);
+    v2d__shader_reset_active();
     V2D_PROF_BEGIN(V2D_PROF_SPAN_WAIT);
     if (v2d__gxm_begin() < 0) {
         V2D_PROF_END(V2D_PROF_SPAN_WAIT);
@@ -180,6 +182,7 @@ void EndDrawing(void)
                  dt * 1000.0f, dt > 0.0f ? 1.0f / dt : 0.0f, v2d_fps_get(&s_fps));
     }
     v2d__input_frame_end();
+    v2d__shader_reset_active();
     V2D_PROF_END(V2D_PROF_SPAN_FRAME);
 }
 

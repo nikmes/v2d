@@ -160,3 +160,17 @@
   end with `GAME_EXIT … fps=60.00 xruns=0 stream_underruns=0 clipped=0 tex_live=4`;
   the single `GAME` line in the window containing a blocking `TakeScreenshot` reports
   ~13 fps (`frame_ms` unchanged) — do not cite it as a regression. `[measured: S24]`
+
+
+## S25 custom shader route and readback budget
+
+- Bench route 23 `custom_shader` (full-screen 960×544 single-tap user Cg + uTint;
+  focused `-DBENCH_EFFECT_ONLY=ON` route file 23, 300 frames, default clocks
+  333/222/111/111, 3 repeats): `draw_avg_us` 10/8/9, `cpu_avg_us`
+  16602/16607/16574, `wall_ms` 16.625/16.630/16.606, `fps` 60.1/60.1/60.2, 600 draws /
+  2,100 vertices / 300 tex_sw / 600 prog_sw. At 444/222/222/166 clocks draw 5/6/6 µs,
+  60.2 fps. Default suite is 28 route windows, focused accepts 11–23. `[measured: v2d S25]`
+- Probe runs are bounded by blocking readbacks: `LoadImageFromScreen` and
+  `TakeScreenshot` each read back the display; ~18 blocking reads can hit the console
+  LL-055 stall after ~16 s. Batch probes into a few frames and use `ExportImage` on an
+  already captured image. `[measured: S25, LL-129]`

@@ -22,7 +22,7 @@ static int s_failures;
         }                                                                    \
     } while (0)
 
-static const uint32_t g_quad_v[4] = { 1, 2, 3, 4 };
+static const uint32_t g_quad_v[4] = { 0x56u, 2, 3, 4 };
 static const uint32_t g_solid_f[4] = { 5, 6, 7, 8 };
 static const uint32_t g_clear_v[4] = { 9, 10, 11, 12 };
 static const uint32_t g_clear_f[4] = { 13, 14, 15, 16 };
@@ -218,7 +218,7 @@ int main(void)
     memset(&stats, 0, sizeof(stats));
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&batch),
                     v2d_batch_command_count(&batch), g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &stats);
+                    g_clear_geom + 64, 960, 544, NULL, &stats);
 
     CHECK(gxm_mock_error_count() == 0);
     CHECK(stats.commands == 2u);
@@ -263,7 +263,7 @@ int main(void)
     int fp0 = gxm_mock_fp_set_calls();
     int draws0 = gxm_mock_draw_count();
     v2d__gfx_submit(ctx, &st, g_vmem, two, 2, g_ib, g_clear_geom, g_clear_geom + 64,
-                    960, 544, &stats);
+                    960, 544, NULL, &stats);
     CHECK(gxm_mock_vp_set_calls() == vp0 + 1);
     CHECK(gxm_mock_fp_set_calls() == fp0 + 1);
     CHECK(gxm_mock_draw_count() == draws0 + 2);
@@ -280,7 +280,7 @@ int main(void)
         one.vertex_count = 4;
         one.quad_count = 1;
         v2d__gfx_submit(ctx, &st, g_vmem, &one, 1, g_ib, g_clear_geom, g_clear_geom + 64,
-                        960, 544, &stats);
+                        960, 544, NULL, &stats);
         const V2dGfxProgram *want = v2d__gfx_program_get(V2D_PROG_SOLID, (uint8_t)b);
         CHECK(want != NULL);
         CHECK(gxm_mock_current_fp() == (const void *)want->fp);
@@ -316,7 +316,7 @@ int main(void)
     V2dGfxStats sstats;
     memset(&sstats, 0, sizeof(sstats));
     v2d__gfx_submit(ctx, &st, g_vmem, scmds, 5, g_ib, g_clear_geom, g_clear_geom + 64,
-                    960, 544, &sstats);
+                    960, 544, NULL, &sstats);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(sstats.commands == 5u);
     CHECK(sstats.draw_calls == 5u);
@@ -381,14 +381,14 @@ int main(void)
     V2dGfxStats tstats;
     memset(&tstats, 0, sizeof(tstats));
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &tstats);
+                    g_clear_geom + 64, 960, 544, NULL, &tstats);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(tstats.draw_calls == 1u && tstats.vertices == 8u);
     CHECK(gxm_mock_texture_bind_calls() == 1);
 
     /* Same state/texture on a later submit: state cache does not re-bind. */
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &tstats);
+                    g_clear_geom + 64, 960, 544, NULL, &tstats);
     CHECK(gxm_mock_texture_bind_calls() == 1);
 
     /* Filter/wrap changes update the descriptor and bump the epoch: next draw rebinds. */
@@ -397,7 +397,7 @@ int main(void)
     CHECK(gxm_mock_texture_mag_filter() == SCE_GXM_TEXTURE_FILTER_POINT);
     CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &tstats);
+                    g_clear_geom + 64, 960, 544, NULL, &tstats);
     CHECK(gxm_mock_texture_bind_calls() == 2);
     CHECK(v2d__gfx_texture_set_filter(th, TEXTURE_FILTER_TRILINEAR) == 0);
     CHECK(gxm_mock_texture_mip_filter() == SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
@@ -435,7 +435,7 @@ int main(void)
     V2dGfxStats mstats;
     memset(&mstats, 0, sizeof(mstats));
     v2d__gfx_submit(ctx, &st, m_vmem, v2d_batch_commands(&mbatch), 1, g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &mstats);
+                    g_clear_geom + 64, 960, 544, NULL, &mstats);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(mstats.draw_calls == 1u && mstats.vertices == 4u);
     CHECK(gxm_mock_texture_bind_calls() == binds + 1);
@@ -463,7 +463,7 @@ int main(void)
         V2dGfxStats estats;
         memset(&estats, 0, sizeof(estats));
         v2d__gfx_submit(ctx, &st, m_vmem, ecmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
-                        960, 544, &estats);
+                        960, 544, NULL, &estats);
         CHECK(gxm_mock_error_count() == 0);
         CHECK(estats.draw_calls == 1u && estats.vertices == 4u);
         CHECK(gxm_mock_draw_count() == edraws + 1);
@@ -500,7 +500,7 @@ int main(void)
         V2dGfxStats xstats;
         memset(&xstats, 0, sizeof(xstats));
         v2d__gfx_submit(ctx, &st, m_vmem, xcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
-                        960, 544, &xstats);
+                        960, 544, NULL, &xstats);
         CHECK(gxm_mock_error_count() == 0);
         CHECK(xstats.draw_calls == 1u && xstats.vertices == 4u);
         CHECK(gxm_mock_draw_count() == xdraws + 1);
@@ -515,7 +515,7 @@ int main(void)
         CHECK(xs[0] == 32.0f && xs[1] == 32.0f && xs[2] == 0.0f && xs[3] == 0.0f);
         /* Same state re-submit: both texture units stay cached. */
         v2d__gfx_submit(ctx, &st, m_vmem, xcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
-                        960, 544, &xstats);
+                        960, 544, NULL, &xstats);
         CHECK(gxm_mock_texture_bind_calls() == xbinds + 1);
         CHECK(gxm_mock_texture2_bind_calls() == xbinds2 + 1);
     }
@@ -541,7 +541,7 @@ int main(void)
         V2dGfxStats gstats;
         memset(&gstats, 0, sizeof(gstats));
         v2d__gfx_submit(ctx, &st, m_vmem, gcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
-                        960, 544, &gstats);
+                        960, 544, NULL, &gstats);
         CHECK(gxm_mock_error_count() == 0);
         CHECK(gstats.draw_calls == 1u && gstats.vertices == 4u);
         CHECK(gxm_mock_draw_count() == gdraws + 1);
@@ -551,6 +551,102 @@ int main(void)
         CHECK(gxm_mock_last_grade_uniform(gu));
         CHECK(gu[0] == 1.5f && gu[1] == 0.8f && gu[2] == 0.5f && gu[3] == 0.0f);
     }
+    /* S25 custom shader: program create, uniform metadata/upload, second sampler,
+     * lazy blend program, stale-slot fallback and deferred retire. */
+    {
+        static uint8_t custom_fs[64] = { 0x46, 0 };
+        static uint8_t custom_vs[64] = { 0x56, 0 };
+        static float ubuf[24];
+        memset(ubuf, 0, sizeof(ubuf));
+        CHECK(v2d__gfx_custom_create(0, NULL, 0, custom_fs, sizeof(custom_fs)) == 0);
+        int comps = 0, arr = 0, samp = 0, unit = 0, stage = 0;
+        CHECK(v2d__gfx_custom_uniform_info(0, "uTint", &comps, &arr, &samp, &unit, &stage) == 0);
+        CHECK(comps == 4 && arr == 1 && samp == 0 && stage == 2);
+        CHECK(v2d__gfx_custom_uniform_info(0, "uMat", &comps, &arr, &samp, &unit, &stage) == 0);
+        CHECK(comps == 4 && arr == 4);
+        CHECK(v2d__gfx_custom_uniform_info(0, "texture1", &comps, &arr, &samp, &unit, &stage) == 0);
+        CHECK(samp == 1 && unit == 1);
+        CHECK(v2d__gfx_custom_uniform_info(0, "missing", &comps, &arr, &samp, &unit, &stage) < 0);
+        CHECK(v2d__gfx_custom_uniform_info(0, "uOffset", &comps, &arr, &samp, &unit, &stage) == 0);
+        CHECK(comps == 4 && stage == 1);
+        int p0 = 0, s0 = 0;
+        v2d__gfx_custom_sampler_flags(0, &p0, &s0);
+        CHECK(p0 == 1 && s0 == 1);
+        CHECK(v2d__gfx_custom_bind_uniform(0, 0, "uTint") == 0);
+        CHECK(v2d__gfx_custom_bind_uniform(0, 1, "uTime") == 0);
+        CHECK(v2d__gfx_custom_bind_uniform(0, 2, "uMat") == 0);
+        CHECK(v2d__gfx_custom_bind_uniform(0, 3, "texture1") == 0);
+        ubuf[0] = 0.25f; ubuf[1] = 0.5f; ubuf[2] = 0.75f; ubuf[3] = 1.0f;
+        ubuf[4] = 2.5f;
+        for (int i = 0; i < 16; i++) ubuf[8 + i] = (float)(i + 1);
+        V2dDrawCmd ccmd;
+        memset(&ccmd, 0, sizeof(ccmd));
+        ccmd.kind = V2D_CMD_RUN;
+        ccmd.program = V2D_PROG_CUSTOM;
+        ccmd.blend = V2D_BLEND_NORMAL;
+        ccmd.reserved = 0;
+        ccmd.first_vertex = 0;
+        ccmd.vertex_count = 4;
+        ccmd.quad_count = 1;
+        ccmd.u.custom.texture = th;
+        ccmd.u.custom.texture2 = a8;
+        ccmd.u.custom.uniform_offset = 0;
+        ccmd.u.custom.uniform_count = 24;
+        v2d__gfx_state_reset(&st);
+        v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+        V2dGfxStats cstats;
+        memset(&cstats, 0, sizeof(cstats));
+        int cbinds = gxm_mock_texture_bind_calls();
+        int cbinds2 = gxm_mock_texture2_bind_calls();
+        int cdraws = gxm_mock_draw_count();
+        v2d__gfx_submit(ctx, &st, m_vmem, &ccmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, ubuf, &cstats);
+        CHECK(gxm_mock_error_count() == 0);
+        CHECK(cstats.draw_calls == 1u && cstats.vertices == 4u);
+        CHECK(gxm_mock_draw_count() == cdraws + 1);
+        CHECK(gxm_mock_texture_bind_calls() == cbinds + 1);
+        CHECK(gxm_mock_texture2_bind_calls() == cbinds2 + 1);
+        const V2dGfxProgram *cp = v2d__gfx_custom_program_get(0, V2D_BLEND_NORMAL);
+        CHECK(cp && cp->fp != NULL && gxm_mock_current_fp() == (const void *)cp->fp);
+        float cu[16];
+        unsigned int cc = 0;
+        CHECK(gxm_mock_custom_uniform("uTint", cu, &cc));
+        CHECK(cc == 4 && cu[0] == 0.25f && cu[1] == 0.5f && cu[2] == 0.75f && cu[3] == 1.0f);
+        CHECK(gxm_mock_custom_uniform("uTime", cu, &cc));
+        CHECK(cc == 1 && cu[0] == 2.5f);
+        CHECK(gxm_mock_custom_uniform("uMat", cu, &cc));
+        CHECK(cc == 16 && cu[0] == 1.0f && cu[15] == 16.0f);
+        /* Same state re-submit: program and both texture units stay cached. */
+        v2d__gfx_submit(ctx, &st, m_vmem, &ccmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, ubuf, &cstats);
+        CHECK(gxm_mock_texture_bind_calls() == cbinds + 1);
+        CHECK(gxm_mock_texture2_bind_calls() == cbinds2 + 1);
+        /* Stale slot after destroy skips the draw cleanly. */
+        v2d__gfx_custom_destroy(0, 50);
+        int after_dstroy_draws = gxm_mock_draw_count();
+        v2d__gfx_submit(ctx, &st, m_vmem, &ccmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, ubuf, &cstats);
+        CHECK(gxm_mock_draw_count() == after_dstroy_draws);
+        CHECK(gxm_mock_error_count() == 0);
+        int fpr = gxm_mock_fp_release_count();
+        int unr = gxm_mock_unregister_count();
+        v2d__gfx_custom_retire(49);
+        CHECK(gxm_mock_fp_release_count() == fpr);
+        v2d__gfx_custom_retire(50);
+        CHECK(gxm_mock_fp_release_count() == fpr + 1);
+        CHECK(gxm_mock_unregister_count() == unr + 1);
+        /* Custom vertex program path: registers VP + FS, releases both. */
+        CHECK(v2d__gfx_custom_create(1, custom_vs, sizeof(custom_vs), custom_fs,
+                                     sizeof(custom_fs)) == 0);
+        const V2dGfxProgram *cpv = v2d__gfx_custom_program_get(1, V2D_BLEND_ADDITIVE);
+        CHECK(cpv != NULL && cpv->fp != NULL);
+        v2d__gfx_custom_destroy(1, 60);
+        int vpr = gxm_mock_vp_release_count();
+        v2d__gfx_custom_retire(60);
+        CHECK(gxm_mock_vp_release_count() == vpr + 1);
+        CHECK(gxm_mock_error_count() == 0);
+    }
+
     /* Alternate A8 variant maps to U8_R000. */
     uint32_t a8b = v2d__gfx_texture_create(a8mem, 64, 64, 1, 0, 2, 0, sizeof(a8mem));
     CHECK(a8b != 0u);
@@ -574,7 +670,7 @@ int main(void)
     v2d__gfx_state_reset(&st);
     v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
     v2d__gfx_submit(ctx, &st, g_vmem, v2d_batch_commands(&tbatch), 1, g_ib, g_clear_geom,
-                    g_clear_geom + 64, 960, 544, &tstats);
+                    g_clear_geom + 64, 960, 544, NULL, &tstats);
     CHECK(gxm_mock_draw_count() == draws_before);
     CHECK(gxm_mock_texture_bind_calls() == binds_before);
     CHECK(tstats.stale_texture_logged == th);

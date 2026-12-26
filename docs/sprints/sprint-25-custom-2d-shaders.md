@@ -1,6 +1,6 @@
 # Sprint 25 — Native custom 2D shaders (raylib-compatible subset)
 
-> Status: planned (2026-12-26) · Depends on: S24 (v2.1.1) · Deliverable:
+> Status: done (2026-12-26) · Depends on: S24 (v2.1.1) · Deliverable:
 > user-defined 2D Cg shaders through a raylib-compatible `Shader` /
 > `BeginShaderMode` / `SetShaderValue` subset on native SceGxm, runtime-compiled with
 > GXP cache, verified by host/mock tests and hardware pixel probes, integrated in the
@@ -340,12 +340,12 @@ function signature subset**:
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S25-T0 | Cg/SceShaccCg custom shader spike; parameter/uniform/upload + patcher probe | hardware probe pixels, parameter table, clean shutdown; go/no-go recorded | planned |
-| S25-T1 | raylib shader types + 12 functions, portable registry, batch `V2D_PROG_CUSTOM` + uniform ring | headers/docs counts, `test_shader`, frame-alloc 0, fixed programs unchanged | planned |
-| S25-T2 | Vita user shader compile/cache + GXM custom program/submit/samplers/fallback/unload | mock custom counters + hardware smoke + fallback clean | planned |
-| S25-T3 | `examples/raylib_shaders` probes/screenshots, bench route 23, hardware runs | focused hardware PASS, 3-repeat bench, 48 VPKs / 28 routes, clean shutdown | planned |
-| S25-T4 | Space Invaders `SPACE_INVADERS_CUSTOM_SHADER` pause/flash integration + hardware validation | 30 s/60 s run 60 fps/0 audio, `si_paused` probes, A/B OFF, VPK 0/0 | planned |
-| S25-T5 | Recipe/LL/skill, API/ledger/stability/hardware/release notes, v2.2.0 + tag `v2.2` | `check_release.sh` green, tag `v2.2`, clean tree | planned |
+| S25-T0 | Cg/SceShaccCg custom shader spike; parameter/uniform/upload + patcher probe | hardware probe pixels, parameter table, clean shutdown; go/no-go recorded | done |
+| S25-T1 | raylib shader types + 12 functions, portable registry, batch `V2D_PROG_CUSTOM` + uniform ring | headers/docs counts, `test_shader`, frame-alloc 0, fixed programs unchanged | done |
+| S25-T2 | Vita user shader compile/cache + GXM custom program/submit/samplers/fallback/unload | mock custom counters + hardware smoke + fallback clean | done |
+| S25-T3 | `examples/raylib_shaders` probes/screenshots, bench route 23, hardware runs | focused hardware PASS, 3-repeat bench, 48 VPKs / 28 routes, clean shutdown | done |
+| S25-T4 | Space Invaders `SPACE_INVADERS_CUSTOM_SHADER` pause/flash integration + hardware validation | 30 s/60 s run 60 fps/0 audio, `si_paused` probes, A/B OFF, VPK 0/0 | done |
+| S25-T5 | Recipe/LL/skill, API/ledger/stability/hardware/release notes, v2.2.0 + tag `v2.2` | `check_release.sh` green, tag `v2.2`, clean tree | done |
 
 ## Implementation order
 
@@ -362,26 +362,26 @@ function signature subset**:
 
 ## Exit criteria
 
-- [ ] T0 go/no-go documented: custom Cg compiles/patches on PCH-1000, uniform
+- [x] T0 go/no-go documented: custom Cg compiles/patches on PCH-1000, uniform
       parameter/upload table recorded, fallback/missing-sharccg behavior verified; no
       public API frozen before this check.
-- [ ] `Shader`/enums/`RL_MAX_SHADER_LOCATIONS` + 12 raylib shader functions declared
+- [x] `Shader`/enums/`RL_MAX_SHADER_LOCATIONS` + 12 raylib shader functions declared
       with baseline signatures; 16-live-shader limit, 32-int `locs`, 16 uniforms per
       shader, 16 KiB uniform ring; `V2dDrawCmd` 32 bytes, fixed shader/program counts
       unchanged; frame path zero allocations and no locks/file I/O.
-- [ ] User Cg compile/cache (`user_v_<hash>.gxp`/`user_f_<hash>.gxp`, 64 KiB cap,
+- [x] User Cg compile/cache (`user_v_<hash>.gxp`/`user_f_<hash>.gxp`, 64 KiB cap,
       validation, cache hits on second boot) and native SceGxm submit with vertex/
       fragment uniforms, primary/secondary samplers and blend modes; unload deferred
       safely; invalid shader/uniform never crashes and falls back to default drawing.
-- [ ] Host tests 35/35 incl. `test_shader` + extended GXM mock/frame-alloc; hardware
+- [x] Host tests 35/35 incl. `test_shader` + extended GXM mock/frame-alloc; hardware
       `raylib_shaders` focused probes all PASS + screenshots 960×544 + bench route 23
       3-repeat medians at 60 fps; clean shutdown, no new core dumps; 48 default VPKs
       (0/0), 28 bench route windows.
-- [ ] Space Invaders `SPACE_INVADERS_CUSTOM_SHADER=ON` hardware 30 s (and 60 s if
+- [x] Space Invaders `SPACE_INVADERS_CUSTOM_SHADER=ON` hardware 30 s (and 60 s if
       clean) autoplay+shots: `CUSTOM_SHADER active`, 60 fps, 0 audio errors, flat
       `tex_live`, `si_paused.png` probes matching built-in grade, clean shutdown, no
       core dumps; A/B OFF 60 fps; release VPK 0/0.
-- [ ] Recipe `gxm-custom-2d-shaders.md`, LL entries, skill updated/installed,
+- [x] Recipe `gxm-custom-2d-shaders.md`, LL entries, skill updated/installed,
       `docs/api.md` 583 functions, ledger 527/630 + 32 extensions, types absent 19,
       `docs/api-stability.md`, `docs/hardware.md`, D-077 results, release notes
       v2.2.0, README/index/plan/sprints updated; version 2.2.0; `check_release.sh`
@@ -404,3 +404,69 @@ function signature subset**:
 - **No Sony files:** user shaders are compiled on device; no GXP blobs or
   `libshacccg.suprx` are committed. Fixed built-in shader table, GXP cache tag `v2d1`
   and existing API/behavior must remain unchanged.
+
+## Results (2026-12-26)
+
+- **S25-T0 spike (go/no-go: GO):** device build compiled custom Cg through SceShaccCg:
+  `fs_uniforms` 488 B, `fs_matrix` 396 B, `vs_custom` 400 B, all
+  `sceGxmProgramCheck=0`. Parameter table recorded: `uTint` res2 comp4; `uTime` res6
+  comp1; `uWeights[2]` res0 comp1 arr2; `uMode` res7 comp1 int (type 4);
+  `texture0 : TEXUNIT0` sampler res0; `uMat` res0 comp4 arr4; custom VS
+  `aPos/aUV/aColor` res0/4/8, `uScreen` res0, `uOffset` res4 (container 14 uniforms,
+  0 samplers/attrs). A direct SceShaccCg call before loading `libshacccg.suprx` hung
+  and left one core dump (removed); loading the module first (or using the provider's
+  compile path) worked. Evidence: `/tmp/spike-deploy.log`, `/tmp/spike-device3.log`.
+- **S25-T1/T2 API + core + GXM:** `include/raylib.h` adds `RL_MAX_SHADER_LOCATIONS`,
+  `Shader`, `ShaderLocationIndex` (32), `ShaderUniformDataType`, `ShaderAttributeDataType`
+  and the 12 baseline functions; `v2d_shader.c` implements 16 live shaders, 32-int
+  `locs`, 16 uniform locations, 16 floats/loc (matrix 4x4), sampler2d rules, warnings
+  once, active shader reset at frame end, deferred unload; `V2D_PROG_CUSTOM=7`
+  (`V2D_PROG_COUNT=8`) keeps `V2dDrawCmd` 32 bytes, `reserved`=slot, union
+  `u.custom {texture,texture2,uniform_offset,uniform_count}`, 16 KiB uniform ring
+  snapshots per run; `SetShaderValue*` flushes the active run before mutating; draw
+  paths cover sprites/shapes/text/A8/v2d_draw_quad/mask_quad, explicit
+  effect/transition/grade keep built-ins. Integer/uint uniforms convert to numeric
+  floats because `sceGxmSetUniformDataF` converts float inputs to the declared type
+  (raw bits read as 0). Vita platform compiles/caches `user_{v,f}_<hash>.gxp` (64 KiB
+  cap, cache hits on repeat); gfx custom slots use default `quad_v` or custom VS with
+  fixed attrs, lazy blend fragment programs, vertex/fragment uniform upload, unit-1
+  sampler, deferred release. Host: 35/35 tests (`test_shader`, extended `test_gxm_mock`
+  with custom metadata/upload/fallback/retire and `test_frame_alloc` 0 allocator calls
+  with custom draws); fixed program counts stay 2/7/30/37.
+- **S25-T3 example/bench:** `examples/raylib_shaders` (new default VPK, 48 total)
+  focused hardware run build `v2d-fe23a10-20261226T175059Z`: **40/40 PASS**
+  (`SHADERS DONE pass=40 fail=0`) — identity hash, tint `(255,128,64)`, scalar float /
+  array / int (`255→255`, `64→64`), matrix `(64,128,0)`, secondary sampler
+  `(128,128,255)`, shape tint red, file-loaded shader hash, invalid-shader fallback
+  hash, mid-frame default→custom→default, custom VS offset old/new, A8 text hash;
+  screenshots 960×544 `fx_shader_identity/tint/grid/text.png`; 8 frames / 10.06 s
+  (blocking readbacks), cache-hit logs, clean shutdown, no new core dumps. An earlier
+  probe version with ~18 blocking readbacks stalled after ~16 s (LL-055); batching
+  probes into few frames + `ExportImage` fixed it. Bench focused `BENCH_EFFECT_ONLY`
+  route 23 `custom_shader` at default clocks 333/222/111/111 (3 repeats, build
+  `v2d-fe23a10-20261226T175838Z`): `draw_avg_us` 10/8/9 (median 9), `cpu_avg_us`
+  16602/16607/16574, `wall_ms` 16.625/16.630/16.606, `fps` 60.1/60.1/60.2, draws 600 /
+  vertices 2100 / tex_sw 300 / prog_sw 600 (444 clocks: 5/6/6 µs, 60.2 fps); default
+  suite now 28 route windows.
+- **S25-T4 Space Invaders:** `SPACE_INVADERS_CUSTOM_SHADER` default ON embeds a Cg
+  pause/flash fragment (`texture0`, `uGrade`), loads via `LoadShaderFromMemory(NULL, fs)`
+  after window init, logs `CUSTOM_SHADER active (Cg pause/flash)` or falls back to
+  `v2d_grade_draw`. 30 s autoplay+shots build `v2d-fe23a10-20261226T180204Z`:
+  `GAME_EXIT frames=1367 elapsed=30.02 fps=60.00 score=190 xruns=0 stream_underruns=0
+  clipped=0 tex_live=4`, `shutdown: complete`; `si_paused.png` relative chroma 0.160
+  vs gameplay 0.441, bright max 113.1 vs 175.3 (matches built-in grade). A/B OFF build
+  `…T180348Z`: `GRADE active` only, `GAME_EXIT frames=1476 elapsed=30.03 fps=60.00`,
+  clean shutdown. Release VPK rebuilt with ON (0/0).
+- **S25-T5 docs/release:** recipe `gxm-custom-2d-shaders.md` + recipes README row;
+  LL-126..LL-129; skill `SKILL.md` + refs updated/installed; `docs/api.md` 583
+  functions (Shaders section, ledger 527/630, absent 103, 94 3D/VR/automation),
+  `docs/api-stability.md` v2.2 additive surface, ledger regenerated, hardware S25
+  table, D-077, release notes v2.2, README/index/plan/sprints, version 2.2.0,
+  `check_release.sh` green (35 tests, 583 docs, 48 VPKs), port release VPKs rebuilt
+  (0/0), commit + annotated tag `v2.2`.
+- **Deviations from pinned plan:** uniform storage supports up to 16 floats per
+  location so `float4x4` matrices work (packed variable-size non-sampler uniform block
+  in the 16 KiB ring, not a fixed 16-float4 block); integer/uint uniforms use
+  numeric-float conversion (exact to 2^24) due GXM DataF semantics; the focused example
+  option `V2D_SHADERS_ONLY` defaults ON because the example's whole purpose is the
+  probe suite; Space Invaders release default changed to ON with fallback.

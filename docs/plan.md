@@ -1,8 +1,8 @@
 # v2d plan
 
-> Status: v2.1.1 released — S00–S24 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
+> Status: v2.2.0 released — S00–S25 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
 > `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`, `v2.1`,
-> `v2.1.1`); S25 planned (v2.2.0 custom 2D shaders); v2.x API frozen
+> `v2.1.1`, `v2.2`); v2.x API frozen
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
@@ -164,4 +164,4 @@ open and the reason is written down.
 | S22 | Done |
 | S23 | Done |
 | S24 | Done |
-| S25 | Planned |
+| S25 | Done |

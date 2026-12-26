@@ -78,6 +78,7 @@ v2d_add_test(test_profiling test_profiling.c)
 v2d_add_test(test_effect test_effect.c)
 v2d_add_test(test_transition test_transition.c)
 v2d_add_test(test_grade test_grade.c)
+v2d_add_test(test_shader test_shader.c)
 
 v2d_add_test(test_frame_alloc test_frame_alloc.c)
 target_link_options(test_frame_alloc PRIVATE

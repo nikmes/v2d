@@ -34,6 +34,7 @@ static int sprite_valid(Texture2D texture)
 
 static void sprite_begin(V2dBatch *b, Texture2D texture)
 {
+    if (v2d__draw_custom_begin(b, texture.id)) return;
     /* Glyph atlases are A8 mask pages; draw them with the mask program (raylib's
      * font atlas is RGBA and works through DrawTexturePro). */
     uint8_t program = v2d__font_is_page_handle(texture.id) ? V2D_PROG_MASK : V2D_PROG_RGBA;

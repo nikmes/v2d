@@ -68,6 +68,7 @@ int v2d__gxm_read_screen_rgba(unsigned char *dst, int dst_stride, int *out_w, in
 int v2d__shaders_init(void);
 void v2d__shaders_shutdown(void);
 const unsigned char *v2d__shader_blob(const char *name, unsigned int *size);
+uint32_t v2d__gxm_prog_tag(void);
 
 /* Input platform layer (v2d_vita_input.c) */
 int v2d__vita_input_init(void);

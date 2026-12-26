@@ -18,7 +18,8 @@ typedef enum V2dProgramKind {
     V2D_PROG_EFFECT = 4,
     V2D_PROG_TRANSITION = 5,
     V2D_PROG_GRADE = 6,
-    V2D_PROG_COUNT = 7
+    V2D_PROG_CUSTOM = 7,
+    V2D_PROG_COUNT = 8
 } V2dProgramKind;
 
 typedef enum V2dBlendMode {
@@ -77,12 +78,19 @@ typedef struct V2dDrawCmd {
             float contrast;
             float saturation;
         } grade;
+        struct {
+            uint32_t texture;
+            uint32_t texture2;
+            uint32_t uniform_offset;
+            uint32_t uniform_count;
+        } custom;
     } u;
 } V2dDrawCmd;
 
 typedef struct V2dBatch {
     V2dRing vertex_ring;
     V2dRing cmd_ring;
+    V2dRing uniform_ring;
     int width;
     int height;
     uint8_t program;
@@ -98,6 +106,7 @@ typedef struct V2dBatch {
     float grade_brightness;
     float grade_contrast;
     float grade_saturation;
+    uint8_t custom_slot;
     uint8_t run_open;
     uint32_t run_first_vertex;
     uint32_t run_quads;
@@ -122,6 +131,8 @@ void v2d_batch_set_texture2(V2dBatch *b, uint32_t texture2);
 void v2d_batch_set_effect(V2dBatch *b, uint32_t effect, float strength, float time);
 void v2d_batch_set_transition(V2dBatch *b, uint32_t transition, float progress, float time);
 void v2d_batch_set_grade(V2dBatch *b, float brightness, float contrast, float saturation);
+void v2d_batch_set_custom(V2dBatch *b, uint8_t slot, uint32_t texture, uint32_t texture2);
+void v2d_batch_set_uniform_ring(V2dBatch *b, void *mem, uint32_t bytes);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);
 int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4]);
 int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3]);

@@ -13,6 +13,7 @@ add_library(v2d STATIC
     core/v2d_color.c
     core/v2d_camera.c
     core/v2d_draw.c
+    core/v2d_shader.c
     core/v2d_shapes.c
     core/v2d_sprites.c
     core/v2d_image.c

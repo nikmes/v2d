@@ -1,6 +1,7 @@
 #include "raylib.h"
 #include "v2d_batch.h"
 #include "v2d_draw.h"
+#include "v2d_shader.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -82,6 +83,11 @@ static void ensure_solid(V2dBatch *b)
 {
     if (!b) return;
     uint8_t blend = v2d__blend_state;
+    if (v2d__shader_active_slot() >= 0) {
+        Texture2D tex = (s_shapes_custom && s_shapes_tex.id != 0u) ? s_shapes_tex
+                                                                   : GetShapesTexture();
+        if (v2d__draw_custom_begin(b, tex.id)) return;
+    }
     if (s_shapes_custom && s_shapes_tex.id != 0u) {
         uint8_t prog = (v2d__font_is_page_handle && v2d__font_is_page_handle(s_shapes_tex.id))
                            ? V2D_PROG_MASK : V2D_PROG_RGBA;

@@ -22,6 +22,8 @@ typedef struct V2dGfxShaderSet {
     const SceGxmProgram *grade_f;
 } V2dGfxShaderSet;
 
+typedef struct V2dGfxTexture V2dGfxTexture;
+
 typedef struct V2dGfxProgram {
     SceGxmVertexProgram *vp;
     SceGxmFragmentProgram *fp;
@@ -74,6 +76,23 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
 void v2d__gfx_programs_shutdown(SceGxmShaderPatcher *patcher);
 const V2dGfxProgram *v2d__gfx_program_get(uint8_t program, uint8_t blend);
 
+/* S25 custom shader programs */
+int v2d__gfx_custom_create(uint32_t slot, const unsigned char *vs, unsigned int vs_size,
+                           const unsigned char *fs, unsigned int fs_size);
+void v2d__gfx_custom_destroy(uint32_t slot, uint32_t retire_tag);
+void v2d__gfx_custom_retire(uint32_t completed_tag);
+void v2d__gfx_custom_shutdown(void);
+int v2d__gfx_custom_uniform_info(uint32_t slot, const char *name, int *components,
+                                 int *array_size, int *is_sampler, int *sampler_unit,
+                                 int *stage_mask);
+int v2d__gfx_custom_bind_uniform(uint32_t slot, uint32_t loc, const char *name);
+const V2dGfxProgram *v2d__gfx_custom_program_get(uint32_t slot, uint8_t blend);
+void v2d__gfx_custom_sampler_flags(uint32_t slot, int *primary, int *secondary);
+int v2d__gfx_custom_submit(SceGxmContext *ctx, V2dGfxState *st, const V2dDrawCmd *c,
+                           const float u_screen[4], const void *stream, const void *index_data,
+                           uint32_t index_count, uint32_t vertices, const float *uniform_base,
+                           const V2dGfxTexture *t, const V2dGfxTexture *t2, V2dGfxStats *stats);
+
 /* State cache (v2d_gfx_state.c) */
 void v2d__gfx_state_reset(V2dGfxState *st);
 void v2d__gfx_state_switch_stats(uint32_t *texture_switches, uint32_t *program_switches);
@@ -96,6 +115,6 @@ int v2d__gfx_state_set_texture2(V2dGfxState *st, SceGxmContext *ctx, const SceGx
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
                      const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
                      const void *clear_verts, const void *clear_indices,
-                     int screen_w, int screen_h, V2dGfxStats *stats);
+                     int screen_w, int screen_h, const float *uniform_base, V2dGfxStats *stats);
 
 #endif /* V2D_GFX_H */

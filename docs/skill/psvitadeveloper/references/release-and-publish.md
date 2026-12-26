@@ -69,3 +69,15 @@
   515/630 + 32 extensions, 47 default VPKs and 27 bench routes unchanged. Ports live
   outside the v2d repository, so record their build ids/logs/screenshot paths in the
   release results and hardware doc, not as committed assets. `[measured: v2d S24]`
+
+
+## Additive raylib-surface minor (S25, v2.2.0)
+
+- Adding raylib functions/types to the public header is a minor release: v2.2.0 adds
+  `Shader`, `ShaderLocationIndex`, `ShaderUniformDataType`, `ShaderAttributeDataType`,
+  `RL_MAX_SHADER_LOCATIONS` and 12 shader functions. Counts: 35 host tests, 583
+  documented functions, ledger 527/630 + 32 v2d extensions (103 absent, 19 baseline
+  types absent), 48 default VPKs, 28 bench route windows; fixed program/fragment counts
+  stay 7/30/37 and `V2dDrawCmd` stays 32 bytes. `check_release.sh` must stay green;
+  update `api.md`, `api-stability.md`, regenerate the ledger and tag `v2.2`. `[measured:
+  v2d S25]`

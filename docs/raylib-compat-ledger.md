@@ -17,24 +17,24 @@
 | Metric | Count |
 |---|---:|
 | raylib 6.5-dev RLAPI functions | 630 |
-| Declared in v2d `include/raylib.h` | 539 |
-| Implemented with matching signature | 515 |
-| — exact signature including parameter names | 511 |
+| Declared in v2d `include/raylib.h` | 551 |
+| Implemented with matching signature | 527 |
+| — exact signature including parameter names | 523 |
 | — identical types, parameter names differ | 4 |
 | — type mismatch | 0 |
-| Absent | 115 |
+| Absent | 103 |
 | v2d superset helpers (not in raylib baseline) | 24 |
 | `include/v2d.h` extension functions | 32 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 571 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 583 |
 
-Coverage of all raylib 6.5-dev functions: **515/630 (81.7%)**.
+Coverage of all raylib 6.5-dev functions: **527/630 (83.7%)**.
 
 ## Coverage by category
 
 | Category | Baseline | Implemented | Absent | Coverage |
 |---|---:|---:|---:|---:|
 | 2D drawing / shapes / camera | 89 | 89 | 0 | 100.0% |
-| 3D / shaders / VR / automation | 106 | 0 | 106 | 0.0% |
+| 3D / shaders / VR / automation | 106 | 12 | 94 | 11.3% |
 | Audio | 67 | 67 | 0 | 100.0% |
 | Core / files / system | 72 | 72 | 0 | 100.0% |
 | PSP platform / renderer (6.5-dev) | 9 | 0 | 9 | 0.0% |
@@ -53,21 +53,20 @@ Coverage of all raylib 6.5-dev functions: **515/630 (81.7%)**.
 
 ## Types (structs/typedefs)
 
-- Shared 2D types/typedefs with matching names: **33**
-- Baseline types absent in v2d (**23**, mostly 3D/shader/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
+- Shared 2D types/typedefs with matching names: **37**
+- Baseline types absent in v2d (**19**, mostly 3D/shader/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `Ray`, `RayCollision`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
 
-## Absent functions (115)
+## Absent functions (103)
 
 These are the implementation backlog; each row is one baseline function with its
 exact raylib signature. Moving one to "Implemented" means declaring and implementing
 it with that signature and regenerating this ledger.
 
-### 3D / shaders / VR / automation (106)
+### 3D / shaders / VR / automation (94)
 
 | Function | raylib signature |
 |---|---|
 | `BeginMode3D` | `void BeginMode3D(Camera3D camera);` |
-| `BeginShaderMode` | `void BeginShaderMode(Shader shader);` |
 | `BeginVrStereoMode` | `void BeginVrStereoMode(VrStereoConfig config);` |
 | `CheckCollisionBoxSphere` | `bool CheckCollisionBoxSphere(BoundingBox box, Vector3 center, float radius);` |
 | `CheckCollisionBoxes` | `bool CheckCollisionBoxes(BoundingBox box1, BoundingBox box2);` |
@@ -104,7 +103,6 @@ it with that signature and regenerating this ledger.
 | `DrawTriangle3D` | `void DrawTriangle3D(Vector3 v1, Vector3 v2, Vector3 v3, Color color);` |
 | `DrawTriangleStrip3D` | `void DrawTriangleStrip3D(const Vector3 *points, int pointCount, Color color);` |
 | `EndMode3D` | `void EndMode3D(void);` |
-| `EndShaderMode` | `void EndShaderMode(void);` |
 | `EndVrStereoMode` | `void EndVrStereoMode(void);` |
 | `ExportAutomationEventList` | `bool ExportAutomationEventList(AutomationEventList list, const char *fileName);` |
 | `ExportMesh` | `bool ExportMesh(Mesh mesh, const char *fileName);` |
@@ -131,32 +129,23 @@ it with that signature and regenerating this ledger.
 | `GetRayCollisionTriangle` | `RayCollision GetRayCollisionTriangle(Ray ray, Vector3 p1, Vector3 p2, Vector3 p3);` |
 | `GetScreenToWorldRay` | `Ray GetScreenToWorldRay(Vector2 position, Camera camera);` |
 | `GetScreenToWorldRayEx` | `Ray GetScreenToWorldRayEx(Vector2 position, Camera camera, int width, int height);` |
-| `GetShaderLocation` | `int GetShaderLocation(Shader shader, const char *uniformName);` |
-| `GetShaderLocationAttrib` | `int GetShaderLocationAttrib(Shader shader, const char *attribName);` |
 | `GetWorldToScreen` | `Vector2 GetWorldToScreen(Vector3 position, Camera camera);` |
 | `GetWorldToScreenEx` | `Vector2 GetWorldToScreenEx(Vector3 position, Camera camera, int width, int height);` |
 | `IsMaterialValid` | `bool IsMaterialValid(Material material);` |
 | `IsModelAnimationValid` | `bool IsModelAnimationValid(Model model, ModelAnimation anim);` |
 | `IsModelValid` | `bool IsModelValid(Model model);` |
-| `IsShaderValid` | `bool IsShaderValid(Shader shader);` |
 | `LoadAutomationEventList` | `AutomationEventList LoadAutomationEventList(const char *fileName);` |
 | `LoadMaterialDefault` | `Material LoadMaterialDefault(void);` |
 | `LoadMaterials` | `Material *LoadMaterials(const char *fileName, int *materialCount);` |
 | `LoadModel` | `Model LoadModel(const char *fileName);` |
 | `LoadModelAnimations` | `ModelAnimation *LoadModelAnimations(const char *fileName, int *animCount);` |
 | `LoadModelFromMesh` | `Model LoadModelFromMesh(Mesh mesh);` |
-| `LoadShader` | `Shader LoadShader(const char *vsFileName, const char *fsFileName);` |
-| `LoadShaderFromMemory` | `Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode);` |
 | `LoadVrStereoConfig` | `VrStereoConfig LoadVrStereoConfig(VrDeviceInfo device);` |
 | `PlayAutomationEvent` | `void PlayAutomationEvent(AutomationEvent event);` |
 | `SetAutomationEventBaseFrame` | `void SetAutomationEventBaseFrame(int frame);` |
 | `SetAutomationEventList` | `void SetAutomationEventList(AutomationEventList *list);` |
 | `SetMaterialTexture` | `void SetMaterialTexture(Material *material, int mapType, Texture2D texture);` |
 | `SetModelMeshMaterial` | `void SetModelMeshMaterial(Model *model, int meshId, int materialId);` |
-| `SetShaderValue` | `void SetShaderValue(Shader shader, int locIndex, const void *value, int uniformType);` |
-| `SetShaderValueMatrix` | `void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat);` |
-| `SetShaderValueTexture` | `void SetShaderValueTexture(Shader shader, int locIndex, Texture2D texture);` |
-| `SetShaderValueV` | `void SetShaderValueV(Shader shader, int locIndex, const void *value, int uniformType, int count);` |
 | `StartAutomationEventRecording` | `void StartAutomationEventRecording(void);` |
 | `StopAutomationEventRecording` | `void StopAutomationEventRecording(void);` |
 | `UnloadAutomationEventList` | `void UnloadAutomationEventList(AutomationEventList list);` |
@@ -164,7 +153,6 @@ it with that signature and regenerating this ledger.
 | `UnloadMesh` | `void UnloadMesh(Mesh mesh);` |
 | `UnloadModel` | `void UnloadModel(Model model);` |
 | `UnloadModelAnimations` | `void UnloadModelAnimations(ModelAnimation *animations, int animCount);` |
-| `UnloadShader` | `void UnloadShader(Shader shader);` |
 | `UnloadVrStereoConfig` | `void UnloadVrStereoConfig(VrStereoConfig config);` |
 | `UpdateCamera` | `void UpdateCamera(Camera *camera, int mode);` |
 | `UpdateCameraPro` | `void UpdateCameraPro(Camera *camera, Vector3 movement, Vector3 rotation, float zoom);` |
@@ -187,7 +175,7 @@ it with that signature and regenerating this ledger.
 | `PSP_SetVsync` | `void PSP_SetVsync(int enable);` |
 | `PSP_SinCos` | `void PSP_SinCos(float angle, float *sinValue, float *cosValue);` |
 
-## Implemented functions (515)
+## Implemented functions (527)
 
 | Function | v2d signature | Match |
 |---|---|---|
@@ -197,6 +185,7 @@ it with that signature and regenerating this ledger.
 | `BeginDrawing` | `void BeginDrawing(void);` | exact |
 | `BeginMode2D` | `void BeginMode2D(Camera2D camera);` | exact |
 | `BeginScissorMode` | `void BeginScissorMode(int x, int y, int width, int height);` | exact |
+| `BeginShaderMode` | `void BeginShaderMode(Shader shader);` | exact |
 | `BeginTextureMode` | `void BeginTextureMode(RenderTexture2D target);` | exact |
 | `ChangeDirectory` | `int ChangeDirectory(const char *dirPath);` | exact |
 | `CheckCollisionCircleLine` | `bool CheckCollisionCircleLine(Vector2 center, float radius, Vector2 p1, Vector2 p2);` | exact |
@@ -313,6 +302,7 @@ it with that signature and regenerating this ledger.
 | `EndDrawing` | `void EndDrawing(void);` | exact |
 | `EndMode2D` | `void EndMode2D(void);` | exact |
 | `EndScissorMode` | `void EndScissorMode(void);` | exact |
+| `EndShaderMode` | `void EndShaderMode(void);` | exact |
 | `EndTextureMode` | `void EndTextureMode(void);` | exact |
 | `ExportDataAsCode` | `bool ExportDataAsCode(const unsigned char *data, int dataSize, const char *fileName);` | exact |
 | `ExportFontAsCode` | `bool ExportFontAsCode(Font font, const char *fileName);` | exact |
@@ -406,6 +396,8 @@ it with that signature and regenerating this ledger.
 | `GetScreenHeight` | `int GetScreenHeight(void);` | exact |
 | `GetScreenToWorld2D` | `Vector2 GetScreenToWorld2D(Vector2 position, Camera2D camera);` | exact |
 | `GetScreenWidth` | `int GetScreenWidth(void);` | exact |
+| `GetShaderLocation` | `int GetShaderLocation(Shader shader, const char *uniformName);` | exact |
+| `GetShaderLocationAttrib` | `int GetShaderLocationAttrib(Shader shader, const char *attribName);` | exact |
 | `GetShapesTexture` | `Texture2D GetShapesTexture(void);` | exact |
 | `GetShapesTextureRectangle` | `Rectangle GetShapesTextureRectangle(void);` | exact |
 | `GetSplinePointBasis` | `Vector2 GetSplinePointBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);` | exact |
@@ -522,6 +514,7 @@ it with that signature and regenerating this ledger.
 | `IsPathDirectory` | `bool IsPathDirectory(const char *path);` | exact |
 | `IsPathFile` | `bool IsPathFile(const char *path);` | exact |
 | `IsRenderTextureValid` | `bool IsRenderTextureValid(RenderTexture2D target);` | exact |
+| `IsShaderValid` | `bool IsShaderValid(Shader shader);` | exact |
 | `IsSoundPlaying` | `bool IsSoundPlaying(Sound sound);` | exact |
 | `IsSoundValid` | `bool IsSoundValid(Sound sound);` | exact |
 | `IsTextureValid` | `bool IsTextureValid(Texture2D texture);` | exact |
@@ -560,6 +553,8 @@ it with that signature and regenerating this ledger.
 | `LoadRandomSequence` | `int *LoadRandomSequence(unsigned int count, int min, int max);` | exact |
 | `LoadRenderTexture` | `RenderTexture2D LoadRenderTexture(int width, int height);` | exact |
 | `LoadRenderTextureEx` | `RenderTexture2D LoadRenderTextureEx(int width, int height, int format);` | exact |
+| `LoadShader` | `Shader LoadShader(const char *vsFileName, const char *fsFileName);` | exact |
+| `LoadShaderFromMemory` | `Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode);` | exact |
 | `LoadSound` | `Sound LoadSound(const char *fileName);` | exact |
 | `LoadSoundAlias` | `Sound LoadSoundAlias(Sound source);` | exact |
 | `LoadSoundFromWave` | `Sound LoadSoundFromWave(Wave wave);` | exact |
@@ -622,6 +617,10 @@ it with that signature and regenerating this ledger.
 | `SetRandomSeed` | `void SetRandomSeed(unsigned int seed);` | exact |
 | `SetSaveFileDataCallback` | `void SetSaveFileDataCallback(SaveFileDataCallback callback);` | exact |
 | `SetSaveFileTextCallback` | `void SetSaveFileTextCallback(SaveFileTextCallback callback);` | exact |
+| `SetShaderValue` | `void SetShaderValue(Shader shader, int locIndex, const void *value, int uniformType);` | exact |
+| `SetShaderValueMatrix` | `void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat);` | exact |
+| `SetShaderValueTexture` | `void SetShaderValueTexture(Shader shader, int locIndex, Texture2D texture);` | exact |
+| `SetShaderValueV` | `void SetShaderValueV(Shader shader, int locIndex, const void *value, int uniformType, int count);` | exact |
 | `SetShapesTexture` | `void SetShapesTexture(Texture2D texture, Rectangle source);` | types equal; baseline params: `void SetShapesTexture(Texture2D texture, Rectangle rec);` |
 | `SetSoundPan` | `void SetSoundPan(Sound sound, float pan);` | exact |
 | `SetSoundPitch` | `void SetSoundPitch(Sound sound, float pitch);` | exact |
@@ -689,6 +688,7 @@ it with that signature and regenerating this ledger.
 | `UnloadMusicStream` | `void UnloadMusicStream(Music music);` | exact |
 | `UnloadRandomSequence` | `void UnloadRandomSequence(int *sequence);` | exact |
 | `UnloadRenderTexture` | `void UnloadRenderTexture(RenderTexture2D target);` | exact |
+| `UnloadShader` | `void UnloadShader(Shader shader);` | exact |
 | `UnloadSound` | `void UnloadSound(Sound sound);` | exact |
 | `UnloadSoundAlias` | `void UnloadSoundAlias(Sound alias);` | exact |
 | `UnloadTextLines` | `void UnloadTextLines(char **text, int lineCount);` | exact |

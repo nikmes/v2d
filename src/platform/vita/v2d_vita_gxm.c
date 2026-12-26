@@ -26,7 +26,8 @@
 #define V2D_MAX_PENDING_SWAPS 2
 #define V2D_RING_VERTEX_BYTES (1024u * 1024u)
 #define V2D_RING_CMD_BYTES (64u * 1024u)
-#define V2D_RING_SEG_BYTES (V2D_RING_VERTEX_BYTES + V2D_RING_CMD_BYTES)
+#define V2D_RING_UNIFORM_BYTES (16u * 1024u)
+#define V2D_RING_SEG_BYTES (V2D_RING_VERTEX_BYTES + V2D_RING_CMD_BYTES + V2D_RING_UNIFORM_BYTES)
 #define V2D_QUAD_IB_BYTES (V2D_BATCH_MAX_QUADS * 6u * 2u)
 #define V2D_CDRAM_POOL_BYTES (32u * 1024u * 1024u)
 #define V2D_MAIN_POOL_BYTES (8u * 1024u * 1024u)
@@ -103,6 +104,7 @@ static struct {
     void *frame_rings;
     SceUID frame_rings_uid;
     void *submit_vertex_base;
+    void *submit_uniform_base;
     V2dBatch batch;
     V2dGfxState gfx_state;
     V2dGfxStats gfx_stats;
@@ -735,6 +737,13 @@ static void gxm_wait_frame(uint32_t frame)
     }
 }
 
+uint32_t v2d__gxm_prog_tag(void)
+{
+    uint32_t tag = v2d_frame_sync_current(&g.frame_sync);
+    if (tag == 0u) tag = v2d_frame_sync_peek_next(&g.frame_sync);
+    return tag;
+}
+
 static int gxm_scene_submit(const SceGxmNotification *note)
 {
     if (!g.in_scene) return -1;
@@ -749,7 +758,7 @@ static int gxm_scene_submit(const SceGxmNotification *note)
         v2d__gfx_submit(g.context, &g.gfx_state, g.submit_vertex_base, cmds,
                         cmd_count - g.scene_cmd_start, g.quad_ib, g.clear_geom,
                         (unsigned char *)g.clear_geom + 64, g.target_w, g.target_h,
-                        &g.gfx_stats);
+                        (const float *)g.submit_uniform_base, &g.gfx_stats);
         g.scene_cmd_start = cmd_count;
     }
     int e = v2d__gfx_scene_end(g.context, note);
@@ -797,6 +806,7 @@ int v2d__gxm_begin(void)
     v2d_defer_retire(&g.defer, completed, defer_free_cb);
     v2d_defer_retire(&g.tex_defer, completed, defer_texture_cb);
     v2d_defer_retire(&g.rt_defer, completed, defer_rt_cb);
+    v2d__gfx_custom_retire(completed);
 
     int e = gxm_begin_display_scene();
     if (e < 0) return e;
@@ -806,9 +816,11 @@ int v2d__gxm_begin(void)
     uint32_t seg = (frame_id - 1u) % V2D_FRAMES_IN_FLIGHT;
     unsigned char *seg_base = (unsigned char *)g.frame_rings + (size_t)seg * V2D_RING_SEG_BYTES;
     g.submit_vertex_base = seg_base;
+    g.submit_uniform_base = seg_base + V2D_RING_VERTEX_BYTES + V2D_RING_CMD_BYTES;
     v2d_batch_init(&g.batch, seg_base, V2D_RING_VERTEX_BYTES,
                    seg_base + V2D_RING_VERTEX_BYTES, V2D_RING_CMD_BYTES,
                    V2D_SCREEN_WIDTH, V2D_SCREEN_HEIGHT);
+    v2d_batch_set_uniform_ring(&g.batch, g.submit_uniform_base, V2D_RING_UNIFORM_BYTES);
     g.batch_error_logged = 0;
     v2d__draw_set_batch(&g.batch);
     g.scene_cmd_start = 0;

@@ -12,7 +12,7 @@
   (GXM has no clear command).
 - Frame end: end scene with a notification; queue the flip; no `sceGxmFinish` in the loop
   (`sceGxmFinish` only at shutdown).
-- Shaders: fixed Cg programs compiled at runtime with `SceShaccCg`, cached as GXP blobs
+- Shaders: fixed built-in Cg programs plus optional user 2D Cg shaders compiled at runtime with `SceShaccCg`, cached as GXP blobs
   under `ux0:data/<TITLE>/shaders/`; provider interface allows offline `psp2cgc` blobs.
   Blends are baked into fragment programs (one program per kind × blend); state cache
   tracks program/texture/viewport/scissor/stencil; count actual switches for stats.
@@ -213,3 +213,24 @@
   transition snapshot except for pause-related changes (pause cancels an active
   transition and uses grade), and the transition composite is graded if both apply.
   `[measured: S24]`
+
+
+## User 2D Cg shaders (S25)
+
+- Register a user fragment (and optional vertex) program per slot, lazily create
+  fragment programs per blend, and validate the fixed quad vertex contract
+  (`aPos`/`aUV`/`aColor`, `uScreen`; fragment `vColor`/`vUV`, samplers `uTex`/`texture0`
+  unit 0 and `uTex2`/`texture1` unit 1). Cache compiled stages as
+  `user_f_<hash>.gxp`/`user_v_<hash>.gxp` (64 KiB cap); `libshacccg.suprx` must be
+  loaded before any direct `SceShaccCg` call. `[measured: S25]`
+- Uniform uploads: resolve each named uniform in the fragment/vertex GXP, upload the
+  packed non-sampler block with `sceGxmSetUniformDataF` to the reserved VUB/FUB; a
+  `float4x4` is one parameter with comp4/arraySize4 (16 floats) and `SetUniformDataF`
+  accepts the full component count. Because DataF converts float inputs to the declared
+  parameter type, integer/uint uniforms must be stored as numeric floats (exact to
+  2^24). `[measured: S25, LL-126/LL-127]`
+- Keep the 32-byte draw command by putting the shader slot in `reserved` and
+  `{texture, texture2, uniform_offset, uniform_count}` in the union; snapshot uniforms
+  at run close into a 16 KiB frame uniform ring, and flush the active run before a
+  uniform/texture/location change. Defer program release via the frame fence. `[measured:
+  S25, LL-128]`

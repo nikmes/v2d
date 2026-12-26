@@ -31,8 +31,9 @@ typedef struct SceGxmRegisteredProgram SceGxmRegisteredProgram;
 typedef SceGxmRegisteredProgram *SceGxmShaderPatcherId;
 typedef struct SceGxmProgram SceGxmProgram;
 typedef enum SceGxmParameterCategory {
-    SCE_GXM_PARAMETER_CATEGORY_UNIFORM = 0,
-    SCE_GXM_PARAMETER_CATEGORY_SAMPLER = 1,
+    SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE = 0,
+    SCE_GXM_PARAMETER_CATEGORY_UNIFORM = 1,
+    SCE_GXM_PARAMETER_CATEGORY_SAMPLER = 2,
     SCE_GXM_PARAMETER_CATEGORY_UNIFORM_BUFFER = 4
 } SceGxmParameterCategory;
 
@@ -41,6 +42,9 @@ typedef struct SceGxmProgramParameter {
     unsigned int resource;
     unsigned int container;
     unsigned int category;
+    unsigned int components;
+    unsigned int array_size;
+    unsigned int type;
 } SceGxmProgramParameter;
 typedef struct SceGxmVertexProgram SceGxmVertexProgram;
 typedef struct SceGxmFragmentProgram SceGxmFragmentProgram;
@@ -275,6 +279,8 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
 unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter *parameter);
 unsigned int sceGxmProgramParameterGetContainerIndex(const SceGxmProgramParameter *parameter);
 SceGxmParameterCategory sceGxmProgramParameterGetCategory(const SceGxmProgramParameter *parameter);
+unsigned int sceGxmProgramParameterGetComponentCount(const SceGxmProgramParameter *parameter);
+unsigned int sceGxmProgramParameterGetArraySize(const SceGxmProgramParameter *parameter);
 
 int sceGxmTextureInitSwizzled(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
                               unsigned int width, unsigned int height, unsigned int mipCount);

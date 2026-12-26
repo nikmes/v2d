@@ -1,8 +1,8 @@
 # v2d API stability policy (v2.0)
 
-Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069); v2.0.1 is a
-patch with no API changes; v2.1.0 is the first additive minor (transition/grade
-extensions).
+Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069); v2.0.1 and
+v2.1.1 are patches with no API changes; v2.1.0 added transition/grade extensions;
+v2.2.0 is an additive minor adding the raylib-compatible 2D Cg shader subset/types.
 
 This document defines what "public API" means for v2d, how it is versioned, and what
 is intentionally outside the compatibility promise. The goal is that a game or library
@@ -12,9 +12,11 @@ built against v2.0 keeps compiling and behaving the same through v2.x.
 
 The public surface is exactly the declarations in the two installed headers:
 
-- `include/raylib.h` — the raylib 6.2 2D subset (539 functions: 515 shared with the
+- `include/raylib.h` — the raylib 6.2 2D subset (551 functions: 527 shared with the
   raylib 6.5-dev baseline + 24 superset helpers), plus raylib 2D types, enums, colours
-  and constants it uses.
+  and constants it uses. v2.2 adds `Shader`, `ShaderLocationIndex`,
+  `ShaderUniformDataType`, `ShaderAttributeDataType`, `RL_MAX_SHADER_LOCATIONS` and 12
+  raylib shader functions for the 2D Cg subset (source compiled by `SceShaccCg`).
 - `include/v2d.h` — native extensions (32 functions in v2.1) and their types/enums:
   `V2dStats`, `V2dTextureStats`, `V2dMemoryStats`, `V2dSprite`, `V2dAtlas`, `V2dEffect`,
   `V2dEffectParams`, `V2dTransition`, `V2dTransitionParams`, `V2dGradeParams`,
@@ -83,19 +85,28 @@ version `01.00`, `sce_sys` assets) is app-owned and unchanged by library updates
     `v2d_grade_draw` + `V2dGradeParams` (brightness/contrast/saturation). Progress and
     grade parameter clamping/defaults, WHITE tint, current blend and painter's order
     are stable v2.x semantics.
+  - **S25 additive raylib surface (v2.2):** `Shader` + `LoadShader`,
+    `LoadShaderFromMemory`, `IsShaderValid`, `UnloadShader`, `BeginShaderMode`,
+    `EndShaderMode`, `GetShaderLocation`, `GetShaderLocationAttrib`, `SetShaderValue`,
+    `SetShaderValueV`, `SetShaderValueMatrix`, `SetShaderValueTexture`, plus
+    `ShaderLocationIndex`, `ShaderUniformDataType`, `ShaderAttributeDataType`,
+    `RL_MAX_SHADER_LOCATIONS`. The 2D Cg contract (fixed quad vertex attributes/screen
+    uniform, primary/secondary sampler names, A8 text alpha, 16 live shaders, 16
+    uniforms/locations, GXP cache and invalid-shader fallback) is stable within v2.x;
+    exact compiled GXP bytes may change with toolchain/SDK updates.
 - Compile-out profiling macros (`V2D_PROF_BEGIN/END`) remain safe to call in builds with
   or without `V2D_PROFILING`.
 
 ## Out of scope (not promised, not planned through v2.x)
 
-- **106 raylib 3D/shader/VR/automation functions** and the **9 `PSP_*` platform
-  functions** from raylib 6.5-dev remain deliberately absent (ledger: 515/630
-  implemented, 115 absent). 3D meshes/models, cameras 3D, VR stereo, automation events
-  and raylib's `Shader`/`LoadShader`/`BeginShaderMode` API are not emulated.
-- Arbitrary user-supplied GLSL/Cg shader compilation, shader reflection or generic
-  uniform binding. v2d compiles a fixed built-in shader family
-  (`clear`, `solid`, `rgba`, `mask`, `effect`) through `SceShaccCg`; `v2d_effect_draw`
-  is a fixed set of native effects, not a shader API.
+- **94 raylib 3D/VR/automation functions** and the **9 `PSP_*` platform functions**
+  from raylib 6.5-dev remain deliberately absent (ledger: 527/630 implemented, 103
+  absent; 19 baseline types absent). 3D meshes/models, cameras 3D, VR stereo,
+  automation events and 3D shader/material APIs are not emulated.
+- GLSL/OpenGL shader source compatibility, GLSL reflection, compute/geometry/
+  tessellation shaders, custom vertex stream layouts, and 3D materials. The S25 shader
+  API is a 2D Cg subset on SceGxm; `v2d_effect_draw` remains a fixed set of native
+  effects.
 - OpenGL/GLES/EGL/vitaGL/SDL graphics backends and dynamic resolution/window resizing
   (the screen is fixed at 960×544; window-state calls are tracked no-ops).
 - Binary ABI compatibility across different compilers/SDKs (see ABI note).
@@ -114,7 +125,7 @@ If an API needs to be replaced during v2.x:
 4. Remove or break it only in the next major release, listed in the release notes and
    `docs/design.md` decisions.
 
-There are no deprecated public symbols in v2.1.0.
+There are no deprecated public symbols in v2.2.0.
 
 ## Release checklist for API changes
 

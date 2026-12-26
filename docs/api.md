@@ -253,22 +253,29 @@ Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
 11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
 removals or signature changes) lives in the generated
-[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 515 shared (511 exact signatures,
-4 type-identical with only parameter-name differences), 115 absent, 24 superset helpers,
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 527 shared (523 exact signatures,
+4 type-identical with only parameter-name differences), 103 absent, 24 superset helpers,
 32 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **539** (515 shared with 6.5-dev + 24 superset
-  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 513 are also in
+- v2d `include/raylib.h` functions: **551** (527 shared with 6.5-dev + 24 superset
+  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 525 are also in
   raylib 6.2 (`SetAudioPoolSize` and `SetClipboardImage` are 6.5-dev only)
-- Deliberately absent: **106** (raylib 6.2, 3D only, categorized below) / **115** against
-  raylib 6.5-dev (106 + 9 `PSP_*`)
+- Deliberately absent: **94** (raylib 6.2, 3D/VR/automation only, categorized below) /
+  **103** against raylib 6.5-dev (94 + 9 `PSP_*`)
 - Native extensions: see the `v2d.h` table below.
+- S25 adds the raylib-compatible **2D shader subset** (12 functions and 4 types in
+  `include/raylib.h`); shader source is **Cg** for `SceShaccCg`, not GLSL.
 
 ### Deliberately absent raylib 6.2 functions
 
-**3D / shaders / VR / automation** (106): `BeginMode3D`, `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionBoxes`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCircle3D`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetCameraMatrix`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
+The 12 raylib shader functions that operate on the 2D subset are implemented (see
+[Shaders](#shaders-2d-cg-subset)); the remaining 3D/VR/automation functions, the 9
+`PSP_*` calls and 3D/shader/VR types (`Material`, `Mesh`, `Model`, `Camera3D`, ...)
+are not declared.
+
+**3D / shaders / VR / automation** (94): `BeginMode3D`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionBoxes`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCircle3D`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetCameraMatrix`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
 **PSP platform / renderer** (9, raylib 6.5-dev only): `PSP_ClearDepthRegion`, `PSP_FramebufferHash`, `PSP_GetResidencyStats`, `PSP_GetTextureFormat`, `PSP_LoadTextureCooked`, `PSP_SetDepthBias`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_SinCos`
 ## Function reference (implemented)
 
@@ -795,6 +802,72 @@ above. Sections follow the header order.
 | `ImageDrawTextPro` | `void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);` |
 | `ImageText` | `Image ImageText(const char *text, int fontSize, Color color);` |
 | `ImageTextEx` | `Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);` |
+### Shaders (2D Cg subset)
+
+S25 raylib-compatible shader API. The functions match the raylib 6.5-dev signatures,
+but shader source is **Cg** compiled at runtime by `SceShaccCg` (not GLSL); shaders
+are limited to the fixed 2D quad contract. Types in `include/raylib.h`: `Shader`
+(`unsigned int id; int *locs`), `ShaderLocationIndex` (32 entries), `ShaderUniformDataType`,
+`ShaderAttributeDataType`, `RL_MAX_SHADER_LOCATIONS` (32).
+
+Contract: fragment `half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0, ...) : COLOR`
+with optional primary sampler named `uTex` or `texture0` on `TEXUNIT0` (bound to the
+current draw texture; A8 text/glyphs sample coverage in `.a`), optional secondary sampler
+`uTex2` or `texture1` on `TEXUNIT1` (set with `SetShaderValueTexture`). Optional vertex
+`void main(float2 aPos, float2 aUV, float4 aColor, uniform float4 uScreen, ... out
+float4 vPosition : POSITION, out float2 vUV : TEXCOORD0, out half4 vColor : COLOR0)`
+must declare `aPos`, `aColor` (and optionally `aUV`) plus `uScreen`; omit/NULL uses the
+built-in `quad_v`. Cg compiler keywords apply (`row` etc. are rejected by `SceShaccCg`).
+
+Limits: 16 live shaders, 32-entry `locs`, 16 uniform locations per shader, up to 16
+scalar components per uniform (mat4 = 4x4), 32 KiB source per stage, 64 KiB GXP cache
+blob, 16 KiB per-frame custom uniform ring. GXP cache files are
+`<user dir>/shaders/user_{v,f}_<hash>.gxp`; a missing `libshacccg.suprx` or compile
+failure returns an invalid shader and `BeginShaderMode` falls back to the default path.
+
+| Function | Signature |
+|---|---|
+| `LoadShader` | `Shader LoadShader(const char *vsFileName, const char *fsFileName);` |
+| `LoadShaderFromMemory` | `Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode);` |
+| `IsShaderValid` | `bool IsShaderValid(Shader shader);` |
+| `UnloadShader` | `void UnloadShader(Shader shader);` |
+| `BeginShaderMode` | `void BeginShaderMode(Shader shader);` |
+| `EndShaderMode` | `void EndShaderMode(void);` |
+| `GetShaderLocation` | `int GetShaderLocation(Shader shader, const char *uniformName);` |
+| `GetShaderLocationAttrib` | `int GetShaderLocationAttrib(Shader shader, const char *attribName);` |
+| `SetShaderValue` | `void SetShaderValue(Shader shader, int locIndex, const void *value, int uniformType);` |
+| `SetShaderValueV` | `void SetShaderValueV(Shader shader, int locIndex, const void *value, int uniformType, int count);` |
+| `SetShaderValueMatrix` | `void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat);` |
+| `SetShaderValueTexture` | `void SetShaderValueTexture(Shader shader, int locIndex, Texture2D texture);` |
+
+- `LoadShader`/`LoadShaderFromMemory`: fragment source is required; NULL/empty vertex
+  uses `quad_v`; failure logs and returns `{0,NULL}`. `Shader.locs` is a heap array of
+  32 ints initialized to -1, freed by `UnloadShader`.
+- `BeginShaderMode` applies the shader to subsequent standard 2D quad draws (shapes,
+  textures, text, render targets); invalid handles warn once and leave the default
+  path; `EndShaderMode` or frame end resets. `ClearBackground` and the explicit
+  `v2d_effect_draw`/`v2d_transition_draw`/`v2d_grade_draw` helpers keep their own
+  programs.
+- `GetShaderLocation` returns a dense index 0..15 (17th returns -1) and stores it in
+  `locs`; `GetShaderLocationAttrib` recognizes the fixed attributes `aPos`/`aUV`/
+  `aColor` (returns `SHADER_LOC_VERTEX_*`) and returns -1 otherwise.
+- `SetShaderValue`/`SetShaderValueV` accept `SHADER_UNIFORM_FLOAT/VEC2/VEC3/VEC4`,
+  `INT/IVEC2/IVEC3/IVEC4`, `UINT/UIVEC2/UIVEC3/UIVEC4` (float/vector values or
+  1..4-component integer/uint values; `SetShaderValueV` writes `count` elements of an
+  array up to 16 total components; integers are converted to float internally because
+  `sceGxmSetUniformDataF` converts float inputs to the parameter type — exact up to
+  2^24). Type/count mismatches warn once and are ignored.
+- `SetShaderValueMatrix` requires a `float4x4` uniform (`components=4`, `array_size=4`)
+  and copies the 16 `Matrix` floats. `SetShaderValueTexture` applies to the secondary
+  sampler (`texture1`/`uTex2`); id 0 clears it; setting the primary sampler warns once
+  (the primary texture always comes from the draw call). Values are snapshotted per
+  custom run into the fixed 16 KiB uniform ring; changing a value/matrix/texture/location
+  while the shader is active closes the current run. `UnloadShader` flushes the batch,
+  invalidates the handle and defers GPU program release via the frame fence.
+- Verified on PCH-1000 fw 3.70 by `examples/raylib_shaders` (40/40 probes, see
+  `docs/hardware.md`); bench route 23 `custom_shader`: 9 µs draw CPU, 60.1 fps at
+  default clocks.
+
 ### Render / window extras
 
 | Function | Signature |
@@ -1033,6 +1106,12 @@ above. Sections follow the header order.
   probes, strength/time sweeps, NONE parity hash, chained passes, transitions
   (FADE/DISSOLVE/WIPE_*), colour grading and 960×544 screenshots; focused compile-time
   options (`V2D_EFFECTS_CHAIN_ONLY`, `V2D_EFFECTS_V21_ONLY`) isolate short hardware runs.
+- `raylib_shaders` (S25) verifies the custom 2D shader API at 960×544: identity/tint/
+  scalar/array/int/matrix uniforms, secondary sampler, custom vertex shader, A8 text,
+  shapes, file-loaded shader, invalid-shader fallback, mid-frame switching (40 checks
+  PASS on PCH-1000 fw 3.70), with screenshots `fx_shader_identity.png`,
+  `fx_shader_tint.png`, `fx_shader_grid.png`, `fx_shader_text.png`. Focused option
+  `V2D_SHADERS_ONLY` (default ON) keeps the run to a few probe frames.
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).

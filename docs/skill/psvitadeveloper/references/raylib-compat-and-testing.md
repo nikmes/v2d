@@ -263,7 +263,7 @@
   (major = breaking, minor = additive, patch = fixes); static-library ABI note (no
   cross-toolchain binary promise); deprecation = document + one-time warning for at
   least one minor before removal; explicit out-of-scope list (3D/shaders/VR/automation,
-  PSP platform calls, arbitrary user shader uploads, GL backends, dynamic resolution).
+  PSP platform calls, GL/GLSL shader compatibility, 3D shader/material APIs, GL backends, dynamic resolution. The S25 2D Cg shader subset is raylib-signature-compatible but uses Cg, not GLSL).
   Keep counts machine-checked (raylib ledger 515/630, 115 absent; v2d extensions 30;
   documented functions 569; default VPKs 47). `[measured: v2d S21]`
 
@@ -314,3 +314,21 @@
   triggered independently of the settled-state flags. Blocking readback dips only the
   fps printed in that window (`GAME t=24 … fps=13`) while steady lines and
   `GAME_EXIT` report 60.00 fps and zero audio errors. `[measured: S24]`
+
+
+## Custom shader API tests and probes (S25)
+
+- Host tests now 35 (`test_shader`: handles/limits, location lookup, uniform type/count
+  swaps, run splitting, sampler rules, ring overflow, unload; extended
+  `test_gxm_mock`: custom create/metadata/upload/unit-1/sampler flags/stale slot/deferred
+  retire; `test_frame_alloc`: 0 allocator calls with custom texture/shape/text draws).
+  Mock custom blobs use first-byte `F`/`V` markers so `FindParameterByName` can enforce
+  fragment vs vertex roles; fixed mock counts stay 2/7/30/37. `[measured: v2d S25]`
+- Hardware probes (`raylib_shaders`, 40/40): identity hash, vec4 tint `(255,128,64)`,
+  scalar float/array/int, int `255→255` and `64→64`, matrix `(64,128,0)`, secondary
+  sampler `(128,128,255)`, shape tint red, file-loaded hash, invalid fallback hash,
+  mid-frame default→custom→default, custom VS offset old/new, A8 text hash. `[measured:
+  PCH-1000 fw 3.70]`
+- Batch probe frames: combine multiple shader tiles per captured frame and save PNGs
+  with `ExportImage` on the already captured `Image`; ~18 blocking reads stalled after
+  ~16 s, 8 batched frames completed in 10 s. `[measured: S25, LL-129]`

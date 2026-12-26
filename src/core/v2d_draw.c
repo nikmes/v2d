@@ -1,5 +1,6 @@
 #include "v2d_draw.h"
 #include "v2d.h"
+#include "v2d_shader.h"
 #include "raylib.h"
 
 #include <stdarg.h>
@@ -80,10 +81,27 @@ V2dBatch *v2d__draw_batch(void)
     return s_batch;
 }
 
+int v2d__draw_custom_begin(V2dBatch *b, uint32_t texture)
+{
+    if (!b) return 0;
+    int slot = v2d__shader_active_slot();
+    if (slot < 0) return 0;
+    v2d_batch_set_custom(b, (uint8_t)slot, texture, v2d__shader_secondary_texture(slot));
+    v2d_batch_set_state(b, V2D_PROG_CUSTOM, v2d__blend_state);
+    return 1;
+}
+
 void v2d_draw_quad(float x, float y, float w, float h, unsigned int rgba)
 {
     V2dBatch *b = s_batch;
     if (!b) return;
+    if (v2d__shader_active_slot() >= 0) {
+        Texture2D white = GetShapesTexture();
+        if (v2d__draw_custom_begin(b, white.id)) {
+            v2d_batch_add_quad(b, x, y, w, h, rgba);
+            return;
+        }
+    }
     v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__blend_state);
     v2d_batch_add_quad(b, x, y, w, h, rgba);
 }
@@ -92,8 +110,10 @@ void v2d__draw_mask_quad(uint32_t texture, float x, float y, float w, float h, C
 {
     V2dBatch *b = s_batch;
     if (!b || texture == 0u) return;
-    v2d_batch_set_state(b, V2D_PROG_MASK, v2d__blend_state);
-    v2d_batch_set_texture(b, texture);
+    if (!v2d__draw_custom_begin(b, texture)) {
+        v2d_batch_set_state(b, V2D_PROG_MASK, v2d__blend_state);
+        v2d_batch_set_texture(b, texture);
+    }
     uint32_t rgba = ((uint32_t)tint.r << 24) | ((uint32_t)tint.g << 16) |
                     ((uint32_t)tint.b << 8) | (uint32_t)tint.a;
     v2d_batch_add_quad_fast(b, x, y, x + w, y, x, y + h, x + w, y + h,

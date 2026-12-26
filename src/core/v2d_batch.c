@@ -1,4 +1,5 @@
 #include "v2d_batch.h"
+#include "v2d_shader.h"
 
 #include <math.h>
 #include <string.h>
@@ -11,6 +12,9 @@ _Static_assert(sizeof(V2dDrawCmd) == V2D_DRAWCMD_SIZE, "V2dDrawCmd must be 32 by
 typedef uint32_t v2d_u32_alias __attribute__((__may_alias__));
 
 _Static_assert(sizeof(V2dVertex) == V2D_VERTEX_STRIDE, "vertex size");
+
+extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
+static int s_uniform_overflow_warned;
 
 static inline uint32_t batch_xy_word(float x, float y)
 {
@@ -47,7 +51,7 @@ static int program_uses_texture(uint8_t program)
 {
     return program == V2D_PROG_RGBA || program == V2D_PROG_MASK ||
            program == V2D_PROG_EFFECT || program == V2D_PROG_TRANSITION ||
-           program == V2D_PROG_GRADE;
+           program == V2D_PROG_GRADE || program == V2D_PROG_CUSTOM;
 }
 
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
@@ -56,6 +60,7 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
     memset(b, 0, sizeof(*b));
     v2d_ring_init(&b->vertex_ring, vertex_mem, vertex_bytes);
     v2d_ring_init(&b->cmd_ring, cmd_mem, cmd_bytes);
+    v2d_ring_init(&b->uniform_ring, NULL, 0);
     b->width = width;
     b->height = height;
     b->program = V2D_PROG_SOLID;
@@ -93,6 +98,7 @@ void v2d_batch_new_scene(V2dBatch *b, int width, int height)
     b->grade_brightness = 0.0f;
     b->grade_contrast = 0.0f;
     b->grade_saturation = 0.0f;
+    b->custom_slot = 0;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -107,6 +113,7 @@ void v2d_batch_reset(V2dBatch *b)
 {
     v2d_ring_reset(&b->vertex_ring);
     v2d_ring_reset(&b->cmd_ring);
+    v2d_ring_reset(&b->uniform_ring);
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
@@ -120,6 +127,7 @@ void v2d_batch_reset(V2dBatch *b)
     b->grade_brightness = 0.0f;
     b->grade_contrast = 0.0f;
     b->grade_saturation = 0.0f;
+    b->custom_slot = 0;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -150,6 +158,32 @@ static void batch_close_run(V2dBatch *b)
         return;
     }
 
+    uint32_t custom_offset = 0u;
+    uint32_t custom_count = 0u;
+    if (b->program == V2D_PROG_CUSTOM) {
+        int slot = (int)b->custom_slot;
+        int nfloats = v2d__shader_uniform_pack_size(slot);
+        if (nfloats > 0) {
+            uint32_t bytes = (uint32_t)nfloats * (uint32_t)sizeof(float);
+            uint32_t before = b->uniform_ring.used;
+            float *dst = (float *)v2d_ring_alloc(&b->uniform_ring, bytes, 4u);
+            if (!dst || v2d__shader_pack_uniforms(slot, dst, nfloats) != nfloats) {
+                if (!s_uniform_overflow_warned) {
+                    s_uniform_overflow_warned = 1;
+                    if (TraceLog) {
+                        TraceLog(LOG_WARNING, "SHADER: uniform ring full, custom draw skipped");
+                    }
+                }
+                b->run_open = 0;
+                b->run_first_vertex = 0;
+                b->run_quads = 0;
+                return;
+            }
+            custom_offset = before / (uint32_t)sizeof(float);
+            custom_count = (uint32_t)nfloats;
+        }
+    }
+
     V2dDrawCmd *cmd = batch_append_cmd(b);
     if (!cmd) {
         b->run_open = 0;
@@ -178,6 +212,12 @@ static void batch_close_run(V2dBatch *b)
         cmd->u.grade.brightness = b->grade_brightness;
         cmd->u.grade.contrast = b->grade_contrast;
         cmd->u.grade.saturation = b->grade_saturation;
+    } else if (b->program == V2D_PROG_CUSTOM) {
+        cmd->reserved = b->custom_slot;
+        cmd->u.custom.texture = b->texture;
+        cmd->u.custom.texture2 = b->texture2;
+        cmd->u.custom.uniform_offset = custom_offset;
+        cmd->u.custom.uniform_count = custom_count;
     }
 
     b->run_open = 0;
@@ -194,7 +234,9 @@ void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
 {
     if (b->error) return;
     uint32_t texture = program_uses_texture(program) ? b->texture : 0u;
-    uint32_t texture2 = (program == V2D_PROG_TRANSITION) ? b->texture2 : 0u;
+    uint32_t texture2 = (program == V2D_PROG_TRANSITION || program == V2D_PROG_CUSTOM)
+                            ? b->texture2
+                            : 0u;
     if (b->run_open && b->program == program && b->blend == blend) return;
     batch_close_run(b);
     if (b->error) return;
@@ -217,6 +259,7 @@ void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
         b->grade_contrast = 0.0f;
         b->grade_saturation = 0.0f;
     }
+    if (program != V2D_PROG_CUSTOM) b->custom_slot = 0;
 }
 
 void v2d_batch_set_texture(V2dBatch *b, uint32_t texture)
@@ -274,6 +317,26 @@ void v2d_batch_set_grade(V2dBatch *b, float brightness, float contrast, float sa
     b->grade_brightness = brightness;
     b->grade_contrast = contrast;
     b->grade_saturation = saturation;
+}
+
+void v2d_batch_set_custom(V2dBatch *b, uint8_t slot, uint32_t texture, uint32_t texture2)
+{
+    if (!b || b->error) return;
+    if (b->program == V2D_PROG_CUSTOM && b->custom_slot == slot &&
+        b->texture == texture && b->texture2 == texture2) {
+        return;
+    }
+    batch_close_run(b);
+    if (b->error) return;
+    b->custom_slot = slot;
+    b->texture = texture;
+    b->texture2 = texture2;
+}
+
+void v2d_batch_set_uniform_ring(V2dBatch *b, void *mem, uint32_t bytes)
+{
+    if (!b) return;
+    v2d_ring_init(&b->uniform_ring, mem, bytes);
 }
 
 static inline __attribute__((always_inline)) V2dVertex *batch_begin_quad(V2dBatch *b,

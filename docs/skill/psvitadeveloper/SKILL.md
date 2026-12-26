@@ -57,8 +57,9 @@ Take pixel evidence from the framebuffer/readback, not from a filename.
    `sceGxmBeginScene(..., depthStencil = NULL)` + `sceGxmDraw` returns `0x805B001F` and draws
    nothing. Use S8D24 tiled (960x544, uncached MAIN, background depth 1.0) with depth write
    disabled / depth func ALWAYS / stencil ALWAYS for 2D clear.
-5. **Shaders:** fixed Cg program family; compile with `SceShaccCg` at runtime or embed
-   `psp2cgc` GXP offline. Runtime sequence: load `libshacccg.suprx` with
+5. **Shaders:** fixed built-in Cg family plus optional user 2D Cg shaders (raylib
+   `LoadShader*`/`BeginShaderMode`/`SetShaderValue*` subset, v2d 2.2+); compile with
+   `SceShaccCg` at runtime or embed `psp2cgc` GXP offline. Runtime sequence: load `libshacccg.suprx` with
    `sceKernelLoadStartModule`, `sceShaccCgSetDefaultAllocator(malloc, free)`, then
    `sceShaccCgCompileProgram`. `[measured: fw 3.70]` `sceShaccCgInitializeCompileOptions`
    returns `0x3` — informational, do not abort. Cache GXP under `ux0:data/<app>/shaders/` by
@@ -644,3 +645,29 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
 - Verify the binary you captured: a build id generated at CMake configure time can
   stay the same across incremental rebuilds, so rebuild/redeploy the VPK and check
   pixel probes instead of trusting a matching log line. `[practice, LL-125]`
+
+
+## Custom 2D Cg shaders on SceGxm (from v2d Sprint 25)
+
+- Runtime user Cg compiles cleanly through `SceShaccCg`: minimal sources compiled to
+  272–488 B GXP (tint, scalar/array/int, mat4, custom VS) and `sceGxmProgramCheck=0`.
+  GXP parameters report uniform `resourceIndex` as the starting component in the
+  default uniform buffer; `componentCount`/`arraySize` describe vec/matrix/array size
+  (`float4x4` = comp4 arr4), samplers carry TEXUNIT resource 0/1, and custom vertex
+  attributes use the fixed `aPos/aUV/aColor` names plus `uScreen`. Cache user stages by
+  content hash (`user_f_<hash>.gxp`, `user_v_<hash>.gxp`, 64 KiB cap). `[measured:
+  PCH-1000 fw 3.70, v2d S25]`
+- `sceGxmSetUniformDataF` converts float inputs to the parameter's declared type:
+  raw int bits arrive as ~0 at an `int` uniform. Store integer/uint uniforms as numeric
+  floats (exact to 2^24) and verify with a pixel probe. `[measured: v2d S25, LL-127]`
+- Keep the 32-byte command and a side uniform ring: `V2D_PROG_CUSTOM=7`, `reserved` =
+  shader slot, union `{texture, texture2, uniform_offset, uniform_count}`; snapshot
+  non-sampler uniforms per run into a 16 KiB per-frame ring and flush the active run
+  before mutating a value/matrix/texture/location. Primary sampler is the draw texture
+  (`uTex`/`texture0`, unit 0), secondary is set by `SetShaderValueTexture`
+  (`uTex2`/`texture1`, unit 1); A8 text needs `.a` sampling. `[measured: v2d S25]`
+- Single-tap custom shader costs ~9 µs draw CPU at 960×544 and holds 60.1–60.2 fps
+  (600 draws/2,100 verts/300 tex_sw per window); invalid shader falls back to the
+  default program. Keep probe apps to a few batched frames + `ExportImage` from captured
+  images — ~18 blocking `LoadImageFromScreen` reads can hit the console stall. `[measured:
+  PCH-1000 fw 3.70, v2d S25, LL-129]`

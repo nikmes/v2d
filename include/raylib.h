@@ -138,6 +138,73 @@ typedef struct RenderTexture {
 
 typedef RenderTexture RenderTexture2D;
 
+/* Shader types (S25 raylib-compatible subset; shader source is Cg for SceShaccCg) */
+#define RL_MAX_SHADER_LOCATIONS 32
+
+typedef enum {
+    SHADER_LOC_VERTEX_POSITION = 0,
+    SHADER_LOC_VERTEX_TEXCOORD01,
+    SHADER_LOC_VERTEX_TEXCOORD02,
+    SHADER_LOC_VERTEX_NORMAL,
+    SHADER_LOC_VERTEX_TANGENT,
+    SHADER_LOC_VERTEX_COLOR,
+    SHADER_LOC_MATRIX_MVP,
+    SHADER_LOC_MATRIX_VIEW,
+    SHADER_LOC_MATRIX_PROJECTION,
+    SHADER_LOC_MATRIX_MODEL,
+    SHADER_LOC_MATRIX_NORMAL,
+    SHADER_LOC_VECTOR_VIEW,
+    SHADER_LOC_COLOR_DIFFUSE,
+    SHADER_LOC_COLOR_SPECULAR,
+    SHADER_LOC_COLOR_AMBIENT,
+    SHADER_LOC_MAP_ALBEDO,
+    SHADER_LOC_MAP_METALNESS,
+    SHADER_LOC_MAP_NORMAL,
+    SHADER_LOC_MAP_ROUGHNESS,
+    SHADER_LOC_MAP_OCCLUSION,
+    SHADER_LOC_MAP_EMISSION,
+    SHADER_LOC_MAP_HEIGHT,
+    SHADER_LOC_MAP_CUBEMAP,
+    SHADER_LOC_MAP_IRRADIANCE,
+    SHADER_LOC_MAP_PREFILTER,
+    SHADER_LOC_MAP_BRDF,
+    SHADER_LOC_VERTEX_BONEIDS,
+    SHADER_LOC_VERTEX_BONEWEIGHTS,
+    SHADER_LOC_MATRIX_BONETRANSFORMS,
+    SHADER_LOC_VERTEX_INSTANCETRANSFORM
+} ShaderLocationIndex;
+
+#define SHADER_LOC_MAP_DIFFUSE      SHADER_LOC_MAP_ALBEDO
+#define SHADER_LOC_MAP_SPECULAR     SHADER_LOC_MAP_METALNESS
+
+typedef enum {
+    SHADER_UNIFORM_FLOAT = 0,
+    SHADER_UNIFORM_VEC2,
+    SHADER_UNIFORM_VEC3,
+    SHADER_UNIFORM_VEC4,
+    SHADER_UNIFORM_INT,
+    SHADER_UNIFORM_IVEC2,
+    SHADER_UNIFORM_IVEC3,
+    SHADER_UNIFORM_IVEC4,
+    SHADER_UNIFORM_UINT,
+    SHADER_UNIFORM_UIVEC2,
+    SHADER_UNIFORM_UIVEC3,
+    SHADER_UNIFORM_UIVEC4,
+    SHADER_UNIFORM_SAMPLER2D
+} ShaderUniformDataType;
+
+typedef enum {
+    SHADER_ATTRIB_FLOAT = 0,
+    SHADER_ATTRIB_VEC2,
+    SHADER_ATTRIB_VEC3,
+    SHADER_ATTRIB_VEC4
+} ShaderAttributeDataType;
+
+typedef struct Shader {
+    unsigned int id;
+    int *locs;
+} Shader;
+
 typedef enum {
     BLEND_ALPHA = 0,
     BLEND_ADDITIVE,
@@ -993,6 +1060,20 @@ void ImageDrawTextEx(Image *dst, Font font, const char *text, Vector2 position, 
 void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);
 Image ImageText(const char *text, int fontSize, Color color);
 Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);
+
+/* Shaders (2D Cg subset, S25) */
+Shader LoadShader(const char *vsFileName, const char *fsFileName);
+Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode);
+bool IsShaderValid(Shader shader);
+void UnloadShader(Shader shader);
+void BeginShaderMode(Shader shader);
+void EndShaderMode(void);
+int GetShaderLocation(Shader shader, const char *uniformName);
+int GetShaderLocationAttrib(Shader shader, const char *attribName);
+void SetShaderValue(Shader shader, int locIndex, const void *value, int uniformType);
+void SetShaderValueV(Shader shader, int locIndex, const void *value, int uniformType, int count);
+void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat);
+void SetShaderValueTexture(Shader shader, int locIndex, Texture2D texture);
 
 /* Render / window extras */
 RenderTexture2D LoadRenderTextureEx(int width, int height, int format);

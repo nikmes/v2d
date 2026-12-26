@@ -22,6 +22,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [release-notes-v2.0.1.md](release-notes-v2.0.1.md) — v2.0.1 Galaga native CRT, effect fill-cost benchmark and chained-pass verification
 - [release-notes-v2.1.md](release-notes-v2.1.md) — v2.1 additive transitions, colour grading and low-res CRT benchmark
 - [release-notes-v2.1.1.md](release-notes-v2.1.1.md) — v2.1.1 transitions and colour grading wired into the Galaga and Space Invaders ports
+- [release-notes-v2.2.md](release-notes-v2.2.md) — v2.2 native custom 2D shaders (raylib-compatible Cg subset, SceShaccCg compile/cache, uniform ring, example/bench, Space Invaders integration)
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [profiling-and-benchmarking.md](profiling-and-benchmarking.md) — measurement methodology, PS Vita profiling/benchmarking tool & plugin catalog, reporting template
@@ -30,4 +31,4 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S25)
 
-Status: v2.1.1 released (Sprints 00–24 done, hardware-verified); S25 planned (v2.2.0 custom 2D shaders).
+Status: v2.2.0 released (Sprints 00–25 done, hardware-verified).

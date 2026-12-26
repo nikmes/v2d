@@ -5,6 +5,8 @@
  */
 #include "v2d_vita_internal.h"
 #include "v2d_builtin_shaders.h"
+#include "v2d_gfx.h"
+#include "v2d_shader.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,8 @@
 #include <psp2/shacccg.h>
 
 #define V2D_SHADER_CACHE_TAG 0x76326431u /* "v2d1" */
+#define V2D_USER_SHADER_CACHE_TAG 0x76326455u /* "v2dU" */
+#define V2D_SHADER_MAX_SOURCE 32768u
 #define V2D_GXP_MAX_SIZE (64u * 1024u)
 #define V2D_SHADER_COUNT 9u
 
@@ -69,11 +73,19 @@ static unsigned int fnv1a(const void *data, unsigned int size, unsigned int seed
     return h;
 }
 
-static void shader_cache_path(const V2dShaderDesc *d, char *out, size_t out_size)
+static void shader_cache_path(const V2dShaderDesc *d, int user, char *out, size_t out_size)
 {
     unsigned int h = fnv1a(d->src, d->size, 2166136261u);
-    h = fnv1a(&(const unsigned int){ V2D_SHADER_CACHE_TAG }, sizeof(unsigned int), h);
-    snprintf(out, out_size, "%s/%s_%08X.gxp", V2D_SHADER_DIR, d->name, h);
+    if (!user) {
+        h = fnv1a(&(const unsigned int){ V2D_SHADER_CACHE_TAG }, sizeof(unsigned int), h);
+        snprintf(out, out_size, "%s/%s_%08X.gxp", V2D_SHADER_DIR, d->name, h);
+    } else {
+        h = fnv1a(&(const unsigned int){ V2D_USER_SHADER_CACHE_TAG }, sizeof(unsigned int), h);
+        unsigned int t = (unsigned int)d->type;
+        h = fnv1a(&t, sizeof(unsigned int), h);
+        snprintf(out, out_size, "%s/user_%c_%08X.gxp", V2D_SHADER_DIR,
+                 d->type == SCE_GXM_VERTEX_PROGRAM ? 'v' : 'f', h);
+    }
 }
 
 static unsigned char *read_file(const char *path, unsigned int *out_size)
@@ -201,10 +213,10 @@ static int validate_gxp(const V2dShaderDesc *d, const unsigned char *blob, unsig
     return 0;
 }
 
-static unsigned char *load_cached(const V2dShaderDesc *d, unsigned int *out_size)
+static unsigned char *load_cached(const V2dShaderDesc *d, int user, unsigned int *out_size)
 {
     char path[256];
-    shader_cache_path(d, path, sizeof(path));
+    shader_cache_path(d, user, path, sizeof(path));
     unsigned int size = 0;
     unsigned char *blob = read_file(path, &size);
     if (!blob) return NULL;
@@ -218,7 +230,7 @@ static unsigned char *load_cached(const V2dShaderDesc *d, unsigned int *out_size
     return blob;
 }
 
-static unsigned char *compile_shader(const V2dShaderDesc *d, unsigned int *out_size)
+static unsigned char *compile_shader(const V2dShaderDesc *d, int user, unsigned int *out_size)
 {
     if (load_shacccg() < 0) {
         v2d__log("shader %s: no shader compiler available (libshacccg.suprx missing)", d->name);
@@ -291,7 +303,7 @@ static unsigned char *compile_shader(const V2dShaderDesc *d, unsigned int *out_s
 
     v2d__log("shader %s: compiled %u bytes", d->name, size);
     char path[256];
-    shader_cache_path(d, path, sizeof(path));
+    shader_cache_path(d, user, path, sizeof(path));
     if (write_file(path, blob, size) < 0) {
         v2d__log("shader %s: GXP cache write failed (%s)", d->name, path);
     } else {
@@ -303,10 +315,10 @@ static unsigned char *compile_shader(const V2dShaderDesc *d, unsigned int *out_s
 
 static unsigned char *get_shader(const V2dShaderDesc *d, unsigned int *out_size)
 {
-    unsigned char *blob = load_cached(d, out_size);
+    unsigned char *blob = load_cached(d, 0, out_size);
     if (blob) return blob;
 
-    blob = compile_shader(d, out_size);
+    blob = compile_shader(d, 0, out_size);
     if (!blob) return NULL;
     if (validate_gxp(d, blob, *out_size) < 0) {
         free_aligned(blob);
@@ -352,4 +364,103 @@ const unsigned char *v2d__shader_blob(const char *name, unsigned int *size)
         }
     }
     return NULL;
+}
+
+
+/* ---- S25 user shader backend --------------------------------------------- */
+
+static unsigned char *get_user_stage(const char *name, const unsigned char *src, unsigned int size,
+                                     SceGxmProgramType type, unsigned int *out_size)
+{
+    if (!src || size == 0u || size > V2D_SHADER_MAX_SOURCE) return NULL;
+    V2dShaderDesc d;
+    memset(&d, 0, sizeof(d));
+    d.name = name;
+    d.file_name = (type == SCE_GXM_VERTEX_PROGRAM) ? "user_v.cg" : "user_f.cg";
+    d.src = src;
+    d.size = size;
+    d.type = type;
+    unsigned char *blob = load_cached(&d, 1, out_size);
+    if (blob) return blob;
+    blob = compile_shader(&d, 1, out_size);
+    if (!blob) return NULL;
+    if (validate_gxp(&d, blob, *out_size) < 0) {
+        free_aligned(blob);
+        return NULL;
+    }
+    return blob;
+}
+
+int v2d__shader_backend_create(int slot, const char *vs, unsigned int vs_len, const char *fs,
+                               unsigned int fs_len)
+{
+    if (slot < 0 || slot >= V2D_MAX_SHADERS || !fs || fs_len == 0u) return -1;
+    if (!v2d__gxm_is_initialized()) {
+        v2d__log("user shader slot %d: GXM/window not initialized", slot);
+        return -1;
+    }
+    char fname[32];
+    char vname[32];
+    snprintf(fname, sizeof(fname), "user%d_fs", slot);
+    snprintf(vname, sizeof(vname), "user%d_vs", slot);
+    unsigned int fsize = 0u;
+    unsigned char *fblob = get_user_stage(fname, (const unsigned char *)fs, fs_len,
+                                          SCE_GXM_FRAGMENT_PROGRAM, &fsize);
+    if (!fblob) {
+        v2d__log("user shader %s: failed to compile/load", fname);
+        return -1;
+    }
+    int have_vs = (vs && vs_len > 0u);
+    unsigned int vsize = 0u;
+    unsigned char *vblob = NULL;
+    if (have_vs) {
+        vblob = get_user_stage(vname, (const unsigned char *)vs, vs_len,
+                               SCE_GXM_VERTEX_PROGRAM, &vsize);
+        if (!vblob) {
+            v2d__log("user shader %s: failed to compile/load", vname);
+            free_aligned(fblob);
+            return -1;
+        }
+    }
+    int r = v2d__gfx_custom_create((uint32_t)slot, vblob, vsize, fblob, fsize);
+    free_aligned(fblob);
+    free_aligned(vblob);
+    if (r < 0) {
+        v2d__log("user shader slot %d: program registration failed", slot);
+        return -1;
+    }
+    if (have_vs) {
+        v2d__log("user shader slot %d: ready (fs %u B + vs %u B)", slot, fsize, vsize);
+    } else {
+        v2d__log("user shader slot %d: ready (fs %u B, default quad_v)", slot, fsize);
+    }
+    return 0;
+}
+
+void v2d__shader_backend_destroy(int slot)
+{
+    if (slot < 0 || slot >= V2D_MAX_SHADERS) return;
+    v2d__gfx_custom_destroy((uint32_t)slot, v2d__gxm_prog_tag());
+}
+
+int v2d__shader_backend_uniform_info(int slot, const char *name, V2dShaderUniformInfo *info)
+{
+    if (!info) return -1;
+    int comps = 0, arr = 1, samp = 0, unit = 0, stage = 0;
+    if (v2d__gfx_custom_uniform_info((uint32_t)slot, name, &comps, &arr, &samp, &unit,
+                                     &stage) < 0) {
+        return -1;
+    }
+    info->components = comps;
+    info->array_size = arr;
+    info->is_sampler = samp;
+    info->sampler_unit = unit;
+    info->stage_mask = stage;
+    return 0;
+}
+
+int v2d__shader_backend_bind_uniform(int slot, int loc, const char *name)
+{
+    if (loc < 0) return -1;
+    return v2d__gfx_custom_bind_uniform((uint32_t)slot, (uint32_t)loc, name);
 }

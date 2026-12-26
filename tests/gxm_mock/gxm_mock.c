@@ -104,6 +104,16 @@ static struct {
     const void *scene_targets[32];
     int scene_has_depth[32];
     const void *last_end_fragment_note;
+    int unregister_count;
+    int fp_release_count;
+    int vp_release_count;
+    struct {
+        char name[32];
+        float data[16];
+        unsigned int count;
+        unsigned int set;
+    } custom_u[8];
+    int custom_u_count;
     int stencil_event_count;
     struct {
         SceGxmStencilFunc func;
@@ -225,26 +235,81 @@ int gxm_mock_last_grade_uniform(float out[4])
     return 1;
 }
 
+int gxm_mock_custom_uniform(const char *name, float out[16], unsigned int *count)
+{
+    if (!name) return 0;
+    for (int i = 0; i < m.custom_u_count; i++) {
+        if (m.custom_u[i].set && strcmp(m.custom_u[i].name, name) == 0) {
+            if (out) memcpy(out, m.custom_u[i].data, sizeof(m.custom_u[i].data));
+            if (count) *count = m.custom_u[i].count;
+            return 1;
+        }
+    }
+    return 0;
+}
+int gxm_mock_unregister_count(void) { return m.unregister_count; }
+int gxm_mock_fp_release_count(void) { return m.fp_release_count; }
+int gxm_mock_vp_release_count(void) { return m.vp_release_count; }
+
 /* ---- parameter lookup by name ---- */
 
-static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14, 0 };
-static const SceGxmProgramParameter k_aPos = { "aPos", 0, 14, 0 };
-static const SceGxmProgramParameter k_aUV = { "aUV", 1, 14, 0 };
-static const SceGxmProgramParameter k_aColor = { "aColor", 2, 14, 0 };
-static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14, 0 };
-static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14, 0 };
-static const SceGxmProgramParameter k_uEffect = { "uEffect", 1, 14, 0 };
-static const SceGxmProgramParameter k_uTexSize = { "uTexSize", 2, 14, 0 };
-static const SceGxmProgramParameter k_uTransition = { "uTransition", 3, 14, 0 };
-static const SceGxmProgramParameter k_uGrade = { "uGrade", 4, 14, 0 };
-static const SceGxmProgramParameter k_uTex = { "uTex", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
-static const SceGxmProgramParameter k_uTex2 = { "uTex2", 1, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
+static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14, SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE, 2, 1, 0 };
+static const SceGxmProgramParameter k_aPos = { "aPos", 0, 14, SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE, 2, 1, 0 };
+static const SceGxmProgramParameter k_aUV = { "aUV", 1, 14, SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE, 2, 1, 0 };
+static const SceGxmProgramParameter k_aColor = { "aColor", 2, 14, SCE_GXM_PARAMETER_CATEGORY_ATTRIBUTE, 4, 1, 0 };
+static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uEffect = { "uEffect", 1, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTexSize = { "uTexSize", 2, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTransition = { "uTransition", 3, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uGrade = { "uGrade", 4, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTex = { "uTex", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTex2 = { "uTex2", 1, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER, 4, 1, 0 };
+static const SceGxmProgramParameter k_texture0 = { "texture0", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER, 4, 1, 0 };
+static const SceGxmProgramParameter k_texture1 = { "texture1", 1, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTint = { "uTint", 2, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
+static const SceGxmProgramParameter k_uTime = { "uTime", 6, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 1, 1, 0 };
+static const SceGxmProgramParameter k_uWeights = { "uWeights", 0, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 1, 2, 0 };
+static const SceGxmProgramParameter k_uMode = { "uMode", 7, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 1, 1, 4 };
+static const SceGxmProgramParameter k_uMat = { "uMat", 0, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 4, 0 };
+static const SceGxmProgramParameter k_uOffset = { "uOffset", 4, 14, SCE_GXM_PARAMETER_CATEGORY_UNIFORM, 4, 1, 0 };
 
 const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgram *program,
                                                               const char *name)
 {
-    (void)program;
     if (!name) return NULL;
+    unsigned char tag = program ? ((const unsigned char *)program)[0] : 0u;
+    int role = 0;
+    if (tag == 0x56u) role = 1;       /* 'V': vertex-stage mock program */
+    else if (tag == 0x46u) role = 2;  /* 'F': fragment-stage mock program */
+
+    if (role == 1) {
+        if (strcmp(name, "aPosition") == 0) return &k_aPosition;
+        if (strcmp(name, "aPos") == 0) return &k_aPos;
+        if (strcmp(name, "aUV") == 0) return &k_aUV;
+        if (strcmp(name, "aColor") == 0) return &k_aColor;
+        if (strcmp(name, "uScreen") == 0) return &k_uScreen;
+        if (strcmp(name, "uOffset") == 0) return &k_uOffset;
+        return NULL;
+    }
+    if (role == 2) {
+        if (strcmp(name, "uClearColor") == 0) return &k_uClearColor;
+        if (strcmp(name, "uEffect") == 0) return &k_uEffect;
+        if (strcmp(name, "uTexSize") == 0) return &k_uTexSize;
+        if (strcmp(name, "uTransition") == 0) return &k_uTransition;
+        if (strcmp(name, "uGrade") == 0) return &k_uGrade;
+        if (strcmp(name, "uTex") == 0) return &k_uTex;
+        if (strcmp(name, "uTex2") == 0) return &k_uTex2;
+        if (strcmp(name, "texture0") == 0) return &k_texture0;
+        if (strcmp(name, "texture1") == 0) return &k_texture1;
+        if (strcmp(name, "uTint") == 0) return &k_uTint;
+        if (strcmp(name, "uTime") == 0) return &k_uTime;
+        if (strcmp(name, "uWeights") == 0) return &k_uWeights;
+        if (strcmp(name, "uMode") == 0) return &k_uMode;
+        if (strcmp(name, "uMat") == 0) return &k_uMat;
+        return NULL;
+    }
+
     if (strcmp(name, "aPosition") == 0) return &k_aPosition;
     if (strcmp(name, "aPos") == 0) return &k_aPos;
     if (strcmp(name, "aUV") == 0) return &k_aUV;
@@ -257,6 +322,14 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
     if (strcmp(name, "uGrade") == 0) return &k_uGrade;
     if (strcmp(name, "uTex") == 0) return &k_uTex;
     if (strcmp(name, "uTex2") == 0) return &k_uTex2;
+    if (strcmp(name, "texture0") == 0) return &k_texture0;
+    if (strcmp(name, "texture1") == 0) return &k_texture1;
+    if (strcmp(name, "uTint") == 0) return &k_uTint;
+    if (strcmp(name, "uTime") == 0) return &k_uTime;
+    if (strcmp(name, "uWeights") == 0) return &k_uWeights;
+    if (strcmp(name, "uMode") == 0) return &k_uMode;
+    if (strcmp(name, "uMat") == 0) return &k_uMat;
+    if (strcmp(name, "uOffset") == 0) return &k_uOffset;
     return NULL;
 }
 
@@ -273,6 +346,16 @@ unsigned int sceGxmProgramParameterGetContainerIndex(const SceGxmProgramParamete
 SceGxmParameterCategory sceGxmProgramParameterGetCategory(const SceGxmProgramParameter *p)
 {
     return p ? (SceGxmParameterCategory)p->category : SCE_GXM_PARAMETER_CATEGORY_UNIFORM;
+}
+
+unsigned int sceGxmProgramParameterGetComponentCount(const SceGxmProgramParameter *p)
+{
+    return p ? p->components : 0u;
+}
+
+unsigned int sceGxmProgramParameterGetArraySize(const SceGxmProgramParameter *p)
+{
+    return p ? p->array_size : 0u;
 }
 
 int sceGxmProgramCheck(const SceGxmProgram *program)
@@ -300,6 +383,7 @@ int sceGxmShaderPatcherUnregisterProgram(SceGxmShaderPatcher *patcher, SceGxmSha
         mock_error("UnregisterProgram invalid argument");
         return -1;
     }
+    m.unregister_count++;
     return 0;
 }
 
@@ -404,6 +488,7 @@ int sceGxmShaderPatcherReleaseVertexProgram(SceGxmShaderPatcher *patcher,
         mock_error("ReleaseVertexProgram invalid argument");
         return -1;
     }
+    m.vp_release_count++;
     return 0;
 }
 
@@ -414,6 +499,7 @@ int sceGxmShaderPatcherReleaseFragmentProgram(SceGxmShaderPatcher *patcher,
         mock_error("ReleaseFragmentProgram invalid argument");
         return -1;
     }
+    m.fp_release_count++;
     return 0;
 }
 
@@ -614,7 +700,7 @@ int sceGxmSetUniformDataF(void *uniformBuffer, const SceGxmProgramParameter *par
         mock_error("SetUniformDataF NULL argument");
         return -1;
     }
-    if (componentOffset != 0 || componentCount == 0 || componentCount > 4) {
+    if (componentOffset != 0 || componentCount == 0 || componentCount > 16) {
         mock_error("SetUniformDataF bad range");
         return -1;
     }
@@ -642,6 +728,27 @@ int sceGxmSetUniformDataF(void *uniformBuffer, const SceGxmProgramParameter *par
         if (uniformBuffer != m.fbuf) mock_error("uGrade written to wrong buffer");
         for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_grade[i] = sourceData[i];
         m.u_grade_set = 1;
+    } else if (parameter->name && (strcmp(parameter->name, "uTint") == 0 ||
+               strcmp(parameter->name, "uTime") == 0 || strcmp(parameter->name, "uWeights") == 0 ||
+               strcmp(parameter->name, "uMode") == 0 || strcmp(parameter->name, "uMat") == 0 ||
+               strcmp(parameter->name, "uOffset") == 0)) {
+        int is_vs = strcmp(parameter->name, "uOffset") == 0;
+        if (uniformBuffer != (is_vs ? m.vbuf : m.fbuf)) mock_error("custom uniform wrong buffer");
+        int idx = -1;
+        for (int i = 0; i < m.custom_u_count; i++) {
+            if (strcmp(m.custom_u[i].name, parameter->name) == 0) { idx = i; break; }
+        }
+        if (idx < 0 && m.custom_u_count < 8) {
+            idx = m.custom_u_count++;
+            memset(&m.custom_u[idx], 0, sizeof(m.custom_u[idx]));
+            snprintf(m.custom_u[idx].name, sizeof(m.custom_u[idx].name), "%s", parameter->name);
+        }
+        if (idx >= 0) {
+            memset(m.custom_u[idx].data, 0, sizeof(m.custom_u[idx].data));
+            for (unsigned int i = 0; i < componentCount && i < 16; i++) m.custom_u[idx].data[i] = sourceData[i];
+            m.custom_u[idx].count = componentCount;
+            m.custom_u[idx].set = 1;
+        }
     } else {
         mock_error("SetUniformDataF unknown uniform");
     }

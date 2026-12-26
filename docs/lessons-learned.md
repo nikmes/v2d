@@ -2410,3 +2410,88 @@ deployment or matching build id; keep the temporary texture-ID log for diagnosin
 RT-to-RT pass ordering. **Evidence:** `/tmp/s24-galaga-pause-debug.log` (probe),
 `/tmp/s24-galaga-pause-clean.png` and `/tmp/s24-galaga-pause-clean.log` (clean
 rebuild). **Action:** Galaga rebuild, recipe pitfalls, skill `raylib-compat-and-testing`.
+
+### LL-126 — User Cg compile/cache and GXM parameter metadata (S25 T0)
+
+The T0 spike compiled custom Cg through the same `SceShaccCg` path as the built-ins
+on PCH-1000 fw 3.70: `fs_uniforms` 488 B, `fs_matrix` 396 B, `vs_custom` 400 B
+(`sceGxmProgramCheck=0`). Enumerating GXP parameters (`sceGxmProgramGetParameterCount`/
+`GetParameter`, category/type/componentCount/arraySize/resourceIndex/containerIndex)
+gave the layout used by the backend: `uTint` res2 comp4; `uTime` res6 comp1;
+`uWeights[2]` res0 comp1 arr2; `uMode` res7 comp1 (type 4=int);
+`texture0 : TEXUNIT0` sampler res0; `uMat` comp4 arr4 (16 floats); custom VS attributes
+`aPos`/`aUV`/`aColor` res0/4/8 and default uniforms `uScreen` res0 / `uOffset` res4
+(container 14 for uniforms, 0 for samplers/attributes). Default uniform resource index
+is the start component in the default uniform buffer; `sceGxmSetUniformDataF` accepts
+componentCount up to the parameter's component*array count (e.g. 16 for `float4x4`).
+User sources compile to `user_f_<hash>.gxp` / `user_v_<hash>.gxp` under the user
+shader directory (FNV-1a of source+user tag+stage type, 64 KiB cap); repeat boots log
+cache hits. A direct spike call to `SceShaccCg` before the module was loaded hung and
+left a core dump — call `sceKernelLoadStartModule` (or let v2d load it on a cache miss)
+first; `libshacccg.suprx` is still required. **Lesson:** enumerate GXP metadata on the
+device before wiring uniforms; treat resource indices as component offsets; cache user
+GXP blobs by content hash. **Evidence:** `/tmp/spike-deploy.log`/`/tmp/spike-device3.log`,
+`docs/hardware.md` S25 table. **Action:** `v2d_vita_shader.c`, recipe
+`gxm-custom-2d-shaders.md`.
+
+### LL-127 — `sceGxmSetUniformDataF` converts integer/uint uniform inputs
+
+The first hardware example run passed identity/tint/float/array/matrix probes but the
+int-controlled scalar shader always behaved as `uMode == 0`: an `intprobe` shader
+outputting `uVal/255` was black for `uVal=255` and `uVal=64`. Passing raw 32-bit int
+bits through `SetShaderValue` stored them as tiny denormal floats; GXM's
+`SetUniformDataF` converts float inputs to the parameter's declared type, so the GPU
+received 0. Changing core uniform storage to convert INT/IVEC/UINT/UIVEC inputs to
+numeric floats (`(float)(int32_t)` / `(float)(uint32_t)`) made `intprobe` produce
+`255→255` and `64→64` and all scalar tests pass. Exact integer range is therefore
+2^24 (float mantissa); document this for users. **Lesson:** GXM DataF is typed by the
+parameter — float/vec inputs copy floats, int/uint parameters need numeric floats;
+verify typed uniforms with a dedicated pixel probe. **Evidence:**
+`/tmp/shaders-run2.log` (pure bits fail) vs `/tmp/shaders-run4.log` (conversion passes),
+`test_shader` expected float `7.0f`. **Action:** `src/core/v2d_shader.c`, recipe, skill.
+
+### LL-128 — 32-byte custom command, 16 KiB uniform ring and per-run snapshots
+
+S25 kept `V2dDrawCmd` at 32 bytes: `V2D_PROG_CUSTOM=7` (`V2D_PROG_COUNT=8`),
+`reserved = custom slot`, union `u.custom {texture, texture2, uniform_offset,
+uniform_count}`; fixed program/fragment counts stay 7/30/37. Uniform values are packed
+only for non-sampler locations (`align4(component*array)` floats per location) into a
+16 KiB per-frame uniform ring when a custom run closes; `v2d_gfx_submit` resolves the
+slot's parameters (vertex/fragment), uploads via `sceGxmSetUniformDataF` into the
+reserved VUB/FUB, binds primary/secondary samplers, and lazily creates fragment
+programs per blend. Changing a value/matrix/texture/location while the shader is
+active must close/flush the current run **before** mutating the stored snapshot;
+otherwise an earlier run picks up the new value. `test_shader` covers handles/limits,
+uniform packing, run splitting, sampler rules, ring overflow, and `test_frame_alloc`
+proves 0 allocator calls with custom texture/shape/text draws; `test_gxm_mock` checks
+custom registration, uniform metadata/upload, unit-1 bind, lazy blends, stale-slot
+skip and deferred retire. **Lesson:** snapshot uniforms at run close, flush before
+mutating active shader state, and keep the fixed 32-byte command by reusing header
+bytes + a side ring. **Evidence:** host 35/35, mock test, `examples/raylib_shaders`
+40/40 hardware probes. **Action:** `v2d_shader.*`, `v2d_batch.*`, `v2d_gfx_program.c`,
+`v2d_gfx_submit.c`, recipe.
+
+### LL-129 — Custom shader fill cost, readback budget and port validation
+
+Focused bench route 23 `custom_shader` (full-screen 960×544 single-tap user Cg with a
+`uTint` uniform, `BENCH_EFFECT_ONLY` route file 23, 300 frames, default clocks
+333/222/111/111, build `v2d-fe23a10-20261226T175838Z`, 3 repeats): `draw_avg_us`
+10/8/9 (median 9), `cpu_avg_us` 16602/16607/16574, `wall_avg_ms`
+16.625/16.630/16.606, `fps` 60.1/60.1/60.2, draws 600 / vertices 2100 / tex_sw 300 /
+prog_sw 600; at 444/222/222/166 clocks it ran 5/6/6 µs draw and 60.2 fps. The
+`raylib_shaders` probe app initially did ~18 blocking `LoadImageFromScreen` reads plus
+`TakeScreenshot`; it passed all shader math but hit the console LL-055 stall after
+~16 s. Restructuring into 8 probe frames (multi-tile grid) and saving PNGs from the
+already-captured `Image` via `ExportImage` gave a 10.06 s run with **40/40 PASS**, 4
+screenshots 960×544, cache hits and clean shutdown. Space Invaders
+`SPACE_INVADERS_CUSTOM_SHADER=ON` (build `v2d-fe23a10-20261226T180204Z`) logged
+`CUSTOM_SHADER active (Cg pause/flash)`, ran 30 s autoplay at `GAME_EXIT … fps=60.00
+xruns=0 … tex_live=4`, `shutdown: complete`, and `si_paused.png` probed relative chroma
+0.160 vs gameplay 0.441 / bright max 113.1 vs 175.3 (matches built-in grade); A/B
+`SPACE_INVADERS_CUSTOM_SHADER=OFF` (`…T180348Z`) logged `GRADE active` only and also
+ran 60.00 fps. **Lesson:** a single-tap custom shader is fill-cost equivalent to
+grade; keep probe runs short by batching reads and exporting from captured images; count
+core dumps before/after and remove old spike dumps. **Evidence:**
+`/tmp/s25-bench333-run{1,2,3}.log`, `/tmp/shaders-run5.log`, `/tmp/s25-si-run.log`,
+`/tmp/s25-si-ab-run.log`, `/tmp/s25-si_paused.png`, `/tmp/s25-si_gameplay.png`.
+**Action:** `examples/raylib_shaders`, bench route 23, Space Invaders port, hardware doc.

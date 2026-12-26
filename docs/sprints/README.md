@@ -35,7 +35,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S22](sprint-22-effect-ports-and-fill-benchmark.md) | Effect pass in real ports, fill-cost benchmark and chained passes | S21 | done |
 | [S23](sprint-23-effects-2-transitions-and-grading.md) | Effects 2.1: transitions, colour grading and low-res effect path | S22 | done |
 | [S24](sprint-24-transitions-and-grading-in-ports.md) | Transitions and colour grading in the real ports | S23 | done |
-| [S25](sprint-25-custom-2d-shaders.md) | Native custom 2D shaders (raylib-compatible subset) | S24 | planned |
+| [S25](sprint-25-custom-2d-shaders.md) | Native custom 2D shaders (raylib-compatible subset) | S24 | done |
 
 ## Sprint template
 
