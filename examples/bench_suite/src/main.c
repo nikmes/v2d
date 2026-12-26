@@ -5,6 +5,7 @@
 #include <v2d.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
@@ -17,11 +18,17 @@
 #endif
 
 #define MAX_BUNNIES 20000
-#define WARMUP_FRAMES 60
+#ifndef BENCH_WARMUP_FRAMES
+#define BENCH_WARMUP_FRAMES 60
+#endif
+#define WARMUP_FRAMES BENCH_WARMUP_FRAMES
 #define MEASURE_FRAMES 300
 
 #ifndef BENCH_HUD
 #define BENCH_HUD 0
+#endif
+#ifndef BENCH_EFFECT_ONLY
+#define BENCH_EFFECT_ONLY 0
 #endif
 #if defined(V2D_PROFILING) && V2D_PROFILING
 #define BENCH_PROFILING_FLAG 1
@@ -44,8 +51,13 @@ static int s_bunny_rot = 1;
 static char s_text_lines[20][128];
 
 /* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha, 5 audio, 6 input,
- * 7 shapes_circle, 8 shapes_line, 9 shapes_rrect, 10 shapes_tri */
+ * 7 shapes_circle, 8 shapes_line, 9 shapes_rrect, 10 shapes_tri,
+ * 11 effect_none, 12 effect_scanlines, 13 effect_vignette, 14 effect_crt,
+ * 15 effect_desaturate, 16 effect_pixelate, 17 effect_chain (desat -> CRT). */
 static int s_route;
+static RenderTexture2D s_effect_rt;
+static RenderTexture2D s_effect_rt2;
+static int s_effect_ready;
 static int s_hud_enabled = BENCH_HUD;
 
 /* ---- audio_mix route state ---- */
@@ -329,6 +341,33 @@ static void route_draw(double t)
             acc += (int)GetKeyName(KEY_SPACE)[0];
         }
         sink = acc;
+    } else if (s_route >= 11 && s_route <= 16) {
+        static const V2dEffect k_effects[6] = {
+            V2D_EFFECT_NONE, V2D_EFFECT_SCANLINES, V2D_EFFECT_VIGNETTE,
+            V2D_EFFECT_CRT, V2D_EFFECT_DESATURATE, V2D_EFFECT_PIXELATE,
+        };
+        if (s_effect_ready) {
+            V2dEffect kind = k_effects[s_route - 11];
+            V2dEffectParams p = { 1.0f, kind == V2D_EFFECT_CRT ? (float)t : 0.0f };
+            v2d_effect_draw(s_effect_rt.texture,
+                            (Rectangle){ 0, 0, 960, 544 },
+                            (Rectangle){ 0, 0, 960, 544 }, kind, &p);
+        }
+    } else if (s_route == 17) {
+        if (s_effect_ready) {
+            V2dEffectParams pd = { 1.0f, 0.0f };
+            BeginTextureMode(s_effect_rt2);
+            ClearBackground((Color){ 0, 0, 0, 255 });
+            v2d_effect_draw(s_effect_rt.texture,
+                            (Rectangle){ 0, 0, 960, 544 },
+                            (Rectangle){ 0, 0, 960, 544 },
+                            V2D_EFFECT_DESATURATE, &pd);
+            EndTextureMode();
+            V2dEffectParams pc = { 0.8f, (float)t };
+            v2d_effect_draw(s_effect_rt2.texture,
+                            (Rectangle){ 0, 0, 960, 544 },
+                            (Rectangle){ 0, 0, 960, 544 }, V2D_EFFECT_CRT, &pc);
+        }
     }
     (void)t;
 }
@@ -454,6 +493,36 @@ static void init_textures(void)
     UnloadImage(img);
 }
 
+
+static void init_effect_bench(void)
+{
+    memset(&s_effect_rt, 0, sizeof(s_effect_rt));
+    memset(&s_effect_rt2, 0, sizeof(s_effect_rt2));
+    s_effect_ready = 0;
+    s_effect_rt = LoadRenderTexture(960, 544);
+    s_effect_rt2 = LoadRenderTexture(960, 544);
+    if (!IsRenderTextureValid(s_effect_rt) || !IsRenderTextureValid(s_effect_rt2)) {
+        TraceLog(LOG_WARNING, "effect bench: render target init failed");
+        return;
+    }
+    static const Color bars[6] = {
+        { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 },
+        { 255, 255, 0, 255 }, { 0, 255, 255, 255 }, { 255, 0, 255, 255 },
+    };
+    BeginDrawing();
+    BeginTextureMode(s_effect_rt);
+    ClearBackground((Color){ 18, 20, 30, 255 });
+    DrawRectangleGradientH(0, 300, 960, 244, (Color){ 40, 60, 120, 255 },
+                           (Color){ 160, 60, 40, 255 });
+    for (int i = 0; i < 6; i++) DrawRectangle(i * 160, 0, 160, 140, bars[i]);
+    for (int x = 0; x < 960; x += 64) DrawRectangle(x, 0, 2, 544, (Color){ 200, 200, 200, 255 });
+    for (int y = 0; y < 544; y += 64) DrawRectangle(0, y, 960, 2, (Color){ 200, 200, 200, 255 });
+    DrawRectangle(440, 220, 80, 64, (Color){ 128, 128, 128, 255 });
+    DrawText("V2D EFFECT BENCH", 40, 180, 36, WHITE);
+    EndTextureMode();
+    EndDrawing();
+    s_effect_ready = 1;
+}
 
 static uint64_t load_now_us(void)
 {
@@ -664,6 +733,22 @@ static void run_load_bench(void)
     TraceLog(LOG_INFO, "BENCH loadcheck ok=%d", ok);
 }
 
+#if BENCH_EFFECT_ONLY
+static int effect_only_route(void)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/bench_route.txt", v2d_user_dir());
+    int route = 11;
+    char *txt = LoadFileText(path);
+    if (txt) {
+        int v = atoi(txt);
+        if (v >= 11 && v <= 17) route = v;
+        UnloadFileText(txt);
+    }
+    return route;
+}
+#endif
+
 int main(void)
 {
     InitWindow(960, 544, "v2d bench suite");
@@ -671,7 +756,9 @@ int main(void)
     SetTargetFPS(60);
 
     probe_clocks();
+#if !BENCH_EFFECT_ONLY
     probe_pacing();
+#endif
 
     init_text_lines();
     init_textures();
@@ -680,6 +767,18 @@ int main(void)
     /* All windows run under SetTargetFPS(60)/vblank pacing so wall fps is the
      * shipped frame rate; draw_avg_us is the CPU record time (independent of pacing)
      * and shows headroom when the route is faster than 60 fps. */
+#if BENCH_EFFECT_ONLY
+    {
+        static const char *k_effect_routes[7] = {
+            "effect_none", "effect_scanlines", "effect_vignette", "effect_crt",
+            "effect_desaturate", "effect_pixelate", "effect_chain",
+        };
+        init_effect_bench();
+        int route = effect_only_route();
+        s_route = route;
+        run_window(k_effect_routes[route - 11], 960 * 544, 0, MEASURE_FRAMES, 1);
+    }
+#else
     s_route = 0;
     run_window("bunnymark", 1000, 1, MEASURE_FRAMES, 1);
     run_window("bunnymark", 5000, 1, MEASURE_FRAMES, 1);
@@ -706,6 +805,22 @@ int main(void)
     s_route = 4;
     run_window("blit_alpha", 960 * 544, 0, MEASURE_FRAMES, 1);
 
+    init_effect_bench();
+    s_route = 11;
+    run_window("effect_none", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 12;
+    run_window("effect_scanlines", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 13;
+    run_window("effect_vignette", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 14;
+    run_window("effect_crt", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 15;
+    run_window("effect_desaturate", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 16;
+    run_window("effect_pixelate", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 17;
+    run_window("effect_chain", 960 * 544, 0, MEASURE_FRAMES, 1);
+
     s_route = 5;
     init_audio_bench();
     run_window("audio_mix", 4, 0, MEASURE_FRAMES, 1);
@@ -715,6 +830,7 @@ int main(void)
     run_window("input_queries", 1000, 0, MEASURE_FRAMES, 1);
 
     run_load_bench();
+#endif
 
     V2dStats st;
     V2dMemoryStats mem;
@@ -725,6 +841,8 @@ int main(void)
              st.draws, st.vertices, st.textures_live, st.texture_bytes, mem.cdram_used,
              mem.cdram_total, mem.main_used, mem.main_total, st.text_fonts, st.text_pages,
              v2d_build_id());
+    if (IsRenderTextureValid(s_effect_rt)) UnloadRenderTexture(s_effect_rt);
+    if (IsRenderTextureValid(s_effect_rt2)) UnloadRenderTexture(s_effect_rt2);
     UnloadTexture(s_bunny_tex);
     UnloadTexture(s_blit_tex);
     if (s_blit_alpha_tex.id) UnloadTexture(s_blit_alpha_tex);

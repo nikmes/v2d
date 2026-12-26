@@ -122,3 +122,35 @@
   clean shutdown, 7 screenshots at 960×544. Record cost of one full-screen effect quad
   measured 5 µs min/avg CPU call (grade D, process clock, record only).
   `[measured: fw 3.70, build f801be9]`
+
+## Using the effect pass in a real game (S22, Galaga Vita)
+
+- Map existing visual options explicitly onto the fixed `(effect, strength, time)` API:
+  OFF = plain `DrawTexturePro`; SOFT (scanlines only) = `V2D_EFFECT_SCANLINES`,
+  strength `clamp(scanlineIntensity/35,0,1)`; ARCADE = `V2D_EFFECT_CRT`, strength
+  `clamp(0.80*(scanlineIntensity/35)*(0.80+0.20*fx/100),0,1)` with `time=GetTime()`,
+  keeping source/dest rects identical so power-scale/shake transforms still apply.
+  `[measured: fw 3.70, Galaga Vita]`
+- Remove the desktop GLSL path fully (no `LoadShaderFromMemory`/`SetShaderValue`/
+  `BeginShaderMode`); keep a compile-time `GALAGA_CRT` switch defaulting to 1 as an
+  A/B escape hatch, and log the option values at boot. Remember an existing CMake cache
+  keeps the old `GALAGA_CRT=0`; reconfigure with `-DGALAGA_CRT=1`. `[practice]`
+- Verify styles with a separate capture build (`GALAGA_CAPTURE_FRAME`/`GALAGA_FRAMES`)
+  and autoplay disabled on the title screen so slower styles cannot drift into a
+  different animation frame. With device options style 0/1/2, SOFT darkened alternate
+  2-screen-row source-texel bands by exactly 0.650 (27,536 nonblack pixels identical
+  bbox), while ARCADE produced 1,159 colours with a shrunken warped bbox and channel
+  split; all runs ended `shutdown: complete` with no new core dumps. Back up and restore
+  the device options file around style tests. `[measured: PCH-1000 fw 3.70]`
+
+- Effect fill cost measured on hardware (S22, 960×544 full screen, default clocks):
+  single-tap effects stay 60 fps (16.59–16.61 ms wall), CRT's 3 taps + warp run
+  24.28 ms/41.2 fps, and a DESATURATE→RT2→CRT chain runs 30.97 ms/32.3 fps. CPU record
+  is only 6–9 µs (359 µs for the chain with RT switch); budget the fragment fill, not
+  the record call. `[measured: v2d S22]`
+- Chained passes: draw the RT scene, `BeginTextureMode(rt2)` inside the frame, draw
+  DESATURATE into `rt2`, `EndTextureMode()`, then draw CRT from `rt2` to the screen.
+  Verify each pass with its own probe (red bar grayscale for pass 1, black/warped
+  corner for pass 2, centre gray unchanged) and a screenshot; a focused chain-only
+  compile switch keeps the hardware run short enough to avoid long-run stall windows.
+  `[measured: v2d S22, red (39,39,39), corner (0,0,0), centre (128,128,128)]`

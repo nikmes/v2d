@@ -42,7 +42,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-profiling-and-hud-workflow.md](vita-profiling-and-hud-workflow.md) | In-library profiling spans/HUD, bench runner/report/compare, profiling/gprof builds and tool/HUD detection (S18) |
 | [gxm-fast-2d-record-path.md](gxm-fast-2d-record-path.md) | Direct packed-vertex ring writes, cached state/trig, fast shape/sprite/text record paths and byte-equivalence tests (S19) |
 | [sdl2-to-v2d-port.md](sdl2-to-v2d-port.md) | Porting an SDL2 2D game to v2d: API mapping, native 2× layout, generated Wave audio, save/exit-key rules, autoplay/soak verification (S20) |
-| [gxm-2d-effect-shader.md](gxm-2d-effect-shader.md) | Native 2D effect shader pass (scanlines/vignette/CRT/desaturate/pixelate), uniform branches, texel-space math, NONE parity and hardware pixel probes (S21) |
+| [gxm-2d-effect-shader.md](gxm-2d-effect-shader.md) | Native 2D effect shader pass (scanlines/vignette/CRT/desaturate/pixelate), uniform branches, texel-space math, NONE parity, Galaga mapping, fill-cost/chain verification (S21/S22) |
 
 ## Recipe format
 

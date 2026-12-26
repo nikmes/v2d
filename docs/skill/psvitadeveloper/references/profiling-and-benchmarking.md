@@ -119,3 +119,24 @@
   on both candidate and pre-S19 baseline while `hello_clear` passed). Verify VitaCompanion
   `screen on`/`nosleep on` where useful but do not assume they fix display/GPU waits;
   never `destroy`/`reboot`. `[measured: v2d S19; LL-055 symptom]`
+
+## Effect pass fill cost and focused runs on a stalled console (S22)
+
+- A shader pass can record in microseconds and still dominate frame time. Full-screen
+  960×544 `v2d_effect_draw` medians on PCH-1000 fw 3.70 at default 333/222/111/111
+  clocks (3 repeats, 300 frames, capped 1 vblank): single-tap NONE/SCANLINES/VIGNETTE/
+  DESATURATE/PIXELATE hold 60.2–60.3 fps (`wall` 16.59–16.61 ms, `draw` 7–9 µs);
+  CRT (3 texture taps + warp) is `wall` 24.28 ms / 41.2 fps (`cpu_avg` 24,249 µs,
+  `draw` 6 µs); two-pass DESATURATE→RT2→CRT chain is `wall` 30.97 ms / 32.3 fps
+  (`cpu_avg` 30,964 µs, `draw` 359 µs, 1,200 draws/4,200 vertices). Report `cpu_avg`,
+  `wall_avg_ms`, `fps` alongside `draw_avg_us`; fill cost depends on screen pixels, so
+  scaling a 480×272 game canvas 2× to 960×544 pays the full-screen fill price.
+  `[measured: v2d S22]`
+- When long bench loops hit the mid-frame display/GPU stall state (no core dump, log
+  stops around frame 660–720, short examples clean, `quit` works), keep the default
+  multi-route VPK intact and add an opt-in focused single-route mode: one route per app
+  launch selected from a small device file, no pacing/load probes, the same 300-frame
+  measured window and `BENCH` log format. Launch each route separately (~7–10 s), then
+  concatenate per-route logs into run-1/2/3 logs for the existing report tool; the
+  report conditions (frames/capped/clocks/hud/profiling) remain identical.
+  `[measured: v2d S22, 21 single-route launches clean]`

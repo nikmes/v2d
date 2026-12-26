@@ -15,6 +15,10 @@ const unsigned int sceUserMainThreadStackSize = 1u * 1024u * 1024u;
 #define FX_W 960
 #define FX_H 544
 
+#ifndef FX_CHAIN_ONLY
+#define FX_CHAIN_ONLY 0
+#endif
+
 static int g_pass;
 static int g_fail;
 
@@ -166,6 +170,11 @@ int main(void)
     Rectangle src = { 0.0f, 0.0f, (float)rt.texture.width, (float)rt.texture.height };
     Rectangle dst = { 0.0f, 0.0f, (float)FX_W, (float)FX_H };
 
+    unsigned long long rec_min = ~0ull;
+    unsigned long long rec_total = 0;
+    int rec_samples = 0;
+
+#if !FX_CHAIN_ONLY
     /* Warm-up frames: compile/load the effect shader and settle the display queue. */
     for (int i = 0; i < 4; i++) {
         BeginDrawing();
@@ -186,10 +195,6 @@ int main(void)
     Color crt_t0_center = { 0 };
     int have_crt_t0 = 0;
     int desat_delta05 = 0, desat_r05 = 0, desat_r10 = 0;
-
-    unsigned long long rec_min = ~0ull;
-    unsigned long long rec_total = 0;
-    int rec_samples = 0;
 
     const int case_count = (int)(sizeof(k_cases) / sizeof(k_cases[0]));
     for (int ci = 0; ci < case_count; ci++) {
@@ -364,6 +369,49 @@ int main(void)
         UnloadImage(shot);
     }
 
+#endif /* !FX_CHAIN_ONLY */
+
+    /* Chained two-pass check: DESATURATE (pass 1) into a second RT, then CRT (pass 2). */
+    RenderTexture2D rt2 = LoadRenderTexture(FX_W, FX_H);
+    check("rt2_valid", IsRenderTextureValid(rt2));
+    if (IsRenderTextureValid(rt2)) {
+        BeginDrawing();
+        draw_scene_rt(rt, 200);
+        BeginTextureMode(rt2);
+        ClearBackground(BLACK);
+        V2dEffectParams pd = { 1.0f, 0.0f };
+        v2d_effect_draw(rt.texture, src, dst, V2D_EFFECT_DESATURATE, &pd);
+        EndTextureMode();
+        ClearBackground(BLACK);
+        V2dEffectParams pc = { 1.0f, 0.0f };
+        v2d_effect_draw(rt2.texture, src, dst, V2D_EFFECT_CRT, &pc);
+        EndDrawing();
+
+        Image cshot = LoadImageFromScreen();
+        if (!cshot.data || cshot.width != FX_W || cshot.height != FX_H) {
+            check("chain_readback", 0);
+        } else {
+            Color red = GetImageColor(cshot, k_probe_x[P_REDBAR], k_probe_y[P_REDBAR]);
+            Color corner = GetImageColor(cshot, k_probe_x[P_CORNER], k_probe_y[P_CORNER]);
+            Color center = GetImageColor(cshot, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+            int maxc = red.r > red.g ? red.r : red.g;
+            if (red.b > maxc) maxc = red.b;
+            int minc = red.r < red.g ? red.r : red.g;
+            if (red.b < minc) minc = red.b;
+            TraceLog(LOG_INFO, "FX chain red=%d,%d,%d corner=%d,%d,%d center=%d,%d,%d",
+                     red.r, red.g, red.b, corner.r, corner.g, corner.b,
+                     center.r, center.g, center.b);
+            check("chain_readback", 1);
+            check("chain_desat_grayscale", maxc - minc <= 6 && red.r > 20 && red.r < 140);
+            check("chain_crt_vignette", corner.r < 30 && corner.g < 30 && corner.b < 30);
+            check("chain_center_kept", near_color(center, C_GRAY, 10));
+            UnloadImage(cshot);
+            TakeScreenshot("fx_chain.png");
+        }
+        UnloadRenderTexture(rt2);
+    }
+
+#if !FX_CHAIN_ONLY
     /* Animated CRT pass: moving marker + time-varying roll. */
     for (int i = 0; i < 30 && !WindowShouldClose(); i++) {
         int marker_x = 60 + (i * 29) % 840;
@@ -375,8 +423,11 @@ int main(void)
         EndDrawing();
         if (i == 15) TakeScreenshot("fx_crt_anim.png");
     }
+#endif /* !FX_CHAIN_ONLY */
 
+#if !FX_CHAIN_ONLY
     check("effects_ran", rec_samples >= 17);
+#endif
     unsigned long long rec_avg = rec_samples ? rec_total / (unsigned long long)rec_samples : 0ull;
     V2dStats st;
     memset(&st, 0, sizeof(st));

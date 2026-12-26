@@ -2144,3 +2144,80 @@ written policy and machine-checked ledger rather than implying stability from th
 version number. **Evidence:** `docs/api-stability.md`, `docs/raylib-compat-ledger.md`,
 `tools/check_api_docs.py` output (`569 public functions`), `scripts/check_release.sh`.
 **Action:** docs/skill release checklist.
+
+### LL-115 — Galaga native CRT mapping and hardware style verification
+
+The Galaga Vita port (`~/vita-work/galaga-vita`, title `VLGA00001`) still carried the
+S12-deferred GLSL CRT path (`GALAGA_CRT=0`, `LoadShaderFromMemory`/`SetShaderValue`/
+`BeginShaderMode`), so the menu's CRT STYLE option did nothing on Vita. S22 replaces
+it with the S21 native effect pass: OFF keeps the existing `DrawTexturePro` blit;
+SOFT uses `V2D_EFFECT_SCANLINES` with strength `clamp(scanlineIntensity/35, 0, 1)`;
+ARCADE uses `V2D_EFFECT_CRT` with strength
+`clamp(0.80*(scanlineIntensity/35)*(0.80+0.20*(fx/100)), 0, 1)` and `time=GetTime()`;
+the same source/dest rects preserve power on/off height scaling and shake. `GALAGA_CRT`
+defaults to 1 (the existing build cache had 0, so reconfigure with `-DGALAGA_CRT=1`),
+and the boot log now prints `crt=/int=/fx=`. Hardware verification used a separate
+capture build (`GALAGA_CAPTURE_FRAME`, `GALAGA_FRAMES`, title screen with autoplay off
+so frame-timing differences between styles cannot change the scene): with device
+options `crt_style=0/1/2`, `scanline_intensity=40`, `fx=105`, the three captures all
+completed `DONE frames=120 ... stage=0` with `shutdown: complete` and no core dumps.
+OFF and SOFT have identical 27,536 nonblack pixels/bbox `(34,2)-(805,543)`; SOFT
+darkens alternate 2-screen-row (source-texel) bands by exactly 0.650 (e.g. 51.4→51.4,
+49.2→32.0, 43.3→43.3, 26.9 vs 36.6 style0), 11→22 colours. ARCADE has 1,159 colours,
+bbox `(71,18)-(795,527)` (barrel warp shrinks toward centre), row brightness pairs
+modulated by scanline+vignette, and per-channel split differences (mean abs diff vs OFF
+9.36 vs SOFT's 1.45). The device options file was backed up and restored after the
+3 runs. **Lesson:** map existing desktop visual options onto the fixed effect
+strength/time parameters explicitly, test all styles against the same captured scene
+(avoid frame-rate-dependent animation drift), and keep a separate capture build so the
+release VPK stays clean. **Evidence:** `/tmp/s22-galaga/title2-style{0,1,2}.png` +
+`title2-style{0,1,2}.log`, `options.orig`; release `build/galaga.vpk` check_vpk
+57 entries 0 errors/0 warnings. **Action:** Galaga Game.cpp/CMakeLists/README, recipe,
+skill `gxm-renderer.md`.
+
+### LL-116 — 2D effect fill cost: record vs GPU, and the console stall workaround
+
+S22 measured all 7 effect routes at 960×544 (full-screen `v2d_effect_draw`, strength
+1.0, CRT `time=t`, chain = DESATURATE into RT2 then CRT at 0.8; `bench_suite`
+warm-up 0 focused mode, measure 300 frames, capped 1 vblank, PCH-1000 fw 3.70,
+default clocks 333/222/111/111, build `v2d-cfd1c7d-20261226T135136Z`, PCH-1000,
+3 repeats per route, same VPK sha256, clean shutdown, no core dumps): CPU record
+`draw_avg_us` is 6–9 µs for single-pass effects (chain 359 µs for two passes + RT
+switch) — matching S21's 5 µs Grade D record call. Fill separates the routes:
+NONE/SCANLINES/VIGNETTE/DESATURATE/PIXELATE are single-tap and stay capped 60 fps
+(`wall_avg_ms` 16.59–16.61, `cpu_avg_us` ~16.6 ms); full-screen **CRT** (3 texture taps
++ warp) misses vblank: `wall_avg_ms` 24.28, `fps` 41.2, `cpu_avg_us` 24,249 µs despite
+6 µs record; **chain** (1-tap + 3-tap + RT switch) is `wall_avg_ms` 30.97, `fps` 32.3,
+`cpu_avg_us` 30,964 µs, `draw_avg_us` 359 µs, draws 1200/vertices 4200/tex_sw 600/
+prog_sw 1200. **Lesson:** measure fill/frame wall (`cpu_avg`, `wall_ms`, `fps`) as well
+as record time for shader passes; a 6 µs record can still cost 7.6 ms of GPU time. On
+a 480×272 game blown up to 960×544 the fragment cost is the same screen pixel count.
+**Console stall:** the full 22-route suite and multi-route focused build stalled
+mid-frame in the documented LL-055 display/GPU wait signature (no core dump, ends at
+frame 660–720, `hello_clear` clean, `quit` works) on multiple attempts. Workaround
+added to `bench_suite`: `-DBENCH_EFFECT_ONLY=ON` + optional
+`ux0:data/<TITLE>/bench_route.txt` runs one route per app launch (11–17; warm-up 0,
+probe pacing/load skipped, 300 measured frames, same `BENCH` format); 21 single-route
+launches (~7–10 s each) completed cleanly and their logs were concatenated into
+run-1/2/3.log for `bench_report.py`. The default release VPK keeps all 22 routes.
+**Evidence:** `/tmp/v2d-bench/s22-effects-focused/`, `/tmp/s22-focused-report.txt`,
+`/tmp/v2d-bench/s22-effects-stall1`; build `build/vita-effect` (focused). **Action:**
+`bench_suite`, `profiling-and-benchmarking.md`, `hardware.md`, recipe.
+
+### LL-117 — Chained 2D effects verified on hardware
+
+The two-pass chain in `examples/raylib_effects` (rt scene → DESATURATE strength 1 into
+rt2 → CRT strength 1, time 0 → screen) passed 6/6 checks in a focused chain-only build
+(`-DV2D_EFFECTS_CHAIN_ONLY=ON`, build `v2d-cfd1c7d-20261226T140444Z`, PCH-1000 fw 3.70):
+red bar `(80,60)` became `(39,39,39)` (grayscale, max−min ≤6, pass 1), bottom-left
+corner `(8,536)` became `(0,0,0)` (CRT warp/vignette, pass 2), centre gray patch stayed
+`(128,128,128)`, screenshot `fx_chain.png` 960×544 saved, `FX SUMMARY pass=6 fail=0`,
+`shutdown: complete`, no core dumps. A full `raylib_effects` sweep on the same console
+state passed all existing cases through `desat_s05` with no failures but stalled mid-run
+at ~28 s (console LL-055 state); the chain-only mode isolates the new check. The
+focused chain bench route logged `draw=359 µs`, `wall=30.97 ms`, `fps=32.3` (2 full-screen
+passes at 333 MHz, LL-116). **Lesson:** verify chained passes with per-pass probes and a
+focused short build when long multi-screenshot examples hit the console stall window;
+keep both the focused and default example paths compiling. **Evidence:**
+`/tmp/s22-fx/log-chain-only.txt`, `/tmp/s22-fx/fx_chain.png`,
+`/tmp/s22-fx-chain-only.log`. **Action:** `raylib_effects`, recipe, skill.

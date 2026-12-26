@@ -7,7 +7,10 @@ fragment program to v2d's fixed shader family and want it verified on hardware.
 **Related lessons:** [LL-111](../lessons-learned.md#ll-111--sceshacccg-reserved-keywords-and-uniform-branch-effect-shader),
 [LL-112](../lessons-learned.md#ll-112--effect-texel-space-math-pixelate-snapping-and-none-parity),
 [LL-113](../lessons-learned.md#ll-113--effect-example-hardware-verification-gotchas),
-[LL-114](../lessons-learned.md#ll-114--v20-api-freeze-semver-and-abi-policy).
+[LL-114](../lessons-learned.md#ll-114--v20-api-freeze-semver-and-abi-policy),
+[LL-115](../lessons-learned.md#ll-115--galaga-native-crt-mapping-and-hardware-style-verification),
+[LL-116](../lessons-learned.md#ll-116--2d-effect-fill-cost-record-vs-gpu-and-the-console-stall-workaround),
+[LL-117](../lessons-learned.md#ll-117--chained-2d-effects-verified-on-hardware).
 **Related recipes:** [shacccg-runtime-shader-cache.md](shacccg-runtime-shader-cache.md),
 [gxm-render-targets-and-blend-modes.md](gxm-render-targets-and-blend-modes.md),
 [vita-screenshot-readback.md](vita-screenshot-readback.md).
@@ -197,3 +200,84 @@ extensions; 47 VPKs.
   calls with `sceKernelGetProcessTimeWide` around the single `v2d_effect_draw` call
   (PCH-1000 fw 3.70, CPU record call only, grade D — submit/GPU fill is separate; the
   effect pass is a single full-screen fragment pass when submitted).
+
+## Using the effect pass in the Galaga Vita port (S22)
+
+The CppGalaga port (`~/vita-work/galaga-vita`, title `VLGA00001`) had its CRT path
+compiled out on Vita since S12 (`GALAGA_CRT=0`, GLSL strings + `LoadShaderFromMemory`/
+`SetShaderValue`/`BeginShaderMode`). S22 replaces that path with the native effect
+pass:
+
+- Remove the GLSL strings/shader calls; keep `GALAGA_CRT` defaulting to `1` (note an
+  existing `CMakeCache.txt` keeps `GALAGA_CRT=0`, so reconfigure with
+  `-DGALAGA_CRT=1`). Boot log: `CRT native effect active (style=.. scan=.. int=.. fx=..)`.
+- Keep the existing source/dest rects (`src {0,0,480,272}`, `dst {dstX+shakeX,
+  srcY+shakeY, dstW, srcH}`) so power on/off height scaling and screen shake work:
+  - OFF (`crtStyle == 0`): plain `DrawTexturePro` (unchanged).
+  - SOFT (`crtStyle == 1`): `V2D_EFFECT_SCANLINES`, strength
+    `clamp(scanlineIntensity/35, 0, 1)`, `time = 0`.
+  - ARCADE (`crtStyle == 2`): `V2D_EFFECT_CRT`, strength
+    `clamp(0.80 * (scanlineIntensity/35) * (0.80 + 0.20 * fx/100), 0, 1)`, `time =
+    GetTime()` (rolling band).
+- The 480×272 canvas is blown up 2× to 960×544 with point filtering, so source-texel
+  scanline rows are 2 screen pixels and the CRT RGB split is ~1.5 source texels.
+- Hardware verification used a separate capture build (`build-crt-test`, same source
+  with `GALAGA_CAPTURE_FRAME=100`, `GALAGA_FRAMES=120`, autoplay off) and a backup of
+  `ux0:/data/VLGA00001/options`; for `crt_style=0/1/2` (with `scanline_intensity=40`,
+  `fx=105` on the test console) each run logged `CRT native effect active`,
+  `DONE frames=120 ... stage=0`, `shutdown: complete` and no core dumps:
+  - OFF and SOFT: identical nonblack pixel count/bbox `(34,2)-(805,543)`; SOFT
+    darkened alternate 2-screen-row bands by exactly 0.650 (e.g. 49.2→32.0, 43.3→43.3,
+    36.6→26.9), 11→22 colours.
+  - ARCADE: 1,159 colours, warped bbox `(71,18)-(795,527)` (barrel warp), channel-split
+    colours and vignette, mean abs diff vs OFF 9.36 (SOFT 1.45).
+  - Original options restored after tests; release VPK `build/galaga.vpk` with
+    `GALAGA_CRT=1` passed `check_vpk.py` (57 entries, 0 errors/0 warnings).
+- **Pitfall:** capture at a settled title frame with input/autoplay disabled; with
+  autoplay on, the ARCADE build's lower frame rate advanced the title demo to stage 1
+  while OFF/SOFT stayed on the title, making the screenshots incomparable (LL-115).
+
+
+
+## Fill cost, chained passes and focused hardware runs (S22)
+
+- **Record vs fill:** `v2d_effect_draw` records in 6–9 µs per full-screen quad, but the
+  GPU cost is in the fragment shader. Bench routes 11–17 (`effect_none`, `effect_scanlines`,
+  `effect_vignette`, `effect_crt`, `effect_desaturate`, `effect_pixelate`,
+  `effect_chain`) render a deterministic 960×544 source RT once and draw it full-screen
+  each frame. Hardware medians (PCH-1000 fw 3.70, default clocks 333/222/111/111,
+  build `v2d-cfd1c7d-20261226T135136Z`, 3 repeats, 300 frames, capped 1 vblank):
+  - single-tap effects + NONE: `draw_avg_us` 7–9 µs, `cpu_avg_us` ~16.6 ms,
+    `wall_avg_ms` 16.59–16.61, fps 60.2–60.3;
+  - `effect_crt` (3 texture taps + warp): `draw_avg_us` 6 µs, `cpu_avg_us` 24,249 µs,
+    `wall_avg_ms` 24.28, **fps 41.2** (misses vblank by ~7.6 ms);
+  - `effect_chain` (DESATURATE→RT2→CRT, strength 0.8): `draw_avg_us` 359 µs,
+    `cpu_avg_us` 30,964 µs, `wall_avg_ms` 30.97, **fps 32.3**, draws 1,200,
+    vertices 4,200, tex_sw 600, prog_sw 1,200.
+  The fill cost is the screen pixel count (960×544) even when a 480×272 game canvas is
+  scaled 2×. Budget accordingly: CRT at full screen is not a 60 fps effect at 333 MHz;
+  single-tap effects are.
+- **Chaining:** `v2d_effect_draw` is single-pass; use two render targets inside one
+  frame. `examples/raylib_effects` renders the RT scene → DESATURATE (strength 1) into
+  `rt2` → CRT (strength 1, time 0) to screen, probes the red bar
+  `(80,60)` → `(39,39,39)` (grayscale, pass 1), bottom-left corner `(8,536)` → `(0,0,0)`
+  (CRT warp/vignette, pass 2) and centre gray patch unchanged `(128,128,128)`, saves
+  `fx_chain.png` 960×544. Focused `-DV2D_EFFECTS_CHAIN_ONLY=ON` build passed 6/6 in a few
+  seconds; default example runs the same check after the single-pass sweep.
+- **Focused modes for stalled console state:** when long hardware loops hit the LL-055
+  mid-frame display/GPU stall (no core dump, `hello_clear` still clean, `quit` works),
+  keep the default build intact and add opt-in focused modes:
+  - `bench_suite -DBENCH_EFFECT_ONLY=ON` runs one route per launch selected by
+    `ux0:data/<TITLE>/bench_route.txt` (11–17), skips pacing/load probes, 300 measured
+    frames, same `BENCH` log format; concatenate per-route logs into run-1/2/3.log and
+    feed `tools/bench_report.py`.
+  - `raylib_effects -DV2D_EFFECTS_CHAIN_ONLY=ON` runs only the chained-pass probes and
+    screenshot.
+  This avoids exceeding the ~10–12 s single-launch window on the test console while
+  preserving the measured window and conditions; record the focused mode in the report
+  notes and keep the default VPKs unchanged.
+- **Chain bench route details:** in `route_draw` for route 17, call
+  `BeginTextureMode(rt2)` inside the frame, clear, draw DESATURATE from `rt` to full
+  screen, `EndTextureMode()`, then draw CRT from `rt2` to the screen. Expect double
+  the effect draws/vertices of a single pass plus extra clears/texture switches
+  (1,200 draws/4,200 vertices vs 600/2,100).

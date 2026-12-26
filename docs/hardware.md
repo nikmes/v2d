@@ -124,3 +124,29 @@ decode errors, flat memory. Mixed sprite/text/churn soak (S11): see
   (`sceCtrlGetSamplingMode` readback 2); `PeekBufferPositive2` and `PeekBufferPositive`
   return the real stick values (`127,133` at rest). Use Ext2 for buttons + Positive2 for
   axes on port 0 (v2d v1.1.1). `sceCtrlSetSamplingMode` returns the previous mode, not 0.
+
+## Native 2D effect pass fill cost (S22, PCH-1000 fw 3.70)
+
+Full-screen 960×544 `v2d_effect_draw` over a persistent 960×544 render target
+(strength 1.0; CRT `time=t`; chain = DESATURATE into RT2 then CRT at 0.8), focused
+`-DBENCH_EFFECT_ONLY=ON` single-route launches (`ux0:data/VITD00001/bench_route.txt`,
+warm-up 0, 300 measured frames, capped 1 vblank), default clocks 333/222/111/111,
+build `v2d-cfd1c7d-20261226T135136Z`, 3 repeats per route, same VPK sha256, clean
+shutdown, no new core dumps. Medians from `tools/bench_report.py`:
+
+| Route | draw_avg_us (CPU record) | cpu_avg_us | wall_avg_ms | fps | draws / vertices |
+|---|---:|---:|---:|---:|---|
+| effect_none | 9 | 16,574 | 16.60 | 60.3 | 600 / 2,100 |
+| effect_scanlines | 7 | 16,577 | 16.59 | 60.3 | 600 / 2,100 |
+| effect_vignette | 8 | 16,587 | 16.61 | 60.2 | 600 / 2,100 |
+| effect_crt (3 taps + warp) | 6 | 24,249 | 24.28 | 41.2 | 600 / 2,100 |
+| effect_desaturate | 7 | 16,577 | 16.59 | 60.3 | 600 / 2,100 |
+| effect_pixelate | 7 | 16,585 | 16.61 | 60.2 | 600 / 2,100 |
+| effect_chain (1 tap + 3 taps + RT switch) | 359 | 30,964 | 30.97 | 32.3 | 1,200 / 4,200 |
+
+Single-tap effects fit the 60 Hz budget at 333 MHz while the full-screen CRT 3-tap
+pass misses vblank (41.2 fps; ~7.6 ms over the 16.67 ms budget). Record cost is
+6–9 µs for one pass and 359 µs for the two-pass chain+RT switch; fill dominates the
+CRT/chain routes. The same screen-pixel fill cost applies when a 480×272 game RT is
+scaled 2× to 960×544. Full-suite attempts hit the LL-055 display/GPU stall on the test
+console, hence the focused single-route mode (default bench VPK keeps all 22 routes).

@@ -111,15 +111,26 @@ timed loop and probe outside the FPS overlay. For audio confirm `xruns=0`, under
 
 ### Step 3 — Collect baseline (Grade A)
 
-`examples/bench_suite` runs clock/pacing probes and 15 routes: bunnymark 1k/5k/10k/20k,
+`examples/bench_suite` runs clock/pacing probes and 22 routes: bunnymark 1k/5k/10k/20k,
 bunnymark 5k rot=0, shapes 900, primitive-split `shapes_circle` 500 / `shapes_line` 200 /
 `shapes_rrect` 100 / `shapes_tri` 100 (same geometry as `shapes`), text 20 lines, blit
-opaque, blit alpha, `audio_mix` and `input_queries`. Each window is 60 warm-up + 300
-measured frames under `SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot
-`core_load` `BENCH load` lines run outside the windows. Suite run time is ~95–100 s on
-the optimized build (~120–125 s on the pre-S19 baseline) at 333 MHz; `bench_run.sh`
-polls the device log with a 180 s limit. The runner's Ninja targets are
+opaque, blit alpha, full-screen 960×544 effect routes `effect_none` / `effect_scanlines`
+/ `effect_vignette` / `effect_crt` / `effect_desaturate` / `effect_pixelate` and
+`effect_chain` (DESATURATE into a second RT, then CRT to the screen; S22), `audio_mix`
+and `input_queries`. Each window is 60 warm-up + 300 measured frames under
+`SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot `core_load`
+`BENCH load` lines run outside the windows. Suite run time is longer with the effect
+routes (see the S22 sprint log); `bench_run.sh` defaults to a 180 s log poll, so pass
+`--log-wait 240` for the full route set. The runner's Ninja targets are
 `examples/bench_suite/v2d_bench.vpk` and `examples/bench_suite/v2d_bench333.vpk`.
+For focused diagnostics or when the console enters the documented mid-frame
+display/GPU stall state (LL-055), configure a separate build with
+`-DBENCH_EFFECT_ONLY=ON`: the focused binary runs exactly one effect route per launch
+(selected by an optional integer 11–17 in `ux0:data/<TITLE>/bench_route.txt`,
+defaulting to 11/effect_none), skips the pacing/load probes, and still uses the same
+60 warm-up + 300 measured frames, route name/count and `BENCH` log format, so the
+resulting logs can be concatenated into 3-run summaries and parsed by
+`tools/bench_report.py`. The default build keeps all 22 routes.
 
 1. Install `v2d_bench333.vpk` (default clocks) or `v2d_bench.vpk` (opt-in 444/222/222/166)
    once (`deploy.sh install`, or reuse the already-installed title prefix if the app list
@@ -325,3 +336,17 @@ passed, all routes identical draws/vertices, `audio_mix` 0 xruns/underruns/clipp
   per build are the measurement; keep VPK sha256/build-id evidence and verify stalls
   against a pre-change binary. See `docs/release-notes-v1.8.md`, LL-099..LL-104 and
   recipe `gxm-fast-2d-record-path.md`.
+
+### Measured S22 effect fill cost (PCH-1000 fw 3.70, default clocks)
+
+Focused `-DBENCH_EFFECT_ONLY=ON` single-route launches were used because the full
+22-route suite hit the documented LL-055 display/GPU stall on this console state;
+each route ran 300 measured frames (warm-up 0), capped 1 vblank, 3 clean repeats,
+same VPK sha256/build `v2d-cfd1c7d-20261226T135136Z` (details in `docs/hardware.md`
+and LL-116). Medians: single-tap effects `effect_none/scanlines/vignette/desaturate/
+pixelate` hold 60.2–60.3 fps (`wall` 16.59–16.61 ms, `draw_avg` 7–9 µs); `effect_crt`
+(3 taps + warp) is **24.28 ms / 41.2 fps** (`cpu_avg` 24,249 µs, record 6 µs);
+`effect_chain` (DESATURATE→RT2→CRT + RT switch) is **30.97 ms / 32.3 fps**
+(`cpu_avg` 30,964 µs, `draw_avg` 359 µs, 1,200 draws/4,200 vertices). Report fill
+with `cpu_avg_us`/`wall_avg_ms`/`fps` alongside `draw_avg_us`; a shader pass that
+records in microseconds can still consume several milliseconds of GPU time.

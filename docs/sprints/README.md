@@ -32,6 +32,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S19](sprint-19-performance-2d-hotpaths.md) | Performance pass: 2D renderer CPU hot paths (shapes, batcher, sprites) | S18 | done |
 | [S20](sprint-20-real-world-validation-space-invaders.md) | Real-world validation: `space-invaders` on v2d, showcase and getting-started | S19 | done |
 | [S21](sprint-21-native-2d-effects-and-v2-api-freeze.md) | Native 2D post-processing effects and v2.0 API freeze | S20 | done |
+| [S22](sprint-22-effect-ports-and-fill-benchmark.md) | Effect pass in real ports, fill-cost benchmark and chained passes | S21 | done |
 
 ## Sprint template
 

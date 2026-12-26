@@ -579,3 +579,19 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   stability doc; machine-check documented function count, raylib ledger and native
   extension count in the release gate (v2.0: 569 documented, 515/630 raylib, 30
   extensions, 32 host tests, 47 VPKs). `[measured: v2d S21]`
+
+## Effect pass in real ports, fill cost and chained passes (from v2d Sprint 22)
+
+- Wire an existing desktop CRT/scanline option to the fixed effect pass explicitly:
+  OFF plain blit, SOFT `SCANLINES`, ARCADE `CRT` with strength/time mapped from the
+  old intensity/glow options; keep source/dest rects so power/shake transforms still
+  apply, remove the GLSL shader path, and verify OFF/SOFT/ARCADE against the same
+  captured scene (settled animation, input/autoplay off) with the device options file
+  backed up and restored. `[measured: Galaga Vita, PCH-1000 fw 3.70]`
+- Budget fragment fill, not record time: full-screen 960×544 effect routes measured
+  7–9 µs CPU record and 60 fps for single-tap effects, but CRT (3 taps + warp) ran
+  24.28 ms/41.2 fps and a two-pass DESATURATE→RT2→CRT chain ran 30.97 ms/32.3 fps at
+  333/222/111/111 clocks. Chained passes need per-pass probes and a screenshot; use an
+  opt-in focused single-route mode when a console state stalls long multi-route loops
+  mid-frame (~10–12 s) so measurements stay clean without changing the default VPKs.
+  `[measured: v2d S22]`

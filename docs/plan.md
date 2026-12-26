@@ -1,11 +1,12 @@
 # v2d plan
 
-> Status: v2.0.0 released — S00–S21 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`); v2.x API frozen
+> Status: v2.0.1 released — S00–S22 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
+> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`); v2.x API frozen
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
-> complete game port (space-invaders-v2d) + getting-started; v2.0 adds native 2D effects and freezes the API.
+> complete game port (space-invaders-v2d) + getting-started; v2.0 adds native 2D effects and freezes the API;
+> v2.0.1 wires the effects into the Galaga port, measures effect fill cost and verifies chained passes.
 
 ## 1. Goal and success criteria
 
@@ -50,6 +51,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M12 2D renderer CPU performance | S19 | Primitive-split shape routes, fast vertex/shape/sprite/text record path, hardware A/B (shapes 38.4→14.8 ms, bunnymark 5k 14.6→7.3 ms), v1.8 |
 | M13 Real-world game validation | S20 | `space-invaders` ported to v2d (native 960×544, generated audio, saves, autoplay/soak, state screenshots), getting-started guide, template polish, SDL2→v2d recipe, v1.9 |
 | M14 Native 2D effects + v2.0 API freeze | S21 | Effect shader/pass (scanlines/vignette/CRT/desaturate/pixelate), pixel verification, API stability policy, v2.0 |
+| M15 Effect ports, fill benchmark + chained passes | S22 | Galaga native CRT wiring, bench effect/chain routes, focused-mode hardware runs, v2.0.1 |
 
 ## 3. Sprint map
 
@@ -77,6 +79,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S19](sprints/sprint-19-performance-2d-hotpaths.md) | Performance pass: 2D renderer CPU hot paths (shapes, batcher, sprites) | S18 | Primitive-split shape routes, fast vertex/shape/sprite/text record path, hardware A/B, v1.8 |
 | [S20](sprints/sprint-20-real-world-validation-space-invaders.md) | Real-world validation: `space-invaders` on v2d, showcase and getting-started | S19 | Sibling game port at native 960×544 (generated audio, saves, autoplay/soak, screenshots), getting-started guide, template polish, SDL2→v2d recipe, v1.9 |
 | [S21](sprints/sprint-21-native-2d-effects-and-v2-api-freeze.md) | Native 2D post-processing effects and v2.0 API freeze | S20 | Built-in effect pass + shader, pixel verification, API stability policy, v2.0 |
+| [S22](sprints/sprint-22-effect-ports-and-fill-benchmark.md) | Effect pass in real ports, fill-cost benchmark and chained passes | S21 | Galaga native CRT, bench effect/chain routes, chained-pass probes, v2.0.1 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -148,3 +151,4 @@ open and the reason is written down.
 | S19 | Done |
 | S20 | Done |
 | S21 | Done |
+| S22 | Done |

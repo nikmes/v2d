@@ -266,3 +266,16 @@
   PSP platform calls, arbitrary user shader uploads, GL backends, dynamic resolution).
   Keep counts machine-checked (raylib ledger 515/630, 115 absent; v2d extensions 30;
   documented functions 569; default VPKs 47). `[measured: v2d S21]`
+
+## Chained effect passes (S22)
+
+- `v2d_effect_draw` is single-pass; chain passes with two render targets inside one
+  frame: render the scene to `rt`, `BeginTextureMode(rt2)` and draw `rt` through
+  DESATURATE, `EndTextureMode()`, then draw `rt2` through CRT to the screen. Probe one
+  property per pass (red bar becomes grayscale from pass 1; bottom-left corner goes
+  black/edge-warped from pass 2; centre gray unchanged) and save a chain screenshot.
+  Hardware result (PCH-1000 fw 3.70): red `(39,39,39)` grayscale, corner `(0,0,0)`,
+  centre `(128,128,128)`, 6/6 checks, `fx_chain.png` 960×544, clean shutdown. Run it on
+  hardware; a frame-time-only benchmark route does not prove composition. An opt-in
+  chain-only compile switch runs this check alone when a full multi-screenshot sweep
+  exceeds the console's stall window. `[measured: v2d S22 raylib_effects chain]`

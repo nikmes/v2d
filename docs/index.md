@@ -19,12 +19,13 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [release-notes-v1.8.md](release-notes-v1.8.md) — v1.8 2D renderer CPU performance (direct packed-vertex emitter, fast shapes/sprites/text, primitive-split bench routes)
 - [release-notes-v1.9.md](release-notes-v1.9.md) — v1.9 real-world validation: `space-invaders` port on v2d, getting-started guide, SDL2→v2d recipe
 - [release-notes-v2.0.md](release-notes-v2.0.md) — v2.0 native 2D effects (scanlines/vignette/CRT/desaturate/pixelate), hardware pixel verification and API freeze
+- [release-notes-v2.0.1.md](release-notes-v2.0.1.md) — v2.0.1 Galaga native CRT, effect fill-cost benchmark and chained-pass verification
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [profiling-and-benchmarking.md](profiling-and-benchmarking.md) — measurement methodology, PS Vita profiling/benchmarking tool & plugin catalog, reporting template
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
 - [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
-- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S21)
+- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S22)
 
-Status: v2.0.0 released (Sprints 00–21 done, hardware-verified); API frozen for v2.x.
+Status: v2.0.1 released (Sprints 00–22 done, hardware-verified); API frozen for v2.x.

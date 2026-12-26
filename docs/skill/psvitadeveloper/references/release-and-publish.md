@@ -40,3 +40,13 @@
   The v2.0 API stability policy lives in its own doc and is linked from the API
   reference. Tag `v2.0` after the release commit is rebuilt so the build id reflects it,
   and verify `git describe`/clean status. `[measured: v2d S21]`
+
+## Release gate additions (S22, v2.0.1 patch)
+
+- S22 adds no public API change (patch release 2.0.1): the gate counts remain 32 host
+  tests, 569 documented public functions, 515/630 raylib ledger + 30 v2d native
+  extensions and 47 default example VPKs. New tooling-only options
+  (`BENCH_EFFECT_ONLY`, `V2D_EFFECTS_CHAIN_ONLY`) are off by default and do not add
+  release VPKs. Record focused-mode hardware evidence with the focused VPK sha/build id
+  and keep the default VPKs green in `check_release.sh`; tag `v2.0.1` after rebuilding.
+  `[measured: v2d S22]`

@@ -1,6 +1,7 @@
 # v2d API stability policy (v2.0)
 
-Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069).
+Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069). Patch releases
+such as v2.0.1 add no public API changes.
 
 This document defines what "public API" means for v2d, how it is versioned, and what
 is intentionally outside the compatibility promise. The goal is that a game or library
