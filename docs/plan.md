@@ -1,10 +1,11 @@
 # v2d plan
 
 > Status: v1.7.0 released — S00–S18 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`)
+> `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`); S19–S21 planned (targets v1.8, v1.9, v2.0)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
-> METracker port.
+> METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
+> complete game port + getting-started; v2.0 adds native 2D effects and freezes the API.
 
 ## 1. Goal and success criteria
 
@@ -46,6 +47,9 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M9 Core/files/system completion | S16 | Data utilities, directory APIs, file callbacks, virtual cwd, modtime, stubs (33), v1.5 |
 | M10 Window/input/desktop completion | S17 | Touch gestures, virtual mouse/cursor, clipboard, input helpers, paired vibration, window stubs (46), v1.6 |
 | M11 Profiling/benchmarking infrastructure | S18 | Profiling spans/HUD, bench variants/routes, runner/report tools, tool detection, hardware baseline, v1.7 |
+| M12 2D renderer CPU performance | S19 | Primitive-split shape routes, fast vertex/shape/sprite/text record path, hardware A/B targets, v1.8 |
+| M13 Real-world game validation | S20 | `space-invaders` ported to v2d (native 960×544, generated audio, saves, autoplay/soak), getting-started guide, template polish, v1.9 |
+| M14 Native 2D effects + v2.0 API freeze | S21 | Effect shader/pass (scanlines/vignette/CRT/desaturate/pixelate), pixel verification, API stability policy, v2.0 |
 
 ## 3. Sprint map
 
@@ -70,6 +74,9 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S16](sprints/sprint-16-core-file-system.md) | Core/files/system gaps | S15 | 33 data/file/directory/system functions, ledger 469/630, v1.5 |
 | [S17](sprints/sprint-17-window-input-desktop-gaps.md) | Window/input/desktop gaps | S16 | 46 input/mouse/gesture/clipboard/window functions, ledger 515/630, v1.6 |
 | [S18](sprints/sprint-18-profiling-benchmarking-infrastructure.md) | Profiling and benchmarking infrastructure for raylib builds | S17 | Profiling spans/HUD, bench variants/routes, runner/report tools, tool detection, v1.7 |
+| [S19](sprints/sprint-19-performance-2d-hotpaths.md) | Performance pass: 2D renderer CPU hot paths (shapes, batcher, sprites) | S18 | Primitive-split shape routes, fast vertex/shape/sprite/text record path, hardware A/B, v1.8 |
+| [S20](sprints/sprint-20-real-world-validation-space-invaders.md) | Real-world validation: `space-invaders` on v2d, showcase and getting-started | S19 | Sibling game port at native 960×544 with generated audio/saves/autoplay, template polish/getting-started, v1.9 |
+| [S21](sprints/sprint-21-native-2d-effects-and-v2-api-freeze.md) | Native 2D post-processing effects and v2.0 API freeze | S20 | Built-in effect pass + shader, pixel verification, API stability policy, v2.0 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -138,3 +145,6 @@ open and the reason is written down.
 | S16 | Done |
 | S17 | Done |
 | S18 | Done |
+| S19 | Planned |
+| S20 | Planned |
+| S21 | Planned |

@@ -20,6 +20,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
 - [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
-- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S18)
+- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S21)
 
-Status: v1.7.0 released (Sprints 00–18 done, hardware-verified).
+Status: v1.7.0 released (Sprints 00–18 done, hardware-verified); S19–S21 planned
+(v1.8 performance, v1.9 real-world validation, v2.0 native 2D effects + API freeze).
