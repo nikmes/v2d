@@ -2,7 +2,7 @@
 
 > Status: v2.1.1 released — S00–S24 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
 > `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`, `v2.1`,
-> `v2.1.1`); v2.x API frozen
+> `v2.1.1`); S25 planned (v2.2.0 custom 2D shaders); v2.x API frozen
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
@@ -10,6 +10,7 @@
 > v2.0.1 wires the effects into the Galaga port, measures effect fill cost and verifies chained passes;
 > v2.1 adds additive transition/colour-grade APIs and a benchmarked low-res CRT path;
 > v2.1.1 wires them into the real ports with hardware verification.
+> v2.2 adds native custom 2D shaders (raylib-compatible Cg subset, runtime compile/cache).
 
 ## 1. Goal and success criteria
 
@@ -57,6 +58,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M15 Effect ports, fill benchmark + chained passes | S22 | Galaga native CRT wiring, bench effect/chain routes, focused-mode hardware runs, v2.0.1 |
 | M16 Effects 2.1: transitions, grading, low-res path | S23 | Additive transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
 | M17 Transitions/grading in real ports | S24 | Galaga + Space Invaders scene transitions and grade, hardware validation, v2.1.1 |
+| M18 Native custom 2D shaders | S25 | raylib shader API subset, SceShaccCg compile/cache, GXM custom programs, example/bench, Space Invaders integration, v2.2.0 |
 
 ## 3. Sprint map
 
@@ -87,6 +89,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S22](sprints/sprint-22-effect-ports-and-fill-benchmark.md) | Effect pass in real ports, fill-cost benchmark and chained passes | S21 | Galaga native CRT, bench effect/chain routes, chained-pass probes, v2.0.1 |
 | [S23](sprints/sprint-23-effects-2-transitions-and-grading.md) | Effects 2.1: transitions, colour grading and low-res effect path | S22 | Transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
 | [S24](sprints/sprint-24-transitions-and-grading-in-ports.md) | Transitions and colour grading in the real ports | S23 | Galaga/Space Invaders scene transitions + grade, hardware validation, v2.1.1 |
+| [S25](sprints/sprint-25-custom-2d-shaders.md) | Native custom 2D shaders (raylib-compatible subset) | S24 | raylib shader API subset, Cg compile/cache, GXM custom programs, example/bench, Space Invaders integration, v2.2.0 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -161,3 +164,4 @@ open and the reason is written down.
 | S22 | Done |
 | S23 | Done |
 | S24 | Done |
+| S25 | Planned |
