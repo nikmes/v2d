@@ -1,7 +1,7 @@
 # v2d plan
 
 > Status: v1.5.0 released — S00–S16 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`)
+> `v1.3`, `v1.4`, `v1.5`); S17 planned (target v1.6)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port.
@@ -44,6 +44,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M7 Audio streams + tracker port | S13 | AudioStream push API, double-buffered output fix, METracker port at native 960×544, v1.2 |
 | M8 2D/audio ledger completion | S14–S15 | Shapes texture, image/font gaps (22), wave/stream/processor audio gaps (14), v1.3 + v1.4 |
 | M9 Core/files/system completion | S16 | Data utilities, directory APIs, file callbacks, virtual cwd, modtime, stubs (33), v1.5 |
+| M10 Window/input/desktop completion | S17 | Touch gestures, virtual mouse/cursor, clipboard, input helpers, paired vibration, window stubs (46), v1.6 |
 
 ## 3. Sprint map
 
@@ -66,6 +67,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S14](sprints/sprint-14-2d-surface-gaps.md) | 2D surface gaps: shapes texture, image operations and font data | S13 | 22 raylib 6.5-dev functions (shapes 3, images 14, fonts 5), ledger 422/630, v1.3 |
 | [S15](sprints/sprint-15-audio-gaps.md) | Audio gaps: wave editing, stream callbacks/processors, sound update | S13 | 14 audio functions, ledger 436/630, v1.4 |
 | [S16](sprints/sprint-16-core-file-system.md) | Core/files/system gaps | S15 | 33 data/file/directory/system functions, ledger 469/630, v1.5 |
+| [S17](sprints/sprint-17-window-input-desktop-gaps.md) | Window/input/desktop gaps | S16 | 46 input/mouse/gesture/clipboard/window functions, ledger 515/630, v1.6 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -132,3 +134,4 @@ open and the reason is written down.
 | S14 | Done |
 | S15 | Done |
 | S16 | Done |
+| S17 | Planned |

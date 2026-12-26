@@ -32,7 +32,7 @@ and sprint plans are in [`docs/`](docs/index.md).
 | [`docs/release-notes-v1.4.md`](docs/release-notes-v1.4.md) | v1.4 audio wave/stream/processor gaps and underrun fix |
 | [`docs/release-notes-v1.5.md`](docs/release-notes-v1.5.md) | v1.5 core/files/system gaps and stubs |
 | [`docs/hardware.md`](docs/hardware.md) | PS Vita hardware limits and measured costs that drive the design |
-| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S16) |
+| [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S17) |
 
 ## Build
 
