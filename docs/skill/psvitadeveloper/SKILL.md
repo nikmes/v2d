@@ -514,3 +514,23 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   `GetShapesTexture`. Never redistribute raylib binary resources — map v2d fixtures or
   generated PNGs via `APP_FILES` and keep the example licence headers + source hashes.
   `[measured: 12 examples build; 3 run on fw 3.70 at 60/30 fps]`
+
+## 2D record performance on PS Vita (from v2d Sprint 19)
+
+- Write packed vertices directly into the uncached frame ring (48-byte quads, `used += 48`
+  after a capacity check; three `uint32_t` `xy`/`uv`/premultiplied-colour stores through
+  a `may_alias` pointer) and keep the generic path as a byte-equivalence reference. Cache
+  Camera2D trig in the batch, hoist state/colour/UV conversion out of shape loops, fast-case
+  all-zero and `(0,0)-(1,1)` UVs, and duplicate the 3rd triangle vertex for the 4th.
+  `[measured: v2d S19; shapes 900 38.4→14.8 ms, 25.7→59.9 capped fps; bunnymark 5k 14.6→7.3 ms]`
+- Cache sprite source UVs for consecutive identical source rects and use newlib
+  `sincosf` for rotated sprites (declare it manually under `__vita__`; newlib exposes it
+  only with `_GNU_SOURCE`). `[measured: bunnymark 10k draw 29.5→15.0 ms]`
+- After a record-path win, check the next bottleneck with `draw_avg_us` + `cpu_avg_us` +
+  `cpu_min_us` + wall/fps together: 10k bunnymark draws in 15.0 ms but runs 47.4 fps
+  because submit/display-queue/GPU backpressure takes the rest. `[measured: fw 3.70]`
+- Split CPU-bound bench routes by primitive; capture baselines after adding sub-routes so
+  comparisons have identical route sets. Bench runner Ninja targets are
+  the bench_suite example target's full relative path (`bench_suite/<name>.vpk`); don't edit a shell script while it runs. If apps stall
+  mid-frame with no core dump, test a pre-change binary and `hello_clear` first; never
+  reboot/destroy the console from scripts. `[measured: v2d S19]`

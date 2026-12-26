@@ -80,13 +80,16 @@ static uint32_t pack_color(Color c)
 
 static void ensure_solid(V2dBatch *b)
 {
+    if (!b) return;
+    uint8_t blend = v2d__blend_state;
     if (s_shapes_custom && s_shapes_tex.id != 0u) {
         uint8_t prog = (v2d__font_is_page_handle && v2d__font_is_page_handle(s_shapes_tex.id))
                            ? V2D_PROG_MASK : V2D_PROG_RGBA;
-        v2d_batch_set_state(b, prog, v2d__draw_blend());
+        v2d_batch_set_state(b, prog, blend);
         v2d_batch_set_texture(b, s_shapes_tex.id);
     } else {
-        v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__draw_blend());
+        if (b->run_open && b->program == V2D_PROG_SOLID && b->blend == blend) return;
+        v2d_batch_set_state(b, V2D_PROG_SOLID, blend);
     }
 }
 
@@ -117,6 +120,11 @@ static void emit_tri(V2dBatch *b, float x0, float y0, float x1, float y1, float 
 {
     if (!b) return;
     ensure_solid(b);
+    if (!s_shapes_custom && c0.r == c1.r && c0.r == c2.r && c0.g == c1.g && c0.g == c2.g &&
+        c0.b == c1.b && c0.b == c2.b && c0.a == c1.a && c0.a == c2.a) {
+        v2d_batch_add_tri_solid(b, x0, y0, x1, y1, x2, y2, pack_color(c0));
+        return;
+    }
     V2dBatchVert v[3] = {
         { x0, y0, 0.0f, 0.0f, pack_color(c0) },
         { x1, y1, 0.0f, 0.0f, pack_color(c1) },
@@ -130,6 +138,12 @@ static void emit_quad4(V2dBatch *b, const V2dBatchVert v[4])
 {
     if (!b) return;
     ensure_solid(b);
+    if (!s_shapes_custom && v[0].rgba == v[1].rgba && v[0].rgba == v[2].rgba &&
+        v[0].rgba == v[3].rgba) {
+        v2d_batch_add_quad_fast(b, v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y,
+                                v[3].x, v[3].y, 0.0f, 0.0f, 0.0f, 0.0f, v[0].rgba);
+        return;
+    }
     V2dBatchVert out[4] = { v[0], v[1], v[2], v[3] };
     apply_shape_uv(out, 4);
     v2d_batch_add_quad_verts(b, out);
@@ -409,7 +423,15 @@ void DrawRectangleLinesEx(Rectangle rec, float thick, Color color)
 
 void DrawTriangleGradient(Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3)
 {
-    emit_tri(v2d__draw_batch(), v1.x, v1.y, v2.x, v2.y, v3.x, v3.y, c1, c2, c3);
+    V2dBatch *b = v2d__draw_batch();
+    if (b && !s_shapes_custom && c1.r == c2.r && c1.r == c3.r && c1.g == c2.g &&
+        c1.g == c3.g && c1.b == c2.b && c1.b == c3.b && c1.a == c2.a && c1.a == c3.a) {
+        ensure_solid(b);
+        v2d_batch_add_tri_color(b, v1.x, v1.y, v2.x, v2.y, v3.x, v3.y,
+                                v2d_batch_color_word(pack_color(c1)));
+        return;
+    }
+    emit_tri(b, v1.x, v1.y, v2.x, v2.y, v3.x, v3.y, c1, c2, c3);
 }
 
 void DrawTriangle(Vector2 v1, Vector2 v2, Vector2 v3, Color color)
@@ -585,6 +607,20 @@ void DrawCircleSector(Vector2 center, float radius, float startAngle, float endA
     float rx = cosf(a0) * radius;
     float ry = sinf(a0) * radius;
     V2dBatch *b = v2d__draw_batch();
+    if (!b) return;
+    if (!s_shapes_custom) {
+        ensure_solid(b);
+        uint32_t color_word = v2d_batch_color_word(pack_color(color));
+        for (int i = 0; i < segments; i++) {
+            float nrx = rx * cs - ry * sn;
+            float nry = ry * cs + rx * sn;
+            v2d_batch_add_tri_color(b, center.x, center.y, center.x + rx, center.y + ry,
+                                    center.x + nrx, center.y + nry, color_word);
+            rx = nrx;
+            ry = nry;
+        }
+        return;
+    }
     for (int i = 0; i < segments; i++) {
         float nrx = rx * cs - ry * sn;
         float nry = ry * cs + rx * sn;

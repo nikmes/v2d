@@ -1,6 +1,6 @@
 # Sprint 19 — Performance pass: 2D renderer CPU hot paths (shapes, batcher, sprites)
 
-> Status: planned (2026-12-26) · Depends on: S18 (v1.7.0) · Deliverable: primitive-split
+> Status: done (2026-12-26) · Depends on: S18 (v1.7.0) · Deliverable: primitive-split
 > shape diagnostics, a faster batch / vertex / shape / sprite record path justified by
 > S18 measurements, hardware A/B evidence with `bench_report.py`, v1.8.0 release
 
@@ -233,16 +233,44 @@ another route (same discipline as `docs/profiling-and-benchmarking.md`).
   documented 568, ledger 515/630 with 29 extensions unchanged); commit and annotated
   tag `v1.8`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `3b22589` (v1.7.0 + S19–S21 plans):
+- **Measurement plan:** S18 baseline is valid only for the original routes; the
+  pre-optimisation baseline must be captured after adding the four primitive-split
+  routes so `bench_report.py` compares identical route sets. Baseline was run on the
+  same PCH-1000 fw 3.70 at default clocks (333/222/111/111), Grade A `v2d_bench333`,
+  3 repeats; run time grew to 120–125 s (still under the 180 s runner poll limit).
+- **Key technical facts verified in source:** shapes route = 500 circles × 36 = 18,000
+  triangles + 200 lines + 100 rounded rects + 100 triangles; baseline split confirmed
+  circles are 30,889 µs of 38,414 µs. `V2dVertex` is 12 bytes; vertex ring allocations
+  in `v2d_batch.c` are always 48-byte quads (`batch_begin_quad` and
+  `batch_append_raw_quad`), so a direct `used += 48` path preserves the 16-byte alignment
+  the generic ring allocator supplied; all other allocations stay on `v2d_ring_alloc`.
+  The generic `v2d_batch_add_quad_verts` remains the byte-exact reference.
+- **Deviations/risks found during implementation:** `batch_emit_*` needed
+  `always_inline` and direct 32-bit may-alias stores to avoid stack spill and
+  `v2d_ring_*` calls; newlib exposes `sincosf` only under `_GNU_SOURCE`, so
+  `v2d_sprites.c` declares it under `__vita__`; `scripts/bench_run.sh` had wrong Ninja
+  target names (`examples/bench_suite/…` required) and was fixed; editing a running
+  shell script corrupted its next read, so script edits must wait for background runs.
+- **No public API change:** header/ledger/API docs counts stay 515/630, 29 extensions,
+  568 documented functions; host tests 30→31 with `test_batch_fast`; default VPKs 46.
+- **Hardware/tooling:** 3 clean repeats per build were obtained; later stability
+  retries (including the pre-S19 baseline VPK) stalled mid-frame with no core dump while
+  `hello_clear` passed, matching the LL-055 display/GPU wait symptom rather than a crash
+  or code regression; the measured results use the three clean runs of the exact VPK.
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S19-T0 | Primitive-split shape bench routes (`shapes_circle/line/rrect/tri`) + 3-repeat Grade A baseline | new routes log valid BENCH lines; combined shapes unchanged; baseline report saved and recorded | planned |
-| S19-T1 | Fast internal quad emitter + cached camera trig + vertex conversion cleanup; host byte-equivalence test | fast path byte-identical to reference; run splitting/errors preserved; host tests (31) + frame-alloc + GXM mock green | planned |
-| S19-T2 | Shape record path (`v2d_shapes.c`) on fast emitter, state/color/UV work hoisted | shapes target met or gap localised; pixel/vertex parity; examples pass | planned |
-| S19-T3 | Sprite/texture/text quad paths on fast emitter (`v2d_sprites.c`, `v2d_text.c`, `v2d_draw.c`) | bunnymark targets/gap localised; text no regression; sprite/text parity | planned |
-| S19-T4 | Measurement-gated triangle-list batch runs | implemented with parity + tests + measured win, or rejected with numbers | planned |
-| S19-T5 | Hardware A/B report, correctness/pixel checks, docs/LL/recipes/skill, v1.8.0 release | `bench_report.py` compare passes with equal conditions; `check_release.sh` green; tag `v1.8` | planned |
+| S19-T0 | Primitive-split shape bench routes (`shapes_circle/line/rrect/tri`) + 3-repeat Grade A baseline | new routes log valid BENCH lines; combined shapes unchanged; baseline report saved and recorded | done — shared-helper routes added (`examples/bench_suite/src/main.c`); baseline 3-repeat medians: shapes 38,414 µs (circle 30,889, line 415, rrect 6,995, tri 200); build `v2d-3b22589-20261226T104928Z`; logs `/tmp/v2d-bench/s19-baseline` |
+| S19-T1 | Fast internal quad emitter + cached camera trig + vertex conversion cleanup; host byte-equivalence test | fast path byte-identical to reference; run splitting/errors preserved; host tests (31) + frame-alloc + GXM mock green | done — `v2d_batch_add_quad_fast`/`_tri_solid`/`_tri_color`, `v2d_batch_color_word`, direct 48-byte ring alloc + word stores, cached `cam_c/cam_s`, zero/full-UV fast cases, triangle duplicate reuse; `tests/test_batch_fast.c` fuzz/camera/alpha/ring-split/full-ring equivalence; host 31/31 default and `V2D_PROFILING=ON` build 31/31, `test_frame_alloc`/`test_gxm_mock` green |
+| S19-T2 | Shape record path (`v2d_shapes.c`) on fast emitter, state/color/UV work hoisted | shapes target met or gap localised; pixel/vertex parity; examples pass | done — `DrawCircleSector` hoists solid/colour word, `DrawTriangleGradient`/`emit_tri`/`emit_quad4` uniform fast paths, `ensure_solid` reads global `v2d__blend_state` + early return; shapes 38,414→14,765 µs (-61.6%, 59.9 fps), circle 10,095, rrect 4,358, line 331, tri 116; host `test_shapes`/`test_batch_fast` green |
+| S19-T3 | Sprite/texture/text quad paths on fast emitter (`v2d_sprites.c`, `v2d_text.c`, `v2d_draw.c`) | bunnymark targets/gap localised; text no regression; sprite/text parity | done — `sprite_quad`/text glyph/`v2d__draw_mask_quad`/`v2d_draw_quad` fast; source-UV cache, rot0 split, newlib `sincosf`; bunnymark 5k 14,554→7,305 (-49.8%), 10k 29,499→15,013 (-49.1%), 20k 59,025→29,938 (-49.3%), rot0 11,171→5,264; text 5,134→3,933 (-23.4%); draws/vertices unchanged |
+| S19-T4 | Measurement-gated triangle-list batch runs | implemented with parity + tests + measured win, or rejected with numbers | dropped/rejected — shapes target met without it (14,765 µs vs 16,600 target; circle 10,095 µs, rrect 4,358 µs); no triangle index-buffer/command mode added |
+| S19-T5 | Hardware A/B report, correctness/pixel checks, docs/LL/recipes/skill, v1.8.0 release | `bench_report.py` compare passes with equal conditions; `check_release.sh` green; tag `v1.8` | done — 3 clean repeats each, compare conditions equal (3 runs × 15 routes, `loadcheck ok=1`, audio 0 errors, clean shutdown, no new core dumps); `v2d_bench_prof333` PROF run 100 s clean (10k record 15,392/submit 3,611/max 14,055 µs; 20k 30,297/6,404/14,211; shapes 15,021/1,368; audio mix 1,340/1,578); `hello_clear` 600 frames + `raylib_2d_gaps` 25/25 PASS pixel probes clean at 1.8.0; docs/release notes/D-067/LL-099..LL-104/recipe/skill installed; version 1.8.0; `check_release.sh` green; tag `v1.8` |
 
 ## Implementation order
 
@@ -254,20 +282,22 @@ another route (same discipline as `docs/profiling-and-benchmarking.md`).
 
 ## Exit criteria
 
-- [ ] Four primitive-split shape routes exist and the pre-optimisation baseline is
+- [x] Four primitive-split shape routes exist and the pre-optimisation baseline is
       recorded (3 repeats, default clocks, Grade A).
-- [ ] Fast emitter is byte-identical to the reference path (host tests, run splitting,
+- [x] Fast emitter is byte-identical to the reference path (host tests, run splitting,
       scene/camera/alpha/UV edge cases, zero frame allocations); no public API change
       (header/ledger/docs counts unchanged: 515/630, 29 extensions, 568 documented).
-- [ ] Shapes 900 `draw_avg_us` ≤ 19,000 µs minimum (target ≤16,600/60 fps), bunnymark
-      5k ≥25% faster (target ≤10,000), bunnymark 10k ≥30% faster (target ≤16,600/60 fps),
-      or a documented miss with measured bottleneck/rejected experiments.
-- [ ] Text, blit, audio_mix, input_queries and load routes do not regress beyond run
-      spread; audio errors stay 0; pixel checks/examples show no visual change.
-- [ ] `check_release.sh` green (host tests 31, no-GL, 46 VPKs, API docs 568, ledger
-      515/630, frame invariants) and hardware validation clean (no core dumps,
-      `shutdown: complete`).
-- [ ] v1.8.0 release: D-064/D-067, release notes, plan/README/index/sprints,
+- [x] Shapes 900 `draw_avg_us` 14,765 µs (target ≤16,600/60 fps met), bunnymark 5k 7,305
+      µs (target ≤10,000 met), bunnymark 10k 15,013 µs (draw target ≤16,600 met; shipped
+      47.4 fps due to submit/display/GPU backpressure, documented in release notes).
+- [x] Text (-23.4%), blit, audio_mix (0 errors), input_queries (noise) and load routes
+      show no regression; draws/vertices unchanged; hardware `hello_clear` pixel probes
+      pass; release gate + host parity tests cover shape/sprite/text paths.
+- [x] `check_release.sh` green (host tests 31, no-GL, 46 VPKs, API docs 568, ledger
+      515/630, frame invariants) and three clean hardware repeats per build (no new core
+      dumps, `shutdown: complete`); later console stalls documented and reproduced on the
+      pre-S19 baseline VPK.
+- [x] v1.8.0 release: D-064/D-067, release notes, plan/README/index/sprints,
       LL/recipes/skill installed, annotated tag `v1.8`.
 
 ## Lessons and recipes
@@ -297,3 +327,30 @@ another route (same discipline as `docs/profiling-and-benchmarking.md`).
   route is fill/GPU-bound and is not a CPU target. `bench_report.py` requires identical
   route sets, so the pre-optimisation baseline must be captured after T0 adds the four
   routes.
+- Implementation notes (2026-12-26): baseline run time with the four new sub-routes was
+  120–125 s (3 runs, `/tmp/v2d-bench/s19-baseline`); candidate suite ~95–100 s
+  (`/tmp/v2d-bench/s19-cand-try2/run-1.log` + `/tmp/v2d-bench/s19-candidate/run-1..2.log`,
+  same VPK sha256 `4ea70c88…`; compare `/tmp/s19_compare_3runs.txt`). `v2d_batch.c`
+  uses direct ring writes via `batch_begin_quad` (used/capacity check + `used += 48`)
+  and three `uint32_t` may-alias stores per vertex; `batch_emit_*` is `always_inline`
+  to avoid stack spills/ring calls. `v2d_batch_add_quad_fast` fast-cases UVs all-zero
+  and `(0,0)-(1,1)`; triangles reuse the third vertex for the fourth; camera trig is
+  cached on `v2d_batch_set_camera`. `v2d_shapes.c` hoists `ensure_solid` and the colour
+  word in `DrawCircleSector`; `ensure_solid` uses `v2d__blend_state`. `v2d_sprites.c`
+  caches source UVs across consecutive identical source/flip sprites and uses newlib
+  `sincosf` (declared under `__vita__` because newlib's header needs `_GNU_SOURCE`).
+  `scripts/bench_run.sh` build targets fixed to `examples/bench_suite/v2d_bench*.vpk`.
+  `v2d_bench_prof333.vpk` built with `scripts/profile_build.sh` and ran cleanly in 100 s
+  (15 `PROF` lines, `/tmp/v2d-bench/s19-prof/run-1.log`): 10k bunnymark total 19,275 /
+  record 15,392 / submit 3,611 (max 14,055) / wait 40 µs (draw 14,973); 20k 36,993 /
+  30,297 / 6,404 (max 14,211) / 45 µs (draw 29,860); shapes 16,679 / 15,021 / 1,368 /
+  39 µs; audio_mix record 432 µs, mix 1,340/1,578 µs; HUD adds ~0.4–0.5 ms to RECORD.
+  During the session, two late candidate retries and a pre-S19 baseline VPK stalled
+  mid-frame at frame 720 with no core dump while `hello_clear` and `raylib_2d_gaps`
+  passed and a later profiling run completed; this matches LL-055's display/GPU wait
+  symptom and is not attributed to S19 code. Three clean runs per build are the A/B
+  evidence; `raylib_2d_gaps` passed 25/25 pixel probes at 1.8.0. `10k` bunnymark `draw_avg_us` is
+  15,013 µs but shipped wall is 21.09 ms/47.4 fps (`cpu_avg` 19,048 µs, `cpu_min`
+  15,179 µs); the remaining time is in submit/display-queue/GPU backpressure, not the
+  record path. S19-T4 triangle runs were rejected as unnecessary (shapes met target).
+  No public API/header function changes; version 1.8.0 and tag `v1.8`.

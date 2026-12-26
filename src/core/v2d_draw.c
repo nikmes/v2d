@@ -8,18 +8,18 @@
 extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
 
 static V2dBatch *s_batch;
-static uint8_t s_blend = V2D_BLEND_ALPHA;
+uint8_t v2d__blend_state = V2D_BLEND_ALPHA;
 static int s_blend_warned;
 
 void v2d__draw_set_blend(uint8_t blend)
 {
     if (blend >= V2D_BLEND_COUNT) blend = V2D_BLEND_ALPHA;
-    s_blend = blend;
+    v2d__blend_state = blend;
 }
 
 uint8_t v2d__draw_blend(void)
 {
-    return s_blend;
+    return v2d__blend_state;
 }
 
 void BeginBlendMode(int mode)
@@ -52,12 +52,12 @@ void BeginBlendMode(int mode)
         blend = V2D_BLEND_ALPHA;
         break;
     }
-    s_blend = blend;
+    v2d__blend_state = blend;
 }
 
 void EndBlendMode(void)
 {
-    s_blend = V2D_BLEND_ALPHA;
+    v2d__blend_state = V2D_BLEND_ALPHA;
 }
 
 void v2d__draw_set_batch(V2dBatch *batch)
@@ -74,7 +74,7 @@ void v2d_draw_quad(float x, float y, float w, float h, unsigned int rgba)
 {
     V2dBatch *b = s_batch;
     if (!b) return;
-    v2d_batch_set_state(b, V2D_PROG_SOLID, s_blend);
+    v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__blend_state);
     v2d_batch_add_quad(b, x, y, w, h, rgba);
 }
 
@@ -82,17 +82,12 @@ void v2d__draw_mask_quad(uint32_t texture, float x, float y, float w, float h, C
 {
     V2dBatch *b = s_batch;
     if (!b || texture == 0u) return;
-    v2d_batch_set_state(b, V2D_PROG_MASK, s_blend);
+    v2d_batch_set_state(b, V2D_PROG_MASK, v2d__blend_state);
     v2d_batch_set_texture(b, texture);
     uint32_t rgba = ((uint32_t)tint.r << 24) | ((uint32_t)tint.g << 16) |
                     ((uint32_t)tint.b << 8) | (uint32_t)tint.a;
-    V2dBatchVert v[4] = {
-        { x, y, 0.0f, 0.0f, rgba },
-        { x + w, y, 1.0f, 0.0f, rgba },
-        { x, y + h, 0.0f, 1.0f, rgba },
-        { x + w, y + h, 1.0f, 1.0f, rgba },
-    };
-    v2d_batch_add_quad_verts(b, v);
+    v2d_batch_add_quad_fast(b, x, y, x + w, y, x, y + h, x + w, y + h,
+                            0.0f, 0.0f, 1.0f, 1.0f, rgba);
 }
 
 void v2d_flush(void)

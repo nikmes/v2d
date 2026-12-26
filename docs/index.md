@@ -14,6 +14,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [release-notes-v1.5.md](release-notes-v1.5.md) — v1.5 core/files/system gaps (data utilities, directories, callbacks, virtual cwd)
 - [release-notes-v1.6.md](release-notes-v1.6.md) — v1.6 window/input/desktop gaps (gestures, virtual mouse, clipboard, input helpers)
 - [release-notes-v1.7.md](release-notes-v1.7.md) — v1.7 profiling/benchmarking infrastructure (spans, HUD, bench runner/report, tool detection)
+- [release-notes-v1.8.md](release-notes-v1.8.md) — v1.8 2D renderer CPU performance (direct packed-vertex emitter, fast shapes/sprites/text, primitive-split bench routes)
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [profiling-and-benchmarking.md](profiling-and-benchmarking.md) — measurement methodology, PS Vita profiling/benchmarking tool & plugin catalog, reporting template
@@ -22,5 +23,5 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S21)
 
-Status: v1.7.0 released (Sprints 00–18 done, hardware-verified); S19–S21 planned
-(v1.8 performance, v1.9 real-world validation, v2.0 native 2D effects + API freeze).
+Status: v1.8.0 released (Sprints 00–19 done, hardware-verified); S20–S21 planned
+(v1.9 real-world validation, v2.0 native 2D effects + API freeze).

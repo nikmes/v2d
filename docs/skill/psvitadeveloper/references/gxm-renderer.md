@@ -55,3 +55,34 @@
   validates the descriptor. `[measured: v2d S14; design reference: OpenSK-Vita]`
 - Register cube textures in the same fence-deferred texture pool/registry; reject them in
   2D draw/readback paths rather than binding them to 2D samplers. `[practice]`
+
+## Fast 2D record path (S19, measured on PCH-1000 fw 3.70)
+
+- The SceGxm vertex ring is in uncached MAIN; per-quad `v2d_ring_used`/`v2d_ring_alloc`
+  calls, stack staging (`V2dVertex tmp[4]`) and per-vertex branches dominate CPU record
+  cost. Write the 4 packed vertices (`12 B` each) directly into the ring: check capacity
+  and advance `used += 48` (every vertex allocation in that batch is a 48-byte quad, so
+  16-byte alignment holds), and store `xy`, `uv`, premultiplied `rgba` as three
+  `uint32_t` words through a `may_alias` pointer. A local struct + `memcpy` was spilled
+  to the stack; `always_inline` on the emitter avoids extra calls. Keep the generic
+  `v2d_batch_add_quad_verts` as the byte-exact reference and test the fast path against
+  it (random coords/UV/colour, Camera2D, alpha 0/partial/255, 8,192-quad run split,
+  ring-full). `[measured: v2d S19, 31 host tests]`
+- Cache Camera2D `cos/sin` when `v2d_batch_set_camera` runs (not per quad). Hoist
+  `ensure_solid` and the premultiplied colour word out of shape loops
+  (`DrawCircleSector` 36-segment fan), read the current blend from a shared variable
+  instead of a cross-object call, and fast-case UVs all-zero (solid shapes) and
+  `(0,0)-(1,1)` (full texture) so no f16 conversion runs. For triangles, transform 3
+  corners and duplicate the 3rd vertex word for the 4th (reference expands `[v0,v1,v2,v2]`).
+  `[measured: shapes 900 38.4→14.8 ms, 25.7→59.9 capped fps; circle 30.9→10.1 ms, -67%]`
+- Sprites: cache the 4 source UVs when consecutive sprites share source rect/flip, split
+  the rotation-zero path, and use newlib `sincosf` (shared range reduction) instead of
+  separate `sinf`/`cosf` for rotated sprites. Newlib declares `sincosf` only with
+  `_GNU_SOURCE`; add `#if defined(__vita__) extern void sincosf(float, float *, float *);`
+  (libm has the symbol). Text glyph/mask/draw quads use the same direct emitter.
+  `[measured: bunnymark 5k 14.6→7.3 ms, 10k 29.5→15.0 ms draw]`
+- A record-path win can expose the next bottleneck: 10k bunnymark `draw_avg_us` is
+  15.0 ms (< 16.67), but `cpu_avg_us` 19.0 ms / wall 21.1 ms / 47.4 fps — submit/
+  display-queue/GPU backpressure, not CPU record (`cpu_min_us` 15.1 ms ≈ draw + submit).
+  Report draw_avg, cpu_avg, cpu_min, wall and fps together; 5k stays capped 59.9 fps
+  with 7.3 ms draw headroom. `[measured: fw 3.70, default 333 MHz]`

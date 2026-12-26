@@ -43,7 +43,9 @@ static int s_bunny_count;
 static int s_bunny_rot = 1;
 static char s_text_lines[20][128];
 
-static int s_route; /* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha, 5 audio, 6 input */
+/* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha, 5 audio, 6 input,
+ * 7 shapes_circle, 8 shapes_line, 9 shapes_rrect, 10 shapes_tri */
+static int s_route;
 static int s_hud_enabled = BENCH_HUD;
 
 /* ---- audio_mix route state ---- */
@@ -244,33 +246,61 @@ static void route_update(double dt)
     }
 }
 
+static void draw_shapes_circles(void)
+{
+    for (int i = 0; i < 500; i++) {
+        int x = 40 + (i * 37) % 880;
+        int y = 40 + (i * 53) % 460;
+        DrawCircleV((Vector2){ (float)x, (float)y }, 6.0f + (float)(i % 7), RED);
+    }
+}
+
+static void draw_shapes_lines(void)
+{
+    for (int i = 0; i < 200; i++) {
+        float x0 = 20.0f + (float)(i * 17 % 900);
+        float y0 = 20.0f + (float)(i * 29 % 500);
+        DrawLineEx((Vector2){ x0, y0 }, (Vector2){ x0 + 60.0f, y0 + 15.0f },
+                   1.0f + (float)(i % 4), GREEN);
+    }
+}
+
+static void draw_shapes_rrects(void)
+{
+    for (int i = 0; i < 100; i++) {
+        Rectangle r = { 30.0f + (float)(i * 23 % 800), 30.0f + (float)(i * 31 % 450),
+                        50.0f, 32.0f };
+        DrawRectangleRounded(r, 0.4f, 6, BLUE);
+    }
+}
+
+static void draw_shapes_tris(void)
+{
+    for (int i = 0; i < 100; i++) {
+        float x = 40.0f + (float)(i * 41 % 820);
+        float y = 40.0f + (float)(i * 19 % 430);
+        DrawTriangle((Vector2){ x, y }, (Vector2){ x + 24.0f, y },
+                     (Vector2){ x + 12.0f, y + 24.0f }, YELLOW);
+    }
+}
+
 static void route_draw(double t)
 {
     if (s_route == 0) {
         v2d_draw_sprites(s_bunny_tex, s_sprites, s_bunny_count);
     } else if (s_route == 1) {
-        for (int i = 0; i < 500; i++) {
-            int x = 40 + (i * 37) % 880;
-            int y = 40 + (i * 53) % 460;
-            DrawCircleV((Vector2){ (float)x, (float)y }, 6.0f + (float)(i % 7), RED);
-        }
-        for (int i = 0; i < 200; i++) {
-            float x0 = 20.0f + (float)(i * 17 % 900);
-            float y0 = 20.0f + (float)(i * 29 % 500);
-            DrawLineEx((Vector2){ x0, y0 }, (Vector2){ x0 + 60.0f, y0 + 15.0f },
-                       1.0f + (float)(i % 4), GREEN);
-        }
-        for (int i = 0; i < 100; i++) {
-            Rectangle r = { 30.0f + (float)(i * 23 % 800), 30.0f + (float)(i * 31 % 450),
-                            50.0f, 32.0f };
-            DrawRectangleRounded(r, 0.4f, 6, BLUE);
-        }
-        for (int i = 0; i < 100; i++) {
-            float x = 40.0f + (float)(i * 41 % 820);
-            float y = 40.0f + (float)(i * 19 % 430);
-            DrawTriangle((Vector2){ x, y }, (Vector2){ x + 24.0f, y },
-                         (Vector2){ x + 12.0f, y + 24.0f }, YELLOW);
-        }
+        draw_shapes_circles();
+        draw_shapes_lines();
+        draw_shapes_rrects();
+        draw_shapes_tris();
+    } else if (s_route == 7) {
+        draw_shapes_circles();
+    } else if (s_route == 8) {
+        draw_shapes_lines();
+    } else if (s_route == 9) {
+        draw_shapes_rrects();
+    } else if (s_route == 10) {
+        draw_shapes_tris();
     } else if (s_route == 2) {
         for (int i = 0; i < 20; i++) {
             DrawTextEx(GetFontDefault(), s_text_lines[i], (Vector2){ 20.0f, 8.0f + i * 26.0f },
@@ -659,6 +689,14 @@ int main(void)
 
     s_route = 1;
     run_window("shapes", 900, 0, MEASURE_FRAMES, 1);
+    s_route = 7;
+    run_window("shapes_circle", 500, 0, MEASURE_FRAMES, 1);
+    s_route = 8;
+    run_window("shapes_line", 200, 0, MEASURE_FRAMES, 1);
+    s_route = 9;
+    run_window("shapes_rrect", 100, 0, MEASURE_FRAMES, 1);
+    s_route = 10;
+    run_window("shapes_tri", 100, 0, MEASURE_FRAMES, 1);
 
     s_route = 2;
     run_window("text", 20, 0, MEASURE_FRAMES, 1);

@@ -28,14 +28,19 @@ concrete `BENCH` harness.
    gives ~0.9–1.4 ms in short bursts — but do **not** run sustained uncapped loops
    (stalled around frames 1,000–1,200 on the test unit, LL-055).
 2. **Benchmark app** (`examples/bench_suite`): routes bunnymark (1k/5k/10k/20k rotating,
-   plus 5k rotation=0), shapes (900 mixed primitives), text (20 lines), blit (1024×1024
-   texture full-screen opaque + alpha), `audio_mix` (4 sounds + callback stream +
-   stream/mixed processors; logs mix/underrun/clipped stats), `input_queries` (1000
-   input/mouse/gesture queries per frame), plus one-shot `core_load` `BENCH load` lines
-   (hashes/DEFLATE/Base64/dir/file/export-code with roundtrip check). Warm up 60 frames,
-   measure 300 frames (5 s) per window under `SetTargetFPS(60)`; a full suite takes
-   ~95-105 s at 333 MHz. Use `scripts/bench_run.sh` (repeats, log polling, metadata) and
-   `tools/bench_report.py` (median/min/max, compare) instead of manual runs.
+   plus 5k rotation=0), shapes (900 mixed primitives) and its S19 primitive-split
+   diagnostics (`shapes_circle` 500, `shapes_line` 200, `shapes_rrect` 100,
+   `shapes_tri` 100, same geometry as the combined route), text (20 lines), blit
+   (1024×1024 texture full-screen opaque + alpha), `audio_mix` (4 sounds + callback
+   stream + stream/mixed processors; logs mix/underrun/clipped stats), `input_queries`
+   (1000 input/mouse/gesture queries per frame), plus one-shot `core_load` `BENCH load`
+   lines (hashes/DEFLATE/Base64/dir/file/export-code with roundtrip check). Warm up 60
+   frames, measure 300 frames (5 s) per window under `SetTargetFPS(60)`; with the S19
+   sub-routes a full suite takes ~100 s at 333 MHz on the optimized build (~120-125 s on
+   the pre-S19 baseline). Use `scripts/bench_run.sh` (repeats, log polling, metadata) and
+   `tools/bench_report.py` (median/min/max, compare) instead of manual runs. The runner's
+   build targets are `examples/bench_suite/v2d_bench.vpk` and
+   `examples/bench_suite/v2d_bench333.vpk` (Ninja target paths include the directory).
 3. **Timing per frame:** record `sceKernelGetProcessTimeWide()` before `BeginDrawing`, after
    `BeginDrawing` (`d0`), after the route's draw calls (`d1`, before `EndDrawing`) and after
    `EndDrawing` (`b1`). Report `draw_avg_us = d1-d0` (CPU record time, pacing-independent),

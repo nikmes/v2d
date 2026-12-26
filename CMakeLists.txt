@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(v2d VERSION 1.7.0 LANGUAGES C)
+project(v2d VERSION 1.8.0 LANGUAGES C)
 
 if(NOT DEFINED V2D_SOURCE_DIR)
     set(V2D_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "v2d source tree")

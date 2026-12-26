@@ -6,6 +6,7 @@
 #include "raylib.h"
 #include "v2d_batch.h"
 
+extern uint8_t v2d__blend_state;
 void v2d__draw_set_batch(V2dBatch *batch);
 V2dBatch *v2d__draw_batch(void);
 void v2d__draw_set_blend(uint8_t blend);

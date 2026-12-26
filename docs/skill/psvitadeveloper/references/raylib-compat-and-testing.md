@@ -183,3 +183,28 @@
   `UnloadFileData` stubs when linking the image objects without the platform layer), and
   a weak vibration hook lets tests capture `SetGamepadVibration` calls/clamping/expiry
   without hardware. `[measured: v2d S17]`
+
+## Fast-path equivalence tests and primitive-split benchmarks (S19)
+
+- When replacing a generic vertex path with a fast one, keep the generic path callable
+  and add a byte-equivalence test (compare raw ring bytes and command bytes, not just
+  counts) over randomized inputs, Camera2D transforms, alpha 0/partial/255, UV
+  extremes, max-quad run splitting and ring-full error behavior. Also keep
+  `test_frame_alloc` (zero allocations in record) and `test_gxm_mock` green.
+  `[measured: v2d S19 test_batch_fast]`
+- Before optimizing a CPU-bound route, split it into deterministic per-primitive
+  sub-routes that share the same geometry helpers and capture a 3-repeat Grade A
+  baseline *after* adding the routes (so compare checks identical route sets). S19's
+  shape route was 80% circles (`shapes_circle` 30.9 of 38.4 ms), which directed the
+  work to triangle emission rather than guesswork. `[measured: fw 3.70, 333 MHz]`
+- Keep draw/vertex counts identical across an optimization and check that text, blit,
+  audio, input and load routes stay within run spread; audio errors must remain 0.
+  A CPU record win may leave shipped fps below 60 when the remaining time is
+  submit/GPU/display backpressure — check `cpu_avg_us`, `cpu_min_us` and wall ms
+  before equating `draw_avg_us < 16.67 ms` with 60 fps. `[measured: bunnymark 10k]`
+- Bench runner hygiene: Ninja VPK targets in an embedded tree are
+  the bench_suite example target's full relative path (`bench_suite/<name>.vpk`); do not edit a shell script while a background run
+  is executing (bash reads it incrementally and can exit on a garbled line). If runs
+  stall mid-frame with no core dump, test a pre-change binary and a trivial example
+  (`hello_clear`) before blaming new code; check for new `psp2core-*` files; never reboot
+  or destroy the console via VitaCompanion. `[measured: v2d S19]`

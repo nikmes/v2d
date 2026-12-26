@@ -76,6 +76,8 @@ typedef struct V2dBatch {
     uint32_t run_quads;
     int error;
     V2dCamera camera;
+    float cam_c;
+    float cam_s;
     int scissor_active;
     int scissor_x;
     int scissor_y;
@@ -92,6 +94,14 @@ void v2d_batch_set_texture(V2dBatch *b, uint32_t texture);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);
 int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4]);
 int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3]);
+int v2d_batch_add_quad_fast(V2dBatch *b, float x0, float y0, float x1, float y1,
+                            float x2, float y2, float x3, float y3,
+                            float u0, float v0, float u1, float v1, uint32_t rgba);
+int v2d_batch_add_tri_solid(V2dBatch *b, float x0, float y0, float x1, float y1,
+                            float x2, float y2, uint32_t rgba);
+int v2d_batch_add_tri_color(V2dBatch *b, float x0, float y0, float x1, float y1,
+                            float x2, float y2, uint32_t color);
+uint32_t v2d_batch_color_word(uint32_t rgba);
 void v2d_batch_set_camera(V2dBatch *b, float offset_x, float offset_y,
                           float target_x, float target_y, float rotation_deg, float zoom);
 void v2d_batch_clear_camera(V2dBatch *b);

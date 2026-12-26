@@ -1817,3 +1817,122 @@ spans+HUD; logs under `/tmp/v2d-bench/`):
   **Evidence:** `/tmp/v2d-bench/{release333,prof_noHUD333,prof_HUD333}/run-*.log` medians
   from `tools/bench_report.py`; `/tmp/bench_hud.png`; release notes v1.7.0.
   **Action:** `examples/bench_suite`, `v2d_profiling.c`, `bench_run.sh`, `bench_report.py`.
+
+### LL-099 — Primitive-split bench routes localise shape cost before optimising
+
+S19 added `shapes_circle` (500), `shapes_line` (200), `shapes_rrect` (100) and
+`shapes_tri` (100) routes sharing the exact combined `shapes` geometry (extracted
+helpers so they cannot drift). The 3-repeat Grade A baseline on PCH-1000 fw 3.70
+(333/222/111/111, `v2d_bench333`) measured: combined `shapes` 38,414 µs; `shapes_circle`
+30,889 µs (80.4% of the total), `shapes_rrect` 6,995 µs, `shapes_line` 415 µs,
+`shapes_tri` 200 µs. Vertex counts matched the geometry (84,803 vertices/frame combined;
+72,000/frame for the 500 circles = 18,000 triangles expanded to 4-vertex quads). The
+four sub-routes add ~14 s to the suite (baseline 120–125 s, optimized build ~95–100 s at
+333 MHz; still below the 180 s runner limit). **Lesson:** add primitive-split routes and
+record the baseline *after* adding them so `bench_report.py` compares identical route
+sets; optimisation effort then goes to the 80% contributor instead of guessing.
+**Evidence:** `/tmp/v2d-bench/s19-baseline` (3 runs, build
+`v2d-3b22589-20261226T104928Z`), `/tmp/s19_baseline.json`, `/tmp/s19_baseline_report.txt`.
+**Action:** `examples/bench_suite/src/main.c`, `scripts/bench_run.sh`.
+
+### LL-100 — Direct packed-vertex ring writes with byte-exact equivalence
+
+The generic `v2d_batch_add_quad_verts` path allocated each quad through
+`v2d_ring_used`/`v2d_ring_alloc`, converted every vertex into an `_Alignas(16)
+V2dVertex tmp[4]` stack array and NEON-copied it into the uncached ring. The fast emitter
+writes each 12-byte vertex directly as three 32-bit words through a `may_alias` pointer
+(`xy = x|y<<16`, `uv = u|v<<16`, `color = r|g<<8|b<<16|a<<24`) and allocates the 48-byte
+quad inline (`used += 48` after a capacity check). That shortcut is valid only because
+every vertex allocation in `v2d_batch.c` is a 48-byte aligned quad (direct path and
+`batch_append_raw_quad`), so `used` remains a multiple of 48/16; mixed-size vertex
+allocations must keep `v2d_ring_alloc`. Two compiler details mattered: (1) a local
+`V2dPackedVertex` + `memcpy` was spilled to the stack and reloaded — the may-alias
+32-bit stores avoid that; (2) `batch_emit_*` needed `always_inline` or GCC kept an extra
+call and re-fetched ring fields. `tests/test_batch_fast.c` proves byte-for-byte equality
+with the generic path over random coordinates/UVs/colours, Camera2D rotation/zoom,
+alpha 0/partial/255, 8,192-quad run splitting and ring-full errors; `test_frame_alloc`
+still proves zero frame allocations. **Lesson:** keep the generic path as the reference
+and gate every fast path on a byte-equivalence test before measuring.
+**Evidence:** host 31/31 default and `V2D_PROFILING=ON`; hardware candidate build
+`v2d-3b22589-20261226T104959Z` with identical `draws`/`vertices` on every bench route.
+**Action:** `src/core/v2d_batch.c`, `src/core/v2d_batch.h`, `tests/test_batch_fast.c`.
+
+### LL-101 — Hoist state, colour and trig out of per-primitive loops
+
+Three loop-hoisting changes accounted for the shapes win: `DrawCircleSector` sets solid
+state and premultiplies the colour word once before its 36-segment loop and calls
+`v2d_batch_add_tri_color`; `ensure_solid` reads the current blend from the global
+`v2d__blend_state` (no cross-object call) and early-returns when the batch already has an
+open matching solid run; the triangle fast path transforms three corners and duplicates
+the third vertex word for the fourth (6 instead of 8 position conversions).
+`DrawTriangleGradient` gets the same uniform-colour branch. `v2d_batch_set_camera` caches
+`cam_c`/`cam_s` in `V2dBatch` so generic and fast paths no longer compute `cosf/sinf`
+per quad. Combined `shapes` fell 38,414 → 14,765 µs (-61.6%; 25.7 → 59.9 capped fps);
+`shapes_circle` fell 30,889 → 10,095 µs (-67.3%); `shapes_rrect` 6,995 → 4,358 µs. No
+geometry, segment count, draw/vertex count or visible output changed. **Lesson:** in a
+CPU record loop, the largest win is usually removing repeated state/colour/trig work and
+intermediate copies, not finding a faster instruction.
+**Evidence:** `/tmp/s19_compare_3runs.txt` routes `shapes*`; host `test_shapes`/
+`test_batch_fast`; hardware `hello_clear` 600-frame probes clean.
+**Action:** `src/core/v2d_shapes.c`, `src/core/v2d_batch.c`, `src/core/v2d_draw.c`.
+
+### LL-102 — Sprite UV caching and newlib `sincosf` on the PS Vita
+
+`v2d_draw_sprites` re-divided source coordinates per sprite; caching the four UVs when
+consecutive sprites share the same source rect/flip removes repeated divisions for sprite
+sheets (bunnymark uses one 32×32 source for every bunny). Splitting the rotation-zero path
+from the rotated path and replacing separate `sinf`/`cosf` calls with newlib `sincosf`
+(shared range reduction/polynomial) cut the rotated sprite cost further: first hardware
+pass (direct ring writes + cached UVs, still separate sinf/cosf) measured 5k draw 8,709 µs
+and 10k 17,832 µs; with `sincosf` + full-texture UV fast case the 3-run medians became
+5k 7,305 µs and 10k 15,013 µs. Newlib `math.h` declares `sincosf(float, float*, float*)`
+only with `_GNU_SOURCE`; under Vita C11 the build failed until `v2d_sprites.c` added an
+`#if defined(__vita__) extern void sincosf(float, float *, float *);` declaration (libm
+already has the symbol). **Lesson:** check newlib/libm symbol availability and header
+visibility; keep host tests green and verify rotated geometry on hardware.
+**Evidence:** candidate try1 vs try2 logs; `/tmp/s19_compare_3runs.txt` `bunnymark*`;
+`test_sprites` near-tolerance rotation checks pass; `hello_clear` hardware clean.
+**Action:** `src/core/v2d_sprites.c`, `src/core/v2d_batch.c` (UV fast cases).
+
+### LL-103 — A CPU draw-target win can expose GPU/display backpressure
+
+After S19, bunnymark 5k is capped at 59.9 fps with `draw_avg_us` 7,305 µs (headroom
+below 16.67 ms). For 10k, `draw_avg_us` is 15,013 µs (below the 16.67 ms budget) but
+the shipped frame is 21.09 ms/47.4 fps: `cpu_avg_us` is 19,048 µs while `cpu_min_us` is
+15,179 µs (≈ draw + 0.17 ms submit on favorable frames), and 20k shows the same pattern
+(draw 29,938 µs, cpu_avg 36,844 µs, wall 41.23 ms/24.3 fps). The extra average CPU time
+is spent waiting in `EndDrawing`/submit/display queue when the GPU/display cannot keep
+up; `draw_avg_us` alone no longer predicts shipped fps. The `v2d_bench_prof333` PROF run
+confirmed it: 10k total 19,275 / record 15,392 / submit 3,611 avg (14,055 max) / wait
+40 µs, 20k total 36,993 / record 30,297 / submit 6,404 (14,211 max) / wait 45 µs
+(HUD adds ~0.4–0.5 ms to RECORD vs release draw_avg). **Lesson:** report
+`draw_avg_us`, `cpu_avg_us`, `cpu_min_us`, wall ms and fps together, and after lowering
+record cost re-check whether fill/GPU/display is now the bottleneck before claiming
+60 fps. A `PROF` RECORD/SUBMIT/WAIT breakdown is the right confirmation when the console
+is stable; here the inferential trap was visible in CPU min vs avg and is documented.
+**Evidence:** `/tmp/s19_compare_3runs.txt` `bunnymark/10000/1/*` and `20000/1/*`;
+`/tmp/v2d-bench/s19-candidate/run-1.log`; `/tmp/v2d-bench/s19-prof/run-1.log` PROFs.
+**Action:** release notes v1.8 bottleneck note, sprint 19 notes.
+
+### LL-104 — Bench runner and console hygiene during repeated hardware runs
+
+`scripts/bench_run.sh` default builds used bare `v2d_bench.vpk`/`v2d_bench333.vpk`
+targets, but Ninja targets in this tree are `examples/bench_suite/v2d_bench.vpk` and
+`examples/bench_suite/v2d_bench333.vpk`; fixed. Editing a shell script while a background
+`bench_run.sh` is executing corrupted bash's next read: baseline run 3 saved its log but
+the script exited 127 at the next line; finish or stop a background run before editing
+scripts. During the S19 session, after four clean candidate runs, later attempts stalled
+mid-frame during sprite routes (candidate 20k frame ~1560, candidate 5k frame 720, and a
+pre-S19 baseline VPK frame 720) with no core dump; VitaCompanion `quit` worked,
+`hello_clear` ran 600 frames cleanly, and `screen on`/`nosleep on` did not clear the
+state (a later `v2d_bench_prof333` run completed cleanly in 100 s after short examples
+passed). This matches LL-055's display/GPU wait stall rather than a crash or an S19
+regression; the three clean runs per build (exact VPK sha256 `4ea70c88…`) are the
+measurement evidence. **Lesson:** record VPK sha256 and build ids, check for new
+`psp2core-*` files, keep clean repeats when available, and if a stall appears verify
+with a pre-change binary before blaming new code; never reboot/destroy the console via
+VitaCompanion.
+**Evidence:** baseline run 3 log + line-139 exit; `/tmp/v2d-bench/s19-oldcheck` (pre-S19
+baseline stalled at frame 720); `hello_clear` deploy log (`shutdown: complete`); no
+Dec-26 core dumps in `ux0:/data/`.
+**Action:** `scripts/bench_run.sh`, sprint 19 notes, recipe pitfalls.

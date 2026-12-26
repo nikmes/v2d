@@ -111,9 +111,15 @@ timed loop and probe outside the FPS overlay. For audio confirm `xruns=0`, under
 
 ### Step 3 — Collect baseline (Grade A)
 
-`examples/bench_suite` runs clock/pacing probes and nine routes: bunnymark 1k/5k/10k/20k,
-bunnymark 5k rot=0, shapes 900, text 20 lines, blit opaque, blit alpha. Each window is 60
-warm-up + 300 measured frames under `SetTargetFPS(60)` and logs one `BENCH route=...` line.
+`examples/bench_suite` runs clock/pacing probes and 15 routes: bunnymark 1k/5k/10k/20k,
+bunnymark 5k rot=0, shapes 900, primitive-split `shapes_circle` 500 / `shapes_line` 200 /
+`shapes_rrect` 100 / `shapes_tri` 100 (same geometry as `shapes`), text 20 lines, blit
+opaque, blit alpha, `audio_mix` and `input_queries`. Each window is 60 warm-up + 300
+measured frames under `SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot
+`core_load` `BENCH load` lines run outside the windows. Suite run time is ~95–100 s on
+the optimized build (~120–125 s on the pre-S19 baseline) at 333 MHz; `bench_run.sh`
+polls the device log with a 180 s limit. The runner's Ninja targets are
+`examples/bench_suite/v2d_bench.vpk` and `examples/bench_suite/v2d_bench333.vpk`.
 
 1. Install `v2d_bench333.vpk` (default clocks) or `v2d_bench.vpk` (opt-in 444/222/222/166)
    once (`deploy.sh install`, or reuse the already-installed title prefix if the app list
@@ -291,3 +297,31 @@ each (`scripts/bench_run.sh`, logs under `/tmp/v2d-bench/`; binaries built from 
 | Profiling + HUD vs spans-only | HUD adds ~0.48-0.55 ms RECORD CPU per frame; 5k bunnymark capped fps 59.7→59.0, shapes 25.7→25.3; Grade D only; `bench_hud.png` 960×544 with 340×78 box at `(96,8)` (26,520 non-bg pixels), clear of overlay `(5..88,5..24)` |
 | PROF spans | e.g. bunnymark 5k total 15846 / record 15194 / submit 387 / wait 41 / input 28 µs; text total 16682 / record 12 / submit 16376 (display-queue pacing backpressure); audio_mix `audio_mix_us_avg=1342` max 1568 µs, decode ~1 µs |
 | Optional tools | `vita_tools_check.sh` read-only: ports OK; Vitacompanion, psp2shell, udcd_uvc, net_logging_mgr and Framecounter listed in `ur0:/tai/config.txt`; ViBeS not listed; vitagprof not installed (setup hint printed); udcd `/dev/video0` absent; psp2-tooling/vita-agent-use unavailable on fw 3.70 |
+
+### Measured S19 optimisation (PCH-1000 fw 3.70, default clocks 333/222/111/111)
+
+Sprint 19 measured the pre-optimisation baseline after adding the four primitive-split
+routes (build `v2d-3b22589-20261226T104928Z`) and a fast-path candidate (same VPK sha256
+`4ea70c88…`, build `v2d-3b22589-20261226T104959Z`), 3 clean repeats each on PCH-1000
+fw 3.70 at default clocks, Grade A `v2d_bench333`, `bench_report.py` condition check
+passed, all routes identical draws/vertices, `audio_mix` 0 xruns/underruns/clipped,
+`loadcheck ok=1`, clean shutdown, no new core dumps:
+
+- **Shapes 900:** 38,414 → 14,765 µs (-61.6%), 25.7 → 59.9 capped fps;
+  `shapes_circle` 30,889 → 10,095 µs (-67.3%), `shapes_line` 415 → 331 µs,
+  `shapes_rrect` 6,995 → 4,358 µs, `shapes_tri` 200 → 116 µs.
+- **Bunnymark draw medians:** 1k 2,973→1,519 µs; 5k 14,554→7,305 µs (-49.8%, stays
+  59.9 capped fps); 10k 29,499→15,013 µs (-49.1%; wall 21.09 ms/47.4 fps); 20k
+  59,025→29,938 µs (-49.3%; wall 41.23 ms/24.3 fps); 5k rot0 11,171→5,264 µs (-52.9%).
+- **Text / blit / input / load:** text 5,134→3,933 µs (-23.4%); blit 9→8 µs; input
+  311→312 µs (noise); `BENCH load` medians within ~6% spread.
+- **Why 10k is not 60 fps:** `draw_avg_us` 15,013 µs is under 16.67 ms, but
+  `cpu_avg_us` 19,048 µs with `cpu_min_us` 15,179 µs and wall 21.09 ms → the remaining
+  time is submit/display-queue/GPU backpressure, not CPU record. Report `draw_avg`,
+  `cpu_avg`, `cpu_min`, wall and fps together after a record-path win.
+- **Console note:** later stability retries (candidate and a pre-S19 baseline VPK) stalled
+  mid-frame at frame 720 with no core dump while `hello_clear` passed; matches LL-055's
+  display/GPU wait symptom rather than an S19 code regression. The three clean repeats
+  per build are the measurement; keep VPK sha256/build-id evidence and verify stalls
+  against a pre-change binary. See `docs/release-notes-v1.8.md`, LL-099..LL-104 and
+  recipe `gxm-fast-2d-record-path.md`.

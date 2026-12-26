@@ -40,6 +40,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [raylib-core-file-system-gaps.md](raylib-core-file-system-gaps.md) | Data utilities (hash/DEFLATE/Base64/DataAsCode), virtual cwd, file callbacks, directory scanning, modtime, platform stubs (LL-084..LL-088) |
 | [raylib-window-input-desktop-gaps.md](raylib-window-input-desktop-gaps.md) | Input helpers, virtual mouse/cursor, in-process clipboard, touch gestures and fixed-display window stubs (LL-089..LL-093) |
 | [vita-profiling-and-hud-workflow.md](vita-profiling-and-hud-workflow.md) | In-library profiling spans/HUD, bench runner/report/compare, profiling/gprof builds and tool/HUD detection (S18) |
+| [gxm-fast-2d-record-path.md](gxm-fast-2d-record-path.md) | Direct packed-vertex ring writes, cached state/trig, fast shape/sprite/text record paths and byte-equivalence tests (S19) |
 
 ## Recipe format
 

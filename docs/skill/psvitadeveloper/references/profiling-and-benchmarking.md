@@ -91,3 +91,31 @@
   `[measured: v2d S18]`
 - **Template**: `-DGAME_PROFILING=ON` forwards `V2D_PROFILING=ON`, adds HUD toggled by
   SELECT (`KEY_TAB`) and `v2d_prof_log()` at exit. `[measured: v2d S18]`
+
+## Primitive-split measurement and S19 results (PCH-1000 fw 3.70, default 333 MHz)
+
+- Add deterministic per-primitive bench sub-routes sharing the combined route's
+  geometry helpers (`shapes_circle` 500, `shapes_line` 200, `shapes_rrect` 100,
+  `shapes_tri` 100 in v2d); capture 3-repeat Grade A `release333` baselines after adding
+  them so `bench_report.py` compares identical route sets. Full suite ~120–125 s on the
+  unoptimized build, ~95–100 s after optimization, under the runner's 180 s poll limit.
+  `[measured: v2d S19]`
+- S19 baseline vs candidate medians (same VPK sha256 across 3 clean runs each, all
+  routes identical draws/vertices, `loadcheck ok=1`, audio 0 errors, clean shutdown):
+  shapes 900 38,414→14,765 µs (25.7→59.9 capped fps), shapes_circle 30,889→10,095,
+  shapes_rrect 6,995→4,358, shapes_line 415→331, shapes_tri 200→116; bunnymark 1k
+  2,973→1,519, 5k 14,554→7,305, 10k 29,499→15,013, 20k 59,025→29,938, 5k rot0
+  11,171→5,264; text 5,134→3,933; blit 9→8 µs; input 311→312 (noise). `[measured]`
+- Report shipped frame rate separately from CPU record: 10k bunnymark draw is 15,013 µs
+  but wall is 21.09 ms/47.4 fps (`cpu_avg` 19,048, `cpu_min` 15,147 ≈ draw+submit);
+  20k draw 29,938, cpu_avg 36,844, wall 41.23 ms/24.3 fps. PROF on `v2d_bench_prof333`
+  confirmed 10k record 15,392 / submit 3,611 avg (14,055 max) / wait 40 µs and 20k
+  record 30,297 / submit 6,404 (14,211 max) / wait 45 µs (HUD adds ~0.4–0.5 ms to
+  RECORD). After a CPU win, re-check whether GPU fill/display-queue backpressure is the
+  new limit. `[measured: v2d S19]`
+- Console hygiene: record VPK sha256 and build ids; check `ux0:/data/` for new
+  `psp2core-*`; if apps stall mid-frame with no core dump, compare against a pre-change
+  VPK and a trivial example (`hello_clear`) before attributing to code (S19 saw stalls
+  on both candidate and pre-S19 baseline while `hello_clear` passed). Verify VitaCompanion
+  `screen on`/`nosleep on` where useful but do not assume they fix display/GPU waits;
+  never `destroy`/`reboot`. `[measured: v2d S19; LL-055 symptom]`

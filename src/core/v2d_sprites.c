@@ -6,6 +6,11 @@
 
 #include <math.h>
 
+#if defined(__vita__)
+/* newlib declares sincosf only under _GNU_SOURCE; the symbol is in libm. */
+extern void sincosf(float, float *, float *);
+#endif
+
 static uint32_t sprite_pack_color(Color c)
 {
     return ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) | ((uint32_t)c.b << 8) | (uint32_t)c.a;
@@ -39,13 +44,8 @@ static void sprite_begin(V2dBatch *b, Texture2D texture)
 static void sprite_quad(V2dBatch *b, Vector2 tl, Vector2 tr, Vector2 bl, Vector2 br,
                         float u0, float v0, float u1, float v1, uint32_t rgba)
 {
-    V2dBatchVert v[4] = {
-        { tl.x, tl.y, u0, v0, rgba },
-        { tr.x, tr.y, u1, v0, rgba },
-        { bl.x, bl.y, u0, v1, rgba },
-        { br.x, br.y, u1, v1, rgba },
-    };
-    v2d_batch_add_quad_verts(b, v);
+    v2d_batch_add_quad_fast(b, tl.x, tl.y, tr.x, tr.y, bl.x, bl.y, br.x, br.y,
+                            u0, v0, u1, v1, rgba);
 }
 
 void DrawTexturePro(Texture2D texture, Rectangle source, Rectangle dest, Vector2 origin,
@@ -251,6 +251,10 @@ void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count)
     float tex_w = (float)texture.width;
     float tex_h = (float)texture.height;
     sprite_begin(b, texture);
+    float prev_sx = 0.0f, prev_sy = 0.0f, prev_sw = 0.0f, prev_sh = 0.0f;
+    int prev_flip = 0;
+    int have_uv = 0;
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
     for (int i = 0; i < count; i++) {
         const V2dSprite *s = &sprites[i];
         Rectangle src = s->source;
@@ -264,39 +268,53 @@ void v2d_draw_sprites(Texture2D texture, const V2dSprite *sprites, int count)
         if (scale <= 0.0f) continue;
         float w = src.width * scale;
         float h = src.height * scale;
-        float u0 = src.x / tex_w;
-        float v0 = src.y / tex_h;
-        float u1 = (src.x + src.width) / tex_w;
-        float v1 = (src.y + src.height) / tex_h;
-        if (flipX) {
-            float t = u0;
-            u0 = u1;
-            u1 = t;
+        if (!have_uv || src.x != prev_sx || src.y != prev_sy || src.width != prev_sw ||
+            src.height != prev_sh || flipX != prev_flip) {
+            u0 = src.x / tex_w;
+            v0 = src.y / tex_h;
+            u1 = (src.x + src.width) / tex_w;
+            v1 = (src.y + src.height) / tex_h;
+            if (flipX) {
+                float t = u0;
+                u0 = u1;
+                u1 = t;
+            }
+            prev_sx = src.x;
+            prev_sy = src.y;
+            prev_sw = src.width;
+            prev_sh = src.height;
+            prev_flip = flipX;
+            have_uv = 1;
         }
         float hw = w * 0.5f;
         float hh = h * 0.5f;
-        Vector2 corners[4] = {
-            { -hw, -hh }, { hw, -hh }, { -hw, hh }, { hw, hh }
-        };
         float c = 1.0f;
         float sn = 0.0f;
         if (s->rotation != 0.0f) {
-            c = cosf(s->rotation * DEG2RAD);
-            sn = sinf(s->rotation * DEG2RAD);
+            sincosf(s->rotation * DEG2RAD, &sn, &c);
         }
         uint32_t rgba = sprite_pack_color(s->tint);
-        V2dBatchVert v[4];
-        float uu[4] = { u0, u1, u0, u1 };
-        float vv[4] = { v0, v0, v1, v1 };
-        for (int k = 0; k < 4; k++) {
-            float px = corners[k].x * c - corners[k].y * sn;
-            float py = corners[k].x * sn + corners[k].y * c;
-            v[k].x = s->position.x + px;
-            v[k].y = s->position.y + py;
-            v[k].u = uu[k];
-            v[k].v = vv[k];
-            v[k].rgba = rgba;
+        float x0, y0, x1, y1, x2, y2, x3, y3;
+        if (s->rotation == 0.0f) {
+            x0 = s->position.x + (-hw);
+            y0 = s->position.y + (-hh);
+            x1 = s->position.x + hw;
+            y1 = s->position.y + (-hh);
+            x2 = s->position.x + (-hw);
+            y2 = s->position.y + hh;
+            x3 = s->position.x + hw;
+            y3 = s->position.y + hh;
+        } else {
+            x0 = s->position.x + ((-hw) * c - (-hh) * sn);
+            y0 = s->position.y + ((-hw) * sn + (-hh) * c);
+            x1 = s->position.x + (hw * c - (-hh) * sn);
+            y1 = s->position.y + (hw * sn + (-hh) * c);
+            x2 = s->position.x + ((-hw) * c - hh * sn);
+            y2 = s->position.y + ((-hw) * sn + hh * c);
+            x3 = s->position.x + (hw * c - hh * sn);
+            y3 = s->position.y + (hw * sn + hh * c);
         }
-        v2d_batch_add_quad_verts(b, v);
+        v2d_batch_add_quad_fast(b, x0, y0, x1, y1, x2, y2, x3, y3,
+                                u0, v0, u1, v1, rgba);
     }
 }

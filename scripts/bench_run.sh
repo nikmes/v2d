@@ -72,7 +72,9 @@ if [ "$DO_BUILD" = 1 ]; then
     case "$VARIANT" in
         release|release333)
             cmake --preset vita >/dev/null
-            cmake --build --preset vita --target v2d_bench.vpk v2d_bench333.vpk -j"$(nproc)"
+            cmake --build --preset vita --target \
+                examples/bench_suite/v2d_bench.vpk examples/bench_suite/v2d_bench333.vpk \
+                -j"$(nproc)"
             ;;
         prof|prof333)
             "$ROOT/scripts/profile_build.sh"

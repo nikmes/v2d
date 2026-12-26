@@ -81,13 +81,9 @@ int v2d_text_draw_glyph_data(const V2dFontData *fd, int glyph_index, float x, fl
     v2d_batch_set_state(b, V2D_PROG_MASK, blend);
     v2d_batch_set_texture(b, tex);
     uint32_t rgba = pack_color(tint);
-    V2dBatchVert v[4] = {
-        { dst_x, dst_y, u0, v0, rgba },
-        { dst_x + dst_w, dst_y, u1, v0, rgba },
-        { dst_x, dst_y + dst_h, u0, v1, rgba },
-        { dst_x + dst_w, dst_y + dst_h, u1, v1, rgba },
-    };
-    return v2d_batch_add_quad_verts(b, v);
+    return v2d_batch_add_quad_fast(b, dst_x, dst_y, dst_x + dst_w, dst_y,
+                                   dst_x, dst_y + dst_h, dst_x + dst_w, dst_y + dst_h,
+                                   u0, v0, u1, v1, rgba);
 }
 
 int v2d_text_draw_data(const V2dFontData *fd, const char *text, float x, float y,
