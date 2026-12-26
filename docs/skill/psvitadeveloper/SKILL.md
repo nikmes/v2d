@@ -424,6 +424,9 @@ atlas needs for `t.a`-based mask shaders. `[public: gxm.h; derived]`
   API audit, semantics pins, host tests/mocks, measurement discipline
 - [references/release-and-publish.md](references/release-and-publish.md) — versioning,
   release notes, release gate, tag and skill promotion
+- [references/profiling-and-benchmarking.md](references/profiling-and-benchmarking.md) —
+  measurement grades, metrics, PS Vita tool/plugin catalog (Vitacompanion, udcd_uvc, ViBeS,
+  PSVbench, vitagprof, psp2-tooling, vita-agent-use, Vita3K) and reporting rules
 
 ## Final report checklist
 

@@ -15,6 +15,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [release-notes-v1.6.md](release-notes-v1.6.md) — v1.6 window/input/desktop gaps (gestures, virtual mouse, clipboard, input helpers)
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
+- [profiling-and-benchmarking.md](profiling-and-benchmarking.md) — measurement methodology, PS Vita profiling/benchmarking tool & plugin catalog, reporting template
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
 - [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill

@@ -3,6 +3,13 @@
 **When** you need measured performance numbers and a defensible CPU-vs-fill attribution on
 a real Vita, with no public GPU timing API.
 
+This recipe is the v2d `bench_suite` implementation of the broader
+[profiling and benchmarking methodology](../profiling-and-benchmarking.md), including the
+PS Vita tool/plugin catalog (Vitacompanion, psp2shell, udcd_uvc, ViBeS, Framecounter,
+PSVbench, vitagprof, psp2-tooling, vita-agent-use, Vita3K), measurement grades and
+reporting template. Use the methodology to choose Grade A/B/C/D and record conditions;
+use the steps below for the concrete `BENCH` harness.
+
 **Steps**
 
 1. **Clock/pacing probe first.** Log default clocks with `scePowerGet*`; set the desired
@@ -10,7 +17,8 @@ a real Vita, with no public GPU timing API.
    `scePowerSetBusClockFrequency(222)`, `scePowerSetGpuClockFrequency(222)`,
    `scePowerSetGpuXbarClockFrequency(166)` (all returned 0, readback matched on PCH-1000
    fw 3.70; GPU readback varied 0/111 across boots). Keep clock changes benchmark-only
-   opt-in (build two VPKs from one source with `-DBENCH_SET_CLOCKS=0/1`). Probe
+   opt-in: `bench_suite` already builds `v2d_bench` (`BENCH_SET_CLOCKS=1`) and
+   `v2d_bench333` (`BENCH_SET_CLOCKS=0`); never compare across clock variants. Probe
    `vblank_interval=1` vs `0` for a trivial frame: vblank 1 paces ~16.68 ms; vblank 0
    gives ~0.9–1.4 ms in short bursts — but do **not** run sustained uncapped loops
    (stalled around frames 1,000–1,200 on the test unit, LL-055).
@@ -28,7 +36,10 @@ a real Vita, with no public GPU timing API.
    counters. Blit routes have ~5 µs draw time and hit the 60 fps cap → display/GPU bound;
    sprite/shape/text routes with `draw_avg_us` near or above 16.67 ms are CPU record bound.
    Vary counts (1k→20k) and fill (opaque/alpha) to confirm. Optional `psp2-tooling` GPU
-   Razor needs user DevKit modules; never claim a direct GPU timer from public GXM.
+   Razor needs a 3.65 DevKit/retail-cp setup and user-supplied Sony DevKit modules; never
+   claim a direct GPU timer from public GXM. On the fw 3.70 unit, use the count/fill
+   comparisons and the methodology's tool table (ViBeS/Framecounter HUDs, udcd_uvc capture,
+   vitagprof for separate `-pg` builds, PSVbench for hardware baselines).
 5. **Measure before/after each optimisation** on the same console/config; keep a rejection
    list. Watch for uncached-ring write costs and per-vertex branches (LL-056), and keep
    per-run quads ≤ 8,192 (49,152 U16 indices) — a 16,000-quad run hung the GPU.

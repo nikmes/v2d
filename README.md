@@ -33,6 +33,7 @@ and sprint plans are in [`docs/`](docs/index.md).
 | [`docs/release-notes-v1.5.md`](docs/release-notes-v1.5.md) | v1.5 core/files/system gaps and stubs |
 | [`docs/release-notes-v1.6.md`](docs/release-notes-v1.6.md) | v1.6 window/input/desktop gaps (gestures, mouse, clipboard, stubs) |
 | [`docs/hardware.md`](docs/hardware.md) | PS Vita hardware limits and measured costs that drive the design |
+| [`docs/profiling-and-benchmarking.md`](docs/profiling-and-benchmarking.md) | Profiling/benchmarking methodology and PS Vita tools/plugins catalog |
 | [`docs/sprints/`](docs/sprints/README.md) | Sprint plan (S00–S17) |
 
 ## Build
