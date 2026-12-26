@@ -1,6 +1,6 @@
 # Sprint 24 — Transitions and colour grading in the real ports
 
-> Status: planned (2026-12-26) · Depends on: S23 (v2.1.0) · Deliverable:
+> Status: done (2026-12-26) · Depends on: S23 (v2.1.0) · Deliverable:
 > scene transitions and colour grading wired into `galaga-vita` and `space-invaders-v2d`
 > using the S23 APIs, hardware-verified at 60 fps, with porting recipe/LL/skill updates
 > and a v2.1.1 patch release
@@ -170,9 +170,9 @@ example:
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S24-T0 | Galaga transitions + grade using S23 APIs, A/B compile toggles, capture/hardware verification | mid-transition + pause/grade screenshots/probes; 60 fps ARCADE; clean shutdown; VPK 0/0 | planned |
-| S24-T1 | Space Invaders scene RT + transitions + grade, autoplay/screenshots verification | 60 s autoplay + shots + mid-transition shots; 60 fps/0 audio errors; clean shutdown; VPK 0/0 | planned |
-| S24-T2 | Recipe/LL/skill, port docs, D-074/D-075, release notes v2.1.1 | docs/skill checks green; `check_release.sh` green; tag `v2.1.1` | planned |
+| S24-T0 | Galaga transitions + grade using S23 APIs, A/B compile toggles, capture/hardware verification | mid-transition + pause/grade screenshots/probes; 60 fps ARCADE; clean shutdown; VPK 0/0 | done |
+| S24-T1 | Space Invaders scene RT + transitions + grade, autoplay/screenshots verification | 60 s autoplay + shots + mid-transition shots; 60 fps/0 audio errors; clean shutdown; VPK 0/0 | done |
+| S24-T2 | Recipe/LL/skill, port docs, D-074/D-075, release notes v2.1.1 | docs/skill checks green; `check_release.sh` green; tag `v2.1.1` | done |
 
 ## Implementation order
 
@@ -182,16 +182,16 @@ example:
 
 ## Exit criteria
 
-- [ ] Galaga scene changes use `v2d_transition_draw` (DISSOLVE title→stage, FADE
+- [x] Galaga scene changes use `v2d_transition_draw` (DISSOLVE title→stage, FADE
       elsewhere) from a snapshot taken only on change; pause desaturates and a hit
       flash grades the frame; ARCADE CRT stays 60 fps (log `fps≈60`, `draw≈16.5 ms`),
       audio clean, clean shutdown, no core dumps, release VPK 0/0.
-- [ ] Space Invaders renders to a 960×544 scene RT, transitions title/playing/gameover
+- [x] Space Invaders renders to a 960×544 scene RT, transitions title/playing/gameover
       with FADE/DISSOLVE, grades pause/hit, keeps autoplay/GAME lines/state screenshots
       and achieves 60 fps / 0 audio errors / clean shutdown, release VPK 0/0.
-- [ ] Mid-transition/pause/grade screenshots and probe/log evidence recorded for both
+- [x] Mid-transition/pause/grade screenshots and probe/log evidence recorded for both
       ports; A/B toggles exist and default on.
-- [ ] Recipe/LL/skill updated; release notes v2.1.1, D-074/D-075, version 2.1.1,
+- [x] Recipe/LL/skill updated; release notes v2.1.1, D-074/D-075, version 2.1.1,
       `check_release.sh` green, annotated tag `v2.1.1`.
 
 ## Notes
@@ -204,3 +204,75 @@ example:
   tests. Space Invaders writes `highscore.txt`; preserve it.
 - Long loops can hit the console LL-055 stall; use focused capture builds and short
   autoplay runs (60 s with shots; soak optional if clean), never reboot/destroy.
+
+## Results (2026-12-26)
+
+- **S24-T0 Galaga** (`~/vita-work/galaga-vita`, `VLGA00001`): added
+  `GALAGA_TRANSITIONS`/`GALAGA_GRADE` (default 1), `GALAGA_CAPTURE_TRANSITION`/
+  `GALAGA_CAPTURE_FLASH` (default 0), `hitFlash`/`triggerHitFlash` (called from
+  `onFighterHit`/`onFighterCaptured`), 480×272 point-filtered `prevCanvas`/
+  `transCanvas`/`gradeTarget`, change-only snapshot, DISSOLVE title→stage/endless /
+  FADE elsewhere (0.35 s) composited before the S22 CRT/SOFT/OFF blit, pause grade
+  `{0.95,1.0,0.35}`, hit flash brightness up to 1.35 decaying 0.15 s, legacy fade only
+  before the first transition. Hardware (PCH-1000 fw 3.70, default clocks):
+  - Capture build `v2d-50165ff-20261226T160249Z` (1800 frames, autoplay, ARCADE CRT
+    device options): `TRANSITIONS active`, `GRADE active`, `[galaga] transition 2->3
+    kind=2 frame=61`, `TRANSITION_CAPTURE frame=69 kind=2 progress=0.52`,
+    `transition done frame=71`; `FLASH_CAPTURE frame=1265 flash=0.89`;
+    `FRAME frames=600/1200/1800 fps=50.8/…/53.7` with `draw=16.39–16.56 ms`
+    (window averages lowered only by blocking screenshots at ~frame 69/1265);
+    `DONE frames=1800`, `shutdown: complete`, no core dumps. Captures 960×544:
+    `/tmp/s24-galaga-transition.png`, `/tmp/s24-galaga-flash.png`.
+  - Clean release `build/galaga.vpk` rebuild (57 entries 0/0) paused via synthetic
+    START in gameplay: `[galaga] paused`, `CAPTURE`, `FRAME frames=1800 fps=60.0
+    draw=16.56ms post=0.06ms`, no stalls; `/tmp/s24-galaga-pause-clean.png` probes
+    graded cyan `(110,195,195)` and yellow `(224,224,139)` (saturation 0.35 ×
+    brightness 0.95) vs ungraded `(0,255,255)`/`(255,255,0)`. Temporary texture-ID
+    log confirmed `present=0x10002(480x272) target=0x10006 sat=0.35 br=0.95`
+    (`/tmp/s24-galaga-pause-debug.log`).
+  - A/B `GALAGA_TRANSITIONS=0`/`GALAGA_GRADE=0` (`build-s24-ab`): boot logs
+    `TRANSITIONS compiled out`, `GRADE compiled out`; 15 s run `FRAME
+    fps=60.4/60.2/60.1 draw=16.34–16.55 ms`, audio `xruns=0 under=0`, no stalls
+    (`/tmp/s24-galaga-ab-run.log`).
+  - Device options backed up (`/tmp/s24-options-backup.txt`) and unchanged.
+- **S24-T1 Space Invaders** (`~/vita-work/space-invaders-v2d`, `VINV00001`): added
+  `SPACE_INVADERS_TRANSITIONS`/`GRADE` (default ON), `SPACE_INVADERS_TRANSITION_SHOTS`
+  (default OFF), 960×544 `s_scene_rt`/`s_fx_rt`/`s_prev_rt`; state change snapshots
+  the previous scene; TITLE→PLAYING FADE, PLAYING→GAMEOVER DISSOLVE, GAMEOVER→PLAYING
+  FADE (the game restarts directly into play, so the pinned GAMEOVER→TITLE maps to
+  the actual restart transition); pause cancels an active transition and grades
+  `{0.95,1.0,0.35}`; player hit flashes brightness up to 1.35; autoplay/GAME lines/
+  state screenshots/high-score preserved. Hardware (PCH-1000 fw 3.70, default clocks):
+  - 30 s autoplay+shots `v2d-50165ff-20261226T161308Z` (`/tmp/s24-si-run.log`):
+    `TRANSITIONS active`, `GRADE active`, `event=transition from=0 to=1 kind=1`,
+    `si_transition_title_playing.png` frame 70, `si_title.png` 30, `si_gameplay.png`
+    120, `si_paused.png` 990, `GAME_EXIT frames=1370 elapsed=30.03 fps=60.00 score=190
+    xruns=0 stream_underruns=0 clipped=0 tex_live=4`, `shutdown: complete`.
+    Mid-FADE mean RGB `(8.78,9.52,18.56)` ≈ average of title `(8.43,9.14,17.29)` and
+    gameplay `(8.44,10.01,19.95)` = `(8.44,9.58,18.62)`; `si_paused.png` bright-pixel
+    relative chroma `0.160` vs gameplay `0.441` (≈0.36× = saturation 0.35), mean max
+    11.2 vs 20.8. Captures `/tmp/s24-si_*.png` (960×544).
+  - 60 s autoplay+shots `…T161603Z` (`/tmp/s24-si-go-run.log`): `GAME_EXIT frames=3171
+    elapsed=60.03 fps=60.00 score=550 xruns=0 … tex_live=4`, `shutdown: complete`.
+  - 120 s autoplay+shots `…T161822Z` (`/tmp/s24-si-go120-run.log`): `event=gameover
+    score=440 wave=1 reason=lives`, `event=transition from=1 to=3 kind=2` +
+    `si_transition_playing_gameover.png` frame 2873 (349 KiB per-texel dissolve mix;
+    frozen gameplay and gameover pixels both present), `si_gameover.png` 2895,
+    `event=transition from=3 to=1 kind=1` + `si_transition_gameover_playing.png`
+    frame 2955 mean `(8.49,8.50,17.65)` vs average of gameover `(7.82,6.97,15.36)`
+    and gameplay `(8.44,10.01,19.95)` = `(8.13,8.49,17.66)`, `GAME_EXIT frames=6445
+    elapsed=120.03 fps=60.00 score=610 xruns=0 … tex_live=4`, `shutdown: complete`.
+  - Blocking screenshot stalls only dip the window fps line (`GAME t=24 … fps=13.0`,
+    `frame_ms=16.74`); steady lines and `GAME_EXIT` are 60.00 fps. High score stayed
+    910; no new core dumps.
+- **S24-T2 docs/release**: recipe `docs/recipes/gxm-2d-transitions-in-ports.md` +
+  recipes README row; LL-123..LL-125; skill `SKILL.md` + `gxm-renderer`/
+  `raylib-compat-and-testing`/`profiling-and-benchmarking`/`release-and-publish`
+  updated and installed (`scripts/install_skill.sh`: validation OK, copies match);
+  `docs/hardware.md` S24 section; D-075; release notes v2.1.1; README/index/plan/
+  sprints status; version 2.1.1 in `include/v2d.h` + `CMakeLists.txt`; counts
+  unchanged (34 tests, 571 functions, 515/630 + 32 extensions, 47 VPKs, 27 bench
+  routes); `check_release.sh` green; tag `v2.1.1`.
+- **Not verified:** Space Invaders hit-flash brightness was not separately captured
+  (same grade path as pause; Galaga flash captured); no Space Invaders
+  `TRANSITIONS=0` A/B run (toggle exists; Galaga A/B confirmed the fallback path).

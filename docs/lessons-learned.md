@@ -2327,3 +2327,86 @@ cost one extra texture switch per frame but remain single-tap; low-res target is
 right pattern for 3-tap effects on scaled canvases. **Evidence:**
 `/tmp/s23-focused-report.txt`, `/tmp/v2d-bench/s23-effects-focused/`. **Action:**
 `bench_suite`, `hardware.md`, `profiling-and-benchmarking.md`, recipe.
+
+### LL-123 — Snapshot the previous scene only on change; composite before CRT
+
+Both ports keep the S23 transition/grade passes out of the existing CRT/upscale path:
+- Galaga keeps the 480×272 `canvas` as the only scene target. On a `SceneManager` id
+  change it copies the *previous* `canvas` into a point-filtered 480×272 `prevCanvas`
+  once, then each transition frame composites `prevCanvas → canvas` into `transCanvas`
+  with `v2d_transition_draw` (DISSOLVE title→stage/endless, FADE elsewhere, 0.35 s)
+  and feeds `transCanvas` to the S22 CRT/SOFT/OFF blit. Grading runs on `present`
+  into a 480×272 `gradeTarget` before the CRT pass (`{0.95,1.0,0.35}` for pause;
+  hit flash brightness `1.0+0.35*flash` decaying over 0.15 s triggered from
+  `onFighterHit`/`onFighterCaptured`). The old full-black fade overlay is only drawn
+  before the first transition starts.
+- No per-frame snapshot: steady frames pay one extra RT only while paused/flashing or
+  transitioning; clean release log shows `FRAME frames=1800 … draw=16.56ms`, 60 fps,
+  0 audio errors, `shutdown: complete`.
+- Hardware capture (PCH-1000 fw 3.70, default clocks, capture build
+  `v2d-50165ff-20261226T160249Z`, `/tmp/s24-galaga-cap2-run.log`): transition 2→3
+  kind=2 (DISSOLVE), `TRANSITION_CAPTURE frame=69 kind=2 progress=0.52`; hit flash
+  `FLASH_CAPTURE frame=1265 flash=0.89`; captures `/tmp/s24-galaga-transition.png`
+  and `/tmp/s24-galaga-flash.png` (960×544). Paused gameplay capture
+  `/tmp/s24-galaga-pause-clean.png` shows graded menu colours exactly matching the
+  shader: cyan `(110,195,195)` and yellow `(224,224,139)` = luma blend at saturation
+  0.35 × brightness 0.95 (ungraded source is `(0,255,255)`/`(255,255,0)` after the
+  2× scale); `/tmp/s24-galaga-pause-clean.log` has `[galaga] paused`, `CAPTURE`, and
+  steady 60 fps.
+**Lesson:** snapshot only on scene change; composite and grade at the game's logical
+canvas resolution before any CRT/upscale pass; keep the old fade disabled while the
+transition runs; prove pause grade by probing menu-colour pixels against the shader
+formula. **Evidence:** `/tmp/s24-galaga-cap2-run.log`, `/tmp/s24-galaga-transition.png`,
+`/tmp/s24-galaga-flash.png`, `/tmp/s24-galaga-pause-clean.png`,
+`/tmp/s24-galaga-pause-clean.log`. **Action:** `galaga-vita` `Game.cpp`/`CMakeLists.txt`,
+recipe `gxm-2d-transitions-in-ports.md`.
+
+### LL-124 — Space Invaders scene RT, state transitions and autoplay screenshot timing
+
+Space Invaders renders gameplay/HUD/overlays into a 960×544 `s_scene_rt`, transitions
+with `v2d_transition_draw` from a `s_prev_rt` snapshot taken only on state changes
+(TITLE→PLAYING FADE 0.35 s, PLAYING→GAMEOVER DISSOLVE; pausing cancels an active
+transition and is handled by grade) and grades the paused frame with
+`{0.95,1.0,0.35}` (hit flash brightness up to 1.35). `SPACE_INVADERS_TRANSITION_SHOTS`
+captures at `s_transition_time >= 0.175 s` from the state-entry timer, so it lands
+near progress 0.5; settled state screenshots still fire at `state_frames == 30/60`.
+Hardware runs (PCH-1000 fw 3.70, default clocks):
+- 30 s autoplay+shots build `v2d-50165ff-20261226T161308Z` (`/tmp/s24-si-run.log`):
+  `TRANSITIONS active`, `GRADE active`, `event=transition from=0 to=1 kind=1`,
+  `si_transition_title_playing.png` at frame 70, `si_title.png` at 30,
+  `si_gameplay.png` at 120, `si_paused.png` at 990, `GAME_EXIT frames=1370
+  elapsed=30.03 fps=60.00 score=190 xruns=0 stream_underruns=0 clipped=0,
+  tex_live=4`, `shutdown: complete`.
+- Captures show the composite is real: mid-FADE mean RGB `(8.78,9.52,18.56)` matches
+  the mean of title `(8.43,9.14,17.29)` and gameplay `(8.44,10.01,19.95)`
+  (`(8.44,9.58,18.62)`); `si_paused.png` bright-pixel relative chroma `0.160` vs
+  gameplay `0.441` (≈0.36× ≈ saturation 0.35) with mean max 11.2 vs 20.8.
+- 60 s autoplay+shots build `v2d-50165ff-20261226T161603Z`
+  (`/tmp/s24-si-go-run.log`): `GAME_EXIT frames=3171 elapsed=60.03 fps=60.00 score=550
+  xruns=0 … tex_live=4`, `shutdown: complete`; blocking screenshot readback only
+  dips the fps value printed in the window containing the shot (`GAME t=24 … fps=13`)
+  while steady lines before/after are 60.0.
+**Lesson:** move the whole frame into an RT first, keep state-entry timers for both
+transitions and screenshots, and read the steady `GAME`/`GAME_EXIT` fps rather than
+the single window that contains a blocking readback; verify a FADE numerically by
+comparing frame means. **Evidence:** `/tmp/s24-si-run.log`, `/tmp/s24-si-go-run.log`,
+`/tmp/s24-si_title.png`, `/tmp/s24-si_transition_title_playing.png`,
+`/tmp/s24-si_gameplay.png`, `/tmp/s24-si_paused.png`. **Action:**
+`space-invaders-v2d` `src/main.c`/`CMakeLists.txt`, recipe.
+
+### LL-125 — Verify the deployed binary and probe pixels, not just a log line
+
+During S24, a pause capture initially showed ungraded pure cyan/yellow menu text even
+though the log printed `GRADE active`. Probing the drawn texture IDs with a temporary
+`GRADE draw frame=… present=… target=… sat=…` log confirmed the branch ran
+(`present=0x10002(480x272) target=0x10006 sat=0.35 br=0.95`), and after rebuilding
+the VPK and redeploying the clean release the same pause capture produced exact
+graded colours `(110,195,195)`/`(224,224,139)`. Note the CMake configure-time build
+id (`v2d-50165ff-20261226T155811Z`) did not change on the incremental rebuild, so a
+log line alone cannot prove which binary is running.
+**Lesson:** treat a screenshot as evidence only after probing pixels against the
+expected shader math; rebuild/redeploy and re-verify rather than trusting an earlier
+deployment or matching build id; keep the temporary texture-ID log for diagnosing
+RT-to-RT pass ordering. **Evidence:** `/tmp/s24-galaga-pause-debug.log` (probe),
+`/tmp/s24-galaga-pause-clean.png` and `/tmp/s24-galaga-pause-clean.log` (clean
+rebuild). **Action:** Galaga rebuild, recipe pitfalls, skill `raylib-compat-and-testing`.

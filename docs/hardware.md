@@ -169,3 +169,24 @@ The 480×272 CRT target restores 60 fps vs the S22 full-screen `effect_crt`
 (24.28 ms/41.2 fps). Transitions bind two texture units per frame (tex_sw 600 = 2 per
 frame) but remain single-tap; grade is single-tap. Bench 18 `effect_crt_lowres` records
 366 µs because it includes the RT switch overhead in the record window.
+
+## S24 transitions and grading in the ports (PCH-1000 fw 3.70)
+
+Default clocks 333/222/111/111; capture/autoplay builds used regardless of the
+LL-055 long-loop stall state; no new core dumps (46 pre-existing dumps on device).
+
+| Port / run | Build | Result |
+|---|---|---|
+| Galaga capture, 1800 frames, autoplay, ARCADE CRT via device options | `v2d-50165ff-20261226T160249Z` | `TRANSITIONS active`, `GRADE active`, transition 2→3 kind=2 (DISSOLVE) frame 61, `TRANSITION_CAPTURE` frame 69 progress 0.52, `FLASH_CAPTURE` frame 1265 flash 0.89; `draw=16.39–16.56 ms` steady (mean fps 50.8–53.7 only because two 1.7 s blocking screenshot stalls), `DONE frames=1800`, `shutdown: complete` |
+| Galaga clean release pause (synthetic START in gameplay) | `v2d-50165ff-20261226T155811Z` | `[galaga] paused`, `CAPTURE`, `FRAME frames=1800 fps=60.0 draw=16.56 ms post=0.06 ms`, no stall; paused capture cyan `(110,195,195)` / yellow `(224,224,139)` = graded (saturation 0.35 × brightness 0.95), ungraded `(0,255,255)`/`(255,255,0)` |
+| Galaga A/B `GALAGA_TRANSITIONS=0` `GALAGA_GRADE=0` | `build-s24-ab` | `TRANSITIONS compiled out`, `GRADE compiled out`; 15 s `FRAME fps=60.4/60.2/60.1`, `draw=16.34–16.55 ms`, audio `xruns=0 under=0`, no stall |
+| Space Invaders 30 s autoplay+shots+transition shots | `v2d-50165ff-20261226T161308Z` | `TRANSITIONS active`, `GRADE active`; title→playing FADE frame 70; mid-FADE mean RGB `(8.78,9.52,18.56)` vs title/gameplay average `(8.44,9.58,18.62)`; `si_paused.png` relative chroma `0.160` vs gameplay `0.441` (≈0.36×); `GAME_EXIT frames=1370 elapsed=30.03 fps=60.00 score=190 xruns=0`; `tex_live=4`; `shutdown: complete` |
+| Space Invaders 60 s autoplay+shots+transition shots | `v2d-50165ff-20261226T161603Z` | `GAME_EXIT frames=3171 elapsed=60.03 fps=60.00 score=550 xruns=0 stream_underruns=0 clipped=0 tex_live=4`; `shutdown: complete` |
+| Space Invaders 120 s autoplay+shots+transition shots | `v2d-50165ff-20261226T161822Z` | `event=gameover score=440 wave=1 reason=lives`; PLAYING→GAMEOVER DISSOLVE kind=2 shot frame 2873 (349 KiB per-texel dissolve mix); `si_gameover.png` frame 2895; GAMEOVER→PLAYING FADE kind=1 shot frame 2955, mean `(8.49,8.50,17.65)` vs average `(8.13,8.49,17.66)`; `GAME_EXIT frames=6445 elapsed=120.03 fps=60.00 score=610 xruns=0 tex_live=4`; `shutdown: complete` |
+
+Blocking screenshot readback depresses only the one `GAME` window containing the shot
+(`GAME t=24 … fps=13.0`, `frame_ms=16.74`); steady windows and `GAME_EXIT` are 60.00
+fps. Space Invaders hit-flash brightness was not separately captured. Evidence logs
+and captures: `/tmp/s24-galaga-{cap2-run,pause-clean,ab-run}.log`,
+`/tmp/s24-galaga-{transition,flash,pause-clean}.png`, `/tmp/s24-si-run.log`,
+`/tmp/s24-si-go-run.log`, `/tmp/s24-si-go120-run.log`, `/tmp/s24-si_*.png`.

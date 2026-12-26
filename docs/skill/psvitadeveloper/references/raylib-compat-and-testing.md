@@ -294,3 +294,23 @@
   saturation/brightness/contrast), 4 screenshots 960×544, clean shutdown, no core
   dumps. Keep focused modes for the console stall state; the default example compiles
   all sections. `[measured: S23]`
+
+## Port-level transition/grade probes (S24)
+
+- Prove a mid-transition frame numerically: at progress 0.5 a FADE composite's mean
+  RGB should be the average of the old-only and new-only frames. Space Invaders:
+  `(8.78,9.52,18.56)` vs average `(8.44,9.58,18.62)`. Prove pause desaturation by
+  comparing bright-pixel relative chroma of `si_paused.png` (`0.160`) with
+  `si_gameplay.png` (`0.441`, ≈0.35×) and by probing menu-colour pixels in Galaga
+  (graded cyan `(110,195,195)`, yellow `(224,224,139)` match saturation 0.35 ×
+  brightness 0.95). `[measured: S24]`
+- A screenshot showing ungraded pure colours despite a `GRADE active` log means you
+  are not looking at the rebuilt binary; CMake configure-time build ids can repeat
+  across incremental builds. Rebuild the VPK, redeploy, and re-probe; a temporary
+  one-shot log of present/target texture ids and sat/brightness confirms the branch.
+  `[practice, LL-125]`
+- Automatic state screenshots timed off `state_frames` stay settled; dedicated
+  mid-transition shots at ~0.175 s of a 0.35 s transition land near 50% and must be
+  triggered independently of the settled-state flags. Blocking readback dips only the
+  fps printed in that window (`GAME t=24 … fps=13`) while steady lines and
+  `GAME_EXIT` report 60.00 fps and zero audio errors. `[measured: S24]`

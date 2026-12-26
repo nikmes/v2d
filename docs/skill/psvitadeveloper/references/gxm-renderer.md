@@ -194,3 +194,22 @@
   switch, 1,200 draws/4,200 verts); grade `60.3 fps`; transitions `60.2 fps` each
   (`draw` 8 µs, `tex_sw` 600 = 2 unit binds/frame). Full-screen CRT remains ~24 ms;
   use the low-res target pattern for scaled canvases. `[measured: S23]`
+
+## Transitions and grading inside a port (S24)
+
+- Snapshot only on change. Copy the previous scene RT into a point-filtered
+  `prevCanvas`/`prev_rt` inside the frame only when the scene/state id changes, then
+  composite `prev → current` into a transition RT with `v2d_transition_draw` for the
+  0.35 s timer and select that as the presented texture. Steady frames pay nothing;
+  Galaga's release log stays `FRAME frames=1800 … draw=16.56 ms` at 60 fps with
+  transitions/grade enabled. `[measured: Galaga/Space Invaders, fw 3.70]`
+- Composite and grade at the game's logical resolution before CRT/upscale: Galaga
+  grades/composites the 480×272 canvas and then runs its S22 low-res CRT; Space
+  Invaders composites/grades 960×544 scene RTs. Grade into a separate RT
+  (`v2d_grade_draw(present, …, {0.95,1.0,0.35})`) and keep the hit-flash brightness
+  pulse separate from pause saturation. Disable the legacy full-black scene fade
+  once transitions start so it does not cover the dissolve/fade. `[measured: S24]`
+- In Space Invaders the scene RT holds gameplay+HUD+overlays; `set_state()` starts a
+  transition snapshot except for pause-related changes (pause cancels an active
+  transition and uses grade), and the transition composite is graded if both apply.
+  `[measured: S24]`

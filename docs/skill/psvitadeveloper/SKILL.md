@@ -624,3 +624,23 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   fps; grade 60.3 fps; transitions 60.2 fps with two texture binds/frame. Default
   bench suite is 27 route windows; focused single-route mode accepts 11–22.
   `[measured: v2d S23]`
+
+## Transitions and grading inside real ports (from v2d Sprint 24)
+
+- Snapshot the previous scene render target only when the state/scene id changes; each
+  transition frame composites previous→current with `v2d_transition_draw` at the
+  game's logical resolution (480×272 Galaga, 960×544 Space Invaders) before the CRT
+  or upscale blit, and feeds that texture to the existing output path. Disable any
+  legacy full-black fade while the composite is active. `[measured: Galaga and Space
+  Invaders ports, PCH-1000 fw 3.70]`
+- Grade pause with `{brightness 0.95, contrast 1.0, saturation 0.35}` and hit flash
+  with brightness `1.0 + 0.35*flash` decaying ~0.12–0.15 s, rendered into a spare RT
+  before CRT/upscale. Verify by probing pixels against the shader formula (graded
+  cyan `(110,195,195)`, yellow `(224,224,139)` on 480×272 scaled 2×) and a mid-FADE
+  frame whose mean RGB is the average of the old and new frames. `[measured: S24]`
+- Keep compile-time A/B switches for transitions/grading. A blocking screenshot
+  readback only lowers the fps value printed in that one window; read steady
+  `GAME`/`FRAME` lines and `GAME_EXIT` for 60 fps claims. `[measured: S24]`
+- Verify the binary you captured: a build id generated at CMake configure time can
+  stay the same across incremental rebuilds, so rebuild/redeploy the VPK and check
+  pixel probes instead of trusting a matching log line. `[practice, LL-125]`

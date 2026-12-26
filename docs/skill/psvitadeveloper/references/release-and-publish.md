@@ -60,3 +60,12 @@
   (`v2d_transition_draw`, `v2d_grade_draw`) are additive; no existing layout or
   signature changes. `check_release.sh` must stay green; tag `v2.1` after rebuild.
   `[measured: v2d S23]`
+
+## Patch release for port integration (S24, v2.1.1)
+
+- When a sprint only wires existing APIs into sibling game ports, keep it a patch:
+  bump `V2D_VERSION_STRING` and the CMake project version, write `v2.1.1` release
+  notes covering port evidence, and leave 34 host tests, 571 documented functions,
+  515/630 + 32 extensions, 47 default VPKs and 27 bench routes unchanged. Ports live
+  outside the v2d repository, so record their build ids/logs/screenshot paths in the
+  release results and hardware doc, not as committed assets. `[measured: v2d S24]`

@@ -150,3 +150,13 @@
   vertices; `grade` `60.3 fps`, `draw=7 µs`; `transition_fade/dissolve/wipe` `60.2 fps`,
   `draw=8 µs`, `tex_sw=600` (2 binds/frame). The low-res target restores 60 fps vs the
   S22 full-screen CRT 24.28 ms/41.2 fps. `[measured: v2d S23]`
+
+## S24 port runs: read steady lines, not screenshot windows
+
+- With transitions and grading enabled, Galaga's release path reports
+  `draw=16.51–16.58 ms`, 60.0–60.2 fps over 300-frame windows and `shutdown: complete`
+  (capture build with two 1.7 s blocking screenshot stalls still shows steady draw
+  16.39–16.56 ms and `DONE frames=1800`). Space Invaders 30 s and 60 s autoplay runs
+  end with `GAME_EXIT … fps=60.00 xruns=0 stream_underruns=0 clipped=0 tex_live=4`;
+  the single `GAME` line in the window containing a blocking `TakeScreenshot` reports
+  ~13 fps (`frame_ms` unchanged) — do not cite it as a regression. `[measured: S24]`
