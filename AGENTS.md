@@ -8,6 +8,8 @@ Read `docs/design.md` and the active sprint in `docs/sprints/` before changing c
 - Vita build: `cmake --preset vita && cmake --build --preset vita` (VitaSDK in `$VITASDK`;
   the local SDK is `/home/psvita/vitasdk`).
 - No-OpenGL guard: `scripts/check_no_gl.sh` must pass for the Vita binary/archive.
+- Compatibility ledger: `python3 tools/gen_compat_ledger.py --check` (regenerate with
+  `python3 tools/gen_compat_ledger.py` after changing `include/raylib.h` or `include/v2d.h`).
 - Before marking a task done: mark it done in the sprint file and record the evidence
   (test name, bench number, or hardware note).
 

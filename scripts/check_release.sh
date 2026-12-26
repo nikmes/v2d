@@ -16,6 +16,9 @@ bash scripts/check_no_gl.sh
 echo "== API docs completeness =="
 python3 tools/check_api_docs.py
 
+echo "== compatibility ledger =="
+python3 tools/gen_compat_ledger.py --check
+
 echo "== VPK checks =="
 shopt -s nullglob
 vpks=(build/vita/examples/*/*.vpk)

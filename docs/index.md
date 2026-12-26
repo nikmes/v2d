@@ -5,6 +5,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 
 - [design.md](design.md) — architecture, decisions, API surface, memory and conventions
 - [api.md](api.md) — complete public API reference, quick start, compatibility and absent list
+- [raylib-compat-ledger.md](raylib-compat-ledger.md) — generated per-function compatibility ledger against raylib 6.5-dev (implemented / absent backlog)
 - [release-notes-v1.0.md](release-notes-v1.0.md) — v1.0 highlights, measured performance, limitations
 - [release-notes-v1.1.md](release-notes-v1.1.md) — v1.1 compat fixes (font-page DrawTexturePro, sound aliases, 8 music streams, wall frame time) and Galaga port validation
 - [release-notes-v1.2.md](release-notes-v1.2.md) — v1.2 AudioStream push API, double-buffered audio output fix, METracker port validation

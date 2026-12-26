@@ -117,6 +117,14 @@ The first run compiles the fixed shader set and caches GXP files in
 
 Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 
+Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
+11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
+removals or signature changes) lives in the generated
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 400 shared (397 exact signatures,
+3 type-identical with only parameter-name differences), 230 absent, 24 superset helpers,
+23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
+`scripts/check_release.sh` fails if it is stale.
+
 - raylib 6.2 public functions: **619**
 - v2d `include/raylib.h` functions: **424** (400 shared + 24 superset helpers: `Clamp`,
   `Lerp`, `Vector2*`, `GetTextureWidth/Height`)

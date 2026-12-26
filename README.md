@@ -23,6 +23,7 @@ and sprint plans are in [`docs/`](docs/index.md).
 |---|---|
 | [`docs/design.md`](docs/design.md) | Architecture, renderer, audio, API and conventions |
 | [`docs/api.md`](docs/api.md) | Public API reference, quick start, raylib 6.2 compatibility/absent list |
+| [`docs/raylib-compat-ledger.md`](docs/raylib-compat-ledger.md) | Generated per-function compatibility ledger vs raylib 6.5-dev (progress tracking) |
 | [`docs/plan.md`](docs/plan.md) | Milestones, sprint map, verification and risks |
 | [`docs/release-notes-v1.0.md`](docs/release-notes-v1.0.md) | v1.0 highlights, measured performance, limitations |
 | [`docs/release-notes-v1.1.md`](docs/release-notes-v1.1.md) | v1.1 compat fixes and port validation |
