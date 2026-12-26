@@ -5,6 +5,9 @@
 
 static const float k_pi = 3.14159265358979323846f;
 
+static int mixer_needs_ext(const V2dMixer *m);
+static void v2d__mixer_render_ext(V2dMixer *m, int16_t *out, int frames);
+
 void v2d__mixer_init(V2dMixer *m)
 {
     if (!m) return;
@@ -327,6 +330,10 @@ void v2d__mixer_render(V2dMixer *m, int16_t *out, int frames)
         return;
     }
     m->render_seq++;
+    if (mixer_needs_ext(m)) {
+        v2d__mixer_render_ext(m, out, frames);
+        return;
+    }
 
     typedef struct MixRun {
         float base_l, base_r;
@@ -419,10 +426,6 @@ void v2d__mixer_render(V2dMixer *m, int16_t *out, int frames)
                         a1 = (float)r->ring[b1];
                     } else {
                         a1 = a0;
-                        if (!r->eof && r->primed && v->underrun_seq != m->render_seq) {
-                            v->underrun_seq = m->render_seq;
-                            __atomic_add_fetch(&ms->underruns, 1u, __ATOMIC_RELAXED);
-                        }
                     }
                     s_l = a0 + (a1 - a0) * (float)frac;
                     s_r = s_l;
@@ -436,10 +439,6 @@ void v2d__mixer_render(V2dMixer *m, int16_t *out, int frames)
                     } else {
                         l1 = l0;
                         r1 = r0;
-                        if (!r->eof && r->primed && v->underrun_seq != m->render_seq) {
-                            v->underrun_seq = m->render_seq;
-                            __atomic_add_fetch(&ms->underruns, 1u, __ATOMIC_RELAXED);
-                        }
                     }
                     s_l = l0 + (l1 - l0) * (float)frac;
                     s_r = r0 + (r1 - r0) * (float)frac;
@@ -570,5 +569,393 @@ void v2d__mixer_render(V2dMixer *m, int16_t *out, int frames)
         v->frames_accum = r->accum;
         __atomic_store_n(&ms->frames_played, r->fp, __ATOMIC_RELAXED);
         __atomic_store_n(&ms->read_pos, (uint64_t)v->pos, __ATOMIC_RELAXED);
+    }
+}
+
+/* ---- S15: immediate stop + processor chains + extended (8/16/32) ring format render ---- */
+
+void v2d__mixer_stop_slot_immediate(V2dMixer *m, int slot)
+{
+    if (!m) return;
+    V2dMixerVoice *v = find_sound_voice(m, slot);
+    if (v) {
+        volatile int *owner = v->owner_playing;
+        if (owner) *owner = 0;
+        memset(v, 0, sizeof(*v));
+        v->slot = -1;
+        v->loop = V2D_MIX_LOOP_NONE;
+    }
+}
+
+static void mixer_refresh_active(V2dMixer *m)
+{
+    int total = m->mixed_count;
+    for (int i = 0; i < V2D_MIX_SRC_COUNT; i++) total += m->proc_count[i];
+    m->processors_active = total;
+}
+
+int v2d__mixer_attach_processor(V2dMixer *m, int source, AudioCallback cb)
+{
+    if (!m || !cb || source < 0 || source >= V2D_MIX_SRC_COUNT) return -1;
+    if (m->proc_count[source] >= V2D_MIX_MAX_PROCESSORS) return -1;
+    m->procs[source][m->proc_count[source]++] = cb;
+    mixer_refresh_active(m);
+    return 0;
+}
+
+int v2d__mixer_detach_processor(V2dMixer *m, int source, AudioCallback cb)
+{
+    if (!m || source < 0 || source >= V2D_MIX_SRC_COUNT) return -1;
+    int removed = 0;
+    int out = 0;
+    for (int i = 0; i < m->proc_count[source]; i++) {
+        if (cb && m->procs[source][i] == cb) removed++;
+        else m->procs[source][out++] = m->procs[source][i];
+    }
+    m->proc_count[source] = (uint8_t)out;
+    for (int i = out; i < V2D_MIX_MAX_PROCESSORS; i++) m->procs[source][i] = NULL;
+    mixer_refresh_active(m);
+    return removed;
+}
+
+void v2d__mixer_clear_processor_source(V2dMixer *m, int source)
+{
+    if (!m || source < 0 || source >= V2D_MIX_SRC_COUNT) return;
+    m->proc_count[source] = 0;
+    for (int i = 0; i < V2D_MIX_MAX_PROCESSORS; i++) m->procs[source][i] = NULL;
+    mixer_refresh_active(m);
+}
+
+int v2d__mixer_attach_mixed(V2dMixer *m, AudioCallback cb)
+{
+    if (!m || !cb) return -1;
+    if (m->mixed_count >= V2D_MIX_MAX_PROCESSORS) return -1;
+    m->mixed_procs[m->mixed_count++] = cb;
+    mixer_refresh_active(m);
+    return 0;
+}
+
+int v2d__mixer_detach_mixed(V2dMixer *m, AudioCallback cb)
+{
+    if (!m) return -1;
+    int removed = 0;
+    int out = 0;
+    for (int i = 0; i < m->mixed_count; i++) {
+        if (cb && m->mixed_procs[i] == cb) removed++;
+        else m->mixed_procs[out++] = m->mixed_procs[i];
+    }
+    m->mixed_count = (uint8_t)out;
+    for (int i = out; i < V2D_MIX_MAX_PROCESSORS; i++) m->mixed_procs[i] = NULL;
+    mixer_refresh_active(m);
+    return removed;
+}
+
+static int mixer_needs_ext(const V2dMixer *m)
+{
+    if (!m) return 0;
+    if (m->processors_active > 0) return 1;
+    for (int i = 0; i < V2D_MIX_VOICES; i++) {
+        const V2dMixerVoice *v = &m->voices[i];
+        if (v->active && v->is_music && v->music && v->music->format != V2D_SAMPLE_S16) return 1;
+    }
+    return 0;
+}
+
+static int voice_source_id(const V2dMixerVoice *v)
+{
+    if (!v->is_music) {
+        return (v->slot >= 0 && v->slot < V2D_MIX_SRC_SOUNDS) ? v->slot : -1;
+    }
+    if (v->slot >= 0 && v->slot < V2D_MIX_SRC_MUSIC)
+        return V2D_MIX_SRC_MUSIC_BASE + v->slot;
+    int si = v->slot - V2D_MIX_SRC_MUSIC;
+    if (si >= 0 && si < V2D_MIX_SRC_STREAMS) return V2D_MIX_SRC_STREAM_BASE + si;
+    return -1;
+}
+
+static float ring_read_sample(const V2dMusicShared *ms, uint64_t idx, uint32_t mask, int ch,
+                              int channel)
+{
+    uint64_t bi = (idx & (uint64_t)mask);
+    if (ms->format == V2D_SAMPLE_S16) {
+        const int16_t *p = (const int16_t *)ms->ring;
+        return (float)p[bi * (uint64_t)ch + (uint64_t)channel];
+    }
+    if (ms->format == V2D_SAMPLE_U8) {
+        const uint8_t *p = (const uint8_t *)ms->ring;
+        float v = (float)p[bi * (uint64_t)ch + (uint64_t)channel];
+        return (v - 128.0f) * 256.0f;
+    }
+    const float *p = (const float *)ms->ring;
+    float v = p[bi * (uint64_t)ch + (uint64_t)channel];
+    if (v > 1.0f) v = 1.0f;
+    if (v < -1.0f) v = -1.0f;
+    return v * 32767.0f;
+}
+
+static float s_ext_mix[V2D_MIX_EXT_MAX_FRAMES * 2];
+static float s_ext_voice[V2D_MIX_EXT_MAX_FRAMES * 2];
+static float s_ext_gain[V2D_MIX_EXT_MAX_FRAMES];
+
+static void mixer_ext_chunk(V2dMixer *m, int16_t *out, int frames)
+{
+    memset(s_ext_mix, 0, (size_t)frames * 2u * sizeof(float));
+
+    for (int vi = 0; vi < V2D_MIX_VOICES; vi++) {
+        V2dMixerVoice *v = &m->voices[vi];
+        if (!v->active || v->paused) continue;
+
+        float pan = v->pan;
+        if (pan < -1.0f) pan = -1.0f;
+        if (pan > 1.0f) pan = 1.0f;
+        float angle = (pan + 1.0f) * (k_pi * 0.25f);
+        float base_l = cosf(angle) * v->volume;
+        float base_r = sinf(angle) * v->volume;
+
+        double step = 0.0;
+        const V2dMusicShared *ms = v->music;
+        uint64_t write_pos = 0, fp = 0;
+        double accum = 0.0;
+        uint32_t total = 0, mask = 0;
+        int ch = 0, eof = 0, looping = 0, primed = 0;
+        if (v->is_music) {
+            if (!ms) {
+                memset(v, 0, sizeof(*v));
+                v->slot = -1;
+                v->loop = V2D_MIX_LOOP_NONE;
+                continue;
+            }
+            step = (double)ms->rate * (double)v->pitch / (double)V2D_MIX_SAMPLE_RATE;
+            write_pos = __atomic_load_n(&ms->write_pos, __ATOMIC_ACQUIRE);
+            fp = __atomic_load_n(&ms->frames_played, __ATOMIC_RELAXED);
+            accum = v->frames_accum;
+            total = ms->total_frames;
+            mask = ms->capacity_frames - 1u;
+            ch = ms->channels;
+            eof = __atomic_load_n(&ms->eof, __ATOMIC_ACQUIRE) != 0;
+            looping = __atomic_load_n(&ms->looping, __ATOMIC_RELAXED) != 0;
+            primed = __atomic_load_n(&ms->primed, __ATOMIC_RELAXED) != 0;
+        } else {
+            step = (double)v->rate * (double)v->pitch / (double)V2D_MIX_SAMPLE_RATE;
+        }
+
+        memset(s_ext_voice, 0, (size_t)frames * 2u * sizeof(float));
+        for (int i = 0; i < frames; i++) s_ext_gain[i] = 0.0f;
+
+        int fade = v->fade;
+        int fade_pos = v->fade_pos;
+        int stopping = v->stopping;
+        int gen_count = 0;
+        int clear_kind = 0; /* 1 = voice_clear, 2 = music finish */
+        int stop_after = 0;
+
+        for (int i = 0; i < frames; i++) {
+            float s_l = 0.0f, s_r = 0.0f;
+
+            if (v->is_music) {
+                uint64_t idx = (uint64_t)v->pos;
+                if (idx >= write_pos) {
+                    if (eof) {
+                        clear_kind = 2;
+                        stop_after = 1;
+                        break;
+                    }
+                    if (primed && v->underrun_seq != m->render_seq) {
+                        v->underrun_seq = m->render_seq;
+                        __atomic_add_fetch(&ms->underruns, 1u, __ATOMIC_RELAXED);
+                    }
+                    /* Fast path `continue`s here: no fade/sample advance. */
+                    s_ext_voice[i * 2] = 0.0f;
+                    s_ext_voice[i * 2 + 1] = 0.0f;
+                    s_ext_gain[i] = 0.0f;
+                    gen_count = i + 1;
+                    continue;
+                }
+                double frac = v->pos - (double)idx;
+                uint64_t idx1 = idx + 1u;
+                int have1 = idx1 < write_pos;
+                float l0 = ring_read_sample(ms, idx, mask, ch, 0);
+                float r0 = (ch > 1) ? ring_read_sample(ms, idx, mask, ch, 1) : l0;
+                float l1, r1;
+                if (have1) {
+                    l1 = ring_read_sample(ms, idx1, mask, ch, 0);
+                    r1 = (ch > 1) ? ring_read_sample(ms, idx1, mask, ch, 1) : l1;
+                } else {
+                    l1 = l0;
+                    r1 = r0;
+                }
+                s_l = l0 + (l1 - l0) * (float)frac;
+                s_r = r0 + (r1 - r0) * (float)frac;
+            } else {
+                uint32_t le = v->frames;
+                uint32_t ls = 0;
+                int looped = v->loop != V2D_MIX_LOOP_NONE && v->frames > 0;
+                if (v->loop == V2D_MIX_LOOP_RANGE) {
+                    ls = v->loop_start;
+                    le = v->loop_end;
+                    if (le > v->frames) le = v->frames;
+                    if (ls >= le) looped = 0;
+                }
+                if (looped) {
+                    if (v->pos >= (double)le) {
+                        double len = (double)(le - ls);
+                        v->pos = (double)ls + fmod(v->pos - (double)ls, len);
+                        if (v->pos < (double)ls) v->pos = (double)ls;
+                    }
+                } else if (v->pos >= (double)v->frames) {
+                    clear_kind = 1;
+                    stop_after = 1;
+                    break;
+                }
+                uint32_t idx = (uint32_t)v->pos;
+                double frac = v->pos - (double)idx;
+                if (v->channels == 1) {
+                    float s0 = voice_sample(v, idx, 0);
+                    float s1;
+                    if (idx + 1u < (looped ? le : v->frames)) s1 = voice_sample(v, idx + 1u, 0);
+                    else if (looped) s1 = voice_sample(v, ls, 0);
+                    else s1 = 0.0f;
+                    s_l = s0 + (s1 - s0) * (float)frac;
+                    s_r = s_l;
+                } else {
+                    float l0 = voice_sample(v, idx, 0);
+                    float r0 = voice_sample(v, idx, 1);
+                    float l1, r1;
+                    if (idx + 1u < (looped ? le : v->frames)) {
+                        l1 = voice_sample(v, idx + 1u, 0);
+                        r1 = voice_sample(v, idx + 1u, 1);
+                    } else if (looped) {
+                        l1 = voice_sample(v, ls, 0);
+                        r1 = voice_sample(v, ls, 1);
+                    } else {
+                        l1 = r1 = 0.0f;
+                    }
+                    s_l = l0 + (l1 - l0) * (float)frac;
+                    s_r = r0 + (r1 - r0) * (float)frac;
+                }
+            }
+
+            s_ext_voice[i * 2] = s_l;
+            s_ext_voice[i * 2 + 1] = s_r;
+            float gain = 1.0f;
+            if (fade == V2D_MIX_FADE_ATTACK) {
+                gain = (float)(fade_pos + 1) / (float)V2D_MIX_FADE_FRAMES;
+            } else if (fade == V2D_MIX_FADE_RELEASE) {
+                gain = 1.0f - (float)(fade_pos + 1) / (float)V2D_MIX_FADE_FRAMES;
+            }
+            s_ext_gain[i] = gain;
+            gen_count = i + 1;
+            if (fade == V2D_MIX_FADE_ATTACK) {
+                fade_pos++;
+                if (fade_pos >= V2D_MIX_FADE_FRAMES) fade = V2D_MIX_FADE_NONE;
+            } else if (fade == V2D_MIX_FADE_RELEASE) {
+                fade_pos++;
+                if (fade_pos >= V2D_MIX_FADE_FRAMES) {
+                    clear_kind = 1;
+                    stop_after = 1;
+                    break;
+                }
+            }
+
+            if (v->is_music) {
+                v->pos += step;
+                accum += step;
+                if (accum >= 1.0) {
+                    uint64_t whole = (uint64_t)accum;
+                    accum -= (double)whole;
+                    fp += whole;
+                    if (total > 0) {
+                        if (looping) fp %= total;
+                        else if (fp > total) fp = total;
+                    }
+                }
+                if (eof && v->pos >= (double)total) {
+                    clear_kind = 2;
+                    stop_after = 1;
+                    break;
+                }
+                continue;
+            }
+
+            if (stopping && fade != V2D_MIX_FADE_RELEASE) {
+                fade = V2D_MIX_FADE_RELEASE;
+                fade_pos = 0;
+            }
+            v->pos += step;
+            if (!v->loop && v->pos >= (double)v->frames) {
+                clear_kind = 1;
+                stop_after = 1;
+                break;
+            } else if (v->loop == V2D_MIX_LOOP_RANGE && v->loop_end > v->loop_start &&
+                       v->pos >= (double)v->loop_end) {
+                double len = (double)(v->loop_end - v->loop_start);
+                v->pos = (double)v->loop_start + fmod(v->pos - (double)v->loop_start, len);
+                if (v->pos < (double)v->loop_start) v->pos = (double)v->loop_start;
+            } else if (v->loop == V2D_MIX_LOOP_WHOLE && v->pos >= (double)v->frames) {
+                v->pos = fmod(v->pos, (double)v->frames);
+            }
+        }
+        (void)stop_after;
+
+        int src = voice_source_id(v);
+        if (src >= 0) {
+            int cnt = m->proc_count[src];
+            for (int k = 0; k < cnt; k++) {
+                AudioCallback cb = m->procs[src][k];
+                if (cb) cb((void *)s_ext_voice, (unsigned int)frames);
+            }
+        }
+        for (int i = 0; i < gen_count && i < frames; i++) {
+            float scale_l = base_l * s_ext_gain[i] * m->master;
+            float scale_r = base_r * s_ext_gain[i] * m->master;
+            s_ext_mix[i * 2] += s_ext_voice[i * 2] * scale_l;
+            s_ext_mix[i * 2 + 1] += s_ext_voice[i * 2 + 1] * scale_r;
+        }
+
+        if (clear_kind == 1) {
+            voice_clear(m, v);
+        } else if (clear_kind == 2) {
+            if (ms) {
+                __atomic_store_n(&ms->state, V2D_MUSIC_STOPPED, __ATOMIC_RELAXED);
+                __atomic_store_n(&ms->frames_played, 0ull, __ATOMIC_RELAXED);
+                __atomic_store_n(&ms->read_pos, (uint64_t)v->pos, __ATOMIC_RELAXED);
+            }
+            memset(v, 0, sizeof(*v));
+            v->slot = -1;
+            v->loop = V2D_MIX_LOOP_NONE;
+        } else {
+            v->fade = fade;
+            v->fade_pos = fade_pos;
+            if (v->is_music && ms) {
+                v->frames_accum = accum;
+                __atomic_store_n(&ms->frames_played, fp, __ATOMIC_RELAXED);
+                __atomic_store_n(&ms->read_pos, (uint64_t)v->pos, __ATOMIC_RELAXED);
+            }
+        }
+    }
+
+    for (int k = 0; k < m->mixed_count; k++) {
+        AudioCallback cb = m->mixed_procs[k];
+        if (cb) cb((void *)s_ext_mix, (unsigned int)frames);
+    }
+
+    for (int i = 0; i < frames; i++) {
+        float l = s_ext_mix[i * 2];
+        float r = s_ext_mix[i * 2 + 1];
+        if (l > 32767.0f || l < -32768.0f) m->clipped++;
+        if (r > 32767.0f || r < -32768.0f) m->clipped++;
+        out[i * 2] = clamp_s16(l);
+        out[i * 2 + 1] = clamp_s16(r);
+    }
+}
+
+static void v2d__mixer_render_ext(V2dMixer *m, int16_t *out, int frames)
+{
+    int off = 0;
+    while (off < frames) {
+        int n = frames - off;
+        if (n > V2D_MIX_EXT_MAX_FRAMES) n = V2D_MIX_EXT_MAX_FRAMES;
+        mixer_ext_chunk(m, out + (size_t)off * 2u, n);
+        off += n;
     }
 }

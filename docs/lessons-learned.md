@@ -1433,3 +1433,83 @@ plugin's glyphs instead of the scene. **Evidence:** host `test_2d_gaps` filter/d
 tests; hardware `image_blur`, `image_kernel`, `image_dither`, `export_image_code`,
 `readback_size`, `probe_shapes_checker`, `probe_bg` PASS after moving probes out of the overlay.
 **Action:** `v2d_image_ext.c`, `examples/raylib_2d_gaps`.
+
+### LL-079 — Audio processors without locks: command ring + static caps + ack
+
+Stream and mixed processors are published from the main thread through the existing SPSC audio
+command ring (`V2dAudioCmd` extended with a `uintptr_t ptr` field so callback pointers work on
+both 32-bit Vita and the 64-bit host). The mixer thread owns `procs[source][8]` and
+`mixed_procs[8]` arrays in static BSS (`V2D_MIX_MAX_PROCESSORS` 8 per source, 8 mixed; attach
+fails with a warning when full, duplicate attach allowed, detach removes all matching entries
+in order). `Attach/Detach*` queue the command, increment `ctrl_pending`, and wait on
+`ctrl_ack` (1 ms sleeps, 50 ms bound) so a detach guarantees the callback cannot run after it
+returns. Source ids are derived from the tagged handle: sounds 0..127, music 128..135,
+streams 136..139; `AttachAudioStreamProcessor` accepts `AudioStream`, `Music.stream` and
+`Sound.stream` handles. **Pitfall:** processor chains are indexed by source slot, so they must
+be cleared when that slot is freed (`v2d__mixer_clear_processor_source` on sound/music/stream
+free) or a reused slot inherits stale callbacks. When no processors are present and all active
+music/stream voices are S16, the direct int16 mixer path stays bit-identical; otherwise
+`mixer_ext_chunk` renders each voice into a static float32 stereo buffer (max 512 frames),
+runs its processor chain, accumulates with pan/volume/master, runs mixed processors on the
+final mix and clamps to S16. **Evidence:** host `test_audio` order/gain/detach/mixed/music.stream/
+slot-reuse/zero-alloc tests; hardware `audio_gaps` stream/mixed/music processor PASS.
+**Action:** `v2d_mixer.c`, `v2d_audio.c`.
+
+### LL-080 — Raylib `SetAudioStreamCallback` fills native stream format on the mixer thread
+
+`SetAudioStreamCallback(stream, cb)` affects AudioStream slots only; the command handler stores
+the pointer and toggles `has_callback`. On each `v2d__audio_render` call (mixer thread, after
+command processing, before mixer rendering) the core fills the stream ring in chunks of at
+most 512 frames using the stream's native format/channels (U8/S16/F32) and the requested
+length `ceil(frames * rate * pitch / 48000)` capped by free space. Callbacks run on the audio
+mixer thread and must not allocate, lock, block or log. Setting `cb == NULL` resumes push-ring
+playback (`IsAudioStreamProcessed`/`UpdateAudioStream` work again); `UpdateAudioStream` is a
+no-op while a callback is set. Enabling a callback while the stream is STOPPED resets
+write/read/frames_played/primed; switching callbacks while PLAYING keeps the ring and voice
+position (no re-attack). **Evidence:** host `test_audio` 32-bit float mono sine callback
+(expected sample within 4), 8-bit/16-bit callbacks, NULL toggle, playing-switch no-reset;
+hardware `callback_ran`/`callback_detached` PASS with the 440 Hz tone audible (manual listen
+checklist). **Action:** `v2d_audio.c` (`stream_fill_callbacks`), `v2d_music.h` `format`.
+
+### LL-081 — Interpolation lookahead counted false stream underruns at ring boundaries
+
+Both mixer paths (direct fast and extended float) counted an underrun when the interpolation
+lookahead `idx + 1` was not yet written, even when the current frame `idx` existed and the
+ring was about to be refilled next render. A callback stream filled with exactly `frames`
+samples per render hits that boundary at the last sample of every buffer, and a push stream
+with exactly one buffer's data does the same — the hardware example reported
+`stream_underruns=289` while the audio was clean (one per render per playing stream). Fix:
+count an underrun only when the current frame is missing (`idx >= write_pos`); linear
+interpolation holds the last available sample when `idx+1` is absent. **Evidence:** host
+`test_audio` callback block asserts `stream_underruns == 0` over two 64-frame renders and
+genuine starvation tests still count; hardware rerun `stats_zero_underruns` PASS with
+`stream_underruns=0`. **Action:** `v2d_mixer.c`.
+
+### LL-082 — `UpdateSound` must stop the voice before overwriting shared PCM
+
+`UpdateSound(sound, data, frameCount)` clamps `frameCount` to the sound's frame count (warn),
+sets playing/paused false on the slot, queues `CMD_SOUND_STOP_SYNC` to kill the mixer voice
+immediately and waits for the bounded mixer ack (`ctrl_ack`), then copies S16 frames into the
+sound's shared PCM group pointer. Aliases see the update because they share the same group
+PCM; format and frame count stay unchanged; invalid handles and NULL data are ignored. The
+stop/ack ordering prevents the mixer thread from reading torn PCM during the copy. With no
+callbacks/processors the mixer fast path still handles the updated data exactly.
+`SetAudioPoolSize(bytes)` logs once and is a no-op: the 4 MiB audio block is fixed at init,
+matching raylib 6.5-dev's documented no-op off PSP. **Evidence:** host `test_audio`
+UpdateSound stops/clamps/alias tests and stats-unchanged pool test; hardware `update_sound`
+PASS. **Action:** `v2d_audio.c` (`UpdateSound`, `SetAudioPoolSize`,
+`v2d__mixer_stop_slot_immediate`).
+
+### LL-083 — Wave conversion follows the raylib PSP reference rounding; S16-only sound load
+
+`Wave` layouts are 8u/16s/32f for the S15 utilities; `WaveFormat` uses the raylib 6.5-dev
+PSP-host algorithm (linear interpolation, `outFrames = ceil(frameCount * newRate / oldRate)`,
+8-bit `v*127+128`, 16-bit `v*32767`, float clamped, stereo→mono keeps the left channel,
+mono→stereo duplicates). Consequence: 16-bit conversions truncate (`/32768` in, `*32767` out),
+so a 16→16 `WaveFormat` is not bit-identical (1000 → 999); tests must compare normalized
+values or account for truncation. `ExportWave` writes `.wav` with PCM 8/16 or IEEE float 32
+(`fmt` tag 3) and `.raw` via `SaveFileData`; `ExportWaveAsCode` writes `WaveAsCode exporter
+v1.1` text via `SaveFileText`. `LoadSoundFromWave`/`IsWaveValid` remain S16-only (documented);
+`LoadWaveSamples` returns `(u-128)/128`, `s/32768`, f32 raw. **Evidence:** host wave golden
+tests (copy/crop bounds, 8→16 rate/channel conversion, float 48k↔24k/96k, WAV parse-back,
+float WAV header, raw, code text) and hardware export PASS. **Action:** `v2d_audio_wave.c`.

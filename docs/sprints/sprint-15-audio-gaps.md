@@ -1,9 +1,9 @@
 # Sprint 15 — Audio gaps: wave editing, stream callbacks/processors, sound update
 
-> Status: planned (2026-12-26) · Depends on: S13 (v1.2.0 audio core/streams); release
-> after S14 (v1.3) for the release sequence · Deliverable: the remaining 14 raylib
-> 6.5-dev audio functions, host tests + hardware evidence, ledger regenerated (436/630
-> implemented, 194 absent; Audio 67/67), v1.4.0 release
+> Status: done (2026-12-26) · Depends on: S13 (v1.2.0 audio core/streams); released after
+> S14 (v1.3) · Deliverable: the remaining 14 raylib 6.5-dev audio functions, host tests +
+> hardware evidence, ledger regenerated (436/630 implemented, 194 absent; Audio 67/67),
+> v1.4.0 release
 
 ## Goal
 
@@ -197,16 +197,47 @@ block architecture.
   plan/README/index, LL/recipe/skill + `install_skill.sh`, `check_release.sh` green,
   annotated tag `v1.4` after S14's v1.3.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `68f6e63` (v1.3.0 + 6.5-dev ledger):
+- **Header/protocol:** the 14 signatures were copied verbatim from
+  `third_party/raylib_ref/raylib-6.5-dev.h`; `AudioCallback` already exists in
+  `include/raylib.h`; `Wave`/`V2dMusicShared` layouts support a format field; the
+  ledger listed Audio 53/67 with exactly these 14 absent.
+- **Wave path:** `dr_wav` is vendored with memory write (`drwav_init_memory_write`/
+  `drwav_write_pcm_frames`), `SaveFileData`/`SaveFileText`/`GetFileNameWithoutExt` exist
+  and follow the relative-path policy; `LoadSoundFromWave`/`IsWaveValid` are S16-only and
+  stay that way; `v2d_audio_wave.c` can be a separate compilation unit so sprite-only host
+  tests don't pull it in.
+- **Audio core:** `v2d_audio.c` has the 4 MiB block heap allocator, 128 sounds (shared PCM
+  groups), 8 music and 4 stream slots; the SPSC command ring entry is 4×4 bytes and needs a
+  `uintptr_t` payload for callback pointers (host is 64-bit); the platform mixer thread calls
+  `v2d__audio_process_commands()` then `v2d__audio_render()` so command handlers can mutate
+  mixer-owned processor chains safely; stop/free already use bounded sleeps on main.
+- **Mixer:** `v2d__mixer_render` is a direct int16 per-sample loop with voice state in
+  `V2dMixerVoice`; ring reads for music/streams already interpolate. For processors/callbacks
+  the S15 plan adds a second float32 stereo scratch path (static BSS, 512-frame chunks) that
+  keeps the direct path bit-exact when unused. Found during implementation: the direct
+  interpolation lookahead counted an underrun when only `idx+1` was missing, producing
+  spurious per-buffer underruns for exact-buffer callback streams (fixed; LL-081), and
+  processor chains indexed by source slot must be cleared when slots are freed (LL-079).
+- **Handles/sources:** sound/music/stream handles already have distinct namespaces
+  (`type<<24 | gen<<8 | slot+1`), giving source ids sound=slot, music=128+slot,
+  stream=136+slot for `AudioStream`/`Music.stream`/`Sound.stream` processor lookup.
+- **Hardware loop:** console reachable (PCH-1000 fw 3.70, 192.168.0.109), `VITD00001`
+  data dir and `deploy.sh` loop verified in S14; the example uses generated tones plus the
+  existing `tests/fixtures/music/tone48k_s16_mono.wav` APP_FILES bundle.
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S15-T0 | Wave utilities: `WaveCopy`, `WaveCrop`, `WaveFormat`, `LoadWaveSamples`, `UnloadWaveSamples`, `ExportWave`, `ExportWaveAsCode` | 8/16/32 formats, crop bounds, samples scaling, WAV/RAW export, code header checks; golden tests green | planned |
-| S15-T1 | `UpdateSound` (sync stop+ack, shared PCM copy) and `SetAudioPoolSize` (documented fixed-pool no-op) | updated sound/alias audio verified; stops playback; clamps; callable; tests green | planned |
-| S15-T2 | `SetAudioStreamCallback` + 4 processor attach/detach functions: stream formats 8/16/32, mixer float path with fast-path preservation, fixed caps, command-ring sync | callback generation, processor order/gain/detach, mixed processors, music.stream processors, zero-alloc render, existing golden tests exact | planned |
-| S15-T3 | Host tests + docs/ledger update (api.md reference/absent counts, design notes, ledger `--check` 436/194, Audio 100%) | `ctest --preset host` green; ledger check green; `check_no_gl` green | planned |
-| S15-T4 | Hardware verification example on PCH-1000 fw 3.70: wave ops/exports, UpdateSound, callback tone, stream/mixed processors, stats/logs, listen checklist | log PASS lines, 0 xruns/underruns/clipped, clean close, manual listen recorded | planned |
-| S15-T5 | Release v1.4.0: version bump, release notes, D-055 results, LL/recipe/skill, `check_release.sh`, tag `v1.4` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | planned |
+| S15-T0 | Wave utilities: `WaveCopy`, `WaveCrop`, `WaveFormat`, `LoadWaveSamples`, `UnloadWaveSamples`, `ExportWave`, `ExportWaveAsCode` | 8/16/32 formats, crop bounds, samples scaling, WAV/RAW export, code header checks; golden tests green | done — `src/core/v2d_audio_wave.c` (8u/16s/32f layouts, raylib PSP-reference `WaveFormat`, normalization in `LoadWaveSamples`, dr_wav memory-write WAV PCM 8/16 + IEEE float 32 / raw via `SaveFileData`, `WaveAsCode exporter v1.1` via `SaveFileText`); `IsWaveValid`/`LoadSoundFromWave` remain S16-only; host golden tests + hardware `wave_samples_u8`, `wave_format`, `wave_crop`, `export_wav`, `export_wav_roundtrip`, `export_wav_f32`, `export_wave_code` PASS |
+| S15-T1 | `UpdateSound` (sync stop+ack, shared PCM copy) and `SetAudioPoolSize` (documented fixed-pool no-op) | updated sound/alias audio verified; stops playback; clamps; callable; tests green | done — `CMD_SOUND_STOP_SYNC` kills the voice immediately (`v2d__mixer_stop_slot_immediate`) with bounded `ctrl_ack`; `UpdateSound` clamps to `sound.frameCount`, clears playing/paused, copies S16 frames into the shared PCM group (aliases see it); `SetAudioPoolSize` logs once and no-ops (fixed 4 MiB block); host tests + hardware `update_sound` PASS |
+| S15-T2 | `SetAudioStreamCallback` + 4 processor attach/detach functions: stream formats 8/16/32, mixer float path with fast-path preservation, fixed caps, command-ring sync | callback generation, processor order/gain/detach, mixed processors, music.stream processors, zero-alloc render, existing golden tests exact | done — streams accept sampleSize 8/16/32 (`V2dMusicShared.format`, byte-sized rings); callback fills rings on mixer thread in native format/channels (≤512-frame chunks, `ceil(frames*rate*pitch/48000)`, NULL resumes push, playing switch preserves ring/position); processor chains 8/source + 8 mixed via command ring (`uintptr_t ptr`, bounded `ctrl_ack`), float32 stereo 512-frame extended path, chains cleared on slot free, handles resolve AudioStream/Music.stream/Sound.stream; fixed lookahead false underrun counting (count only `idx >= write_pos`); host tests + hardware `callback_ran`, `stream_processor_ran`, `mixed_processor_ran`, `callback_detached`, `stats_zero_underruns` PASS |
+| S15-T3 | Host tests + docs/ledger update (api.md reference/absent counts, design notes, ledger `--check` 436/194, Audio 100%) | `ctest --preset host` green; ledger check green; `check_no_gl` green | done — host 27/27 (`test_audio` S15 block: wave, UpdateSound, callbacks 8/16/32, processor order/gain/detach/duplicates/limits, mixed, music.stream, slot reuse, zero-alloc, callback underruns==0); API docs 483; ledger 436/630 (194 absent; Audio 67/67, 0 mismatches); `check_no_gl.sh` green |
+| S15-T4 | Hardware verification example on PCH-1000 fw 3.70: wave ops/exports, UpdateSound, callback tone, stream/mixed processors, stats/logs, listen checklist | log PASS lines, 0 xruns/underruns/clipped, clean close, manual listen recorded | done — `examples/raylib_audio_gaps` (`VITD00001`, PCH-1000 fw 3.70): 23/23 PASS, stats buffers=569 frames=291328 xruns=0 stream/music underruns=0 clipped=0, mix_us avg/max 738/1663, cadence late=0 max_gap_us=10725, screenshot `audio_gaps.png` 960×544, exports under `ux0:data/VITD00001/`, clean `shutdown: complete`; manual listen checklist: 440 Hz 32-bit callback tone + LPF music + mixed half gain ran 0.5 s each with clean counters (subjective audibility is a listener item, audio was not captured) |
+| S15-T5 | Release v1.4.0: version bump, release notes, D-055 results, LL/recipe/skill, `check_release.sh`, tag `v1.4` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | done — v1.4.0, `docs/release-notes-v1.4.md`, D-057 results, LL-079..LL-083, recipe `raylib-audio-wave-stream-extras.md`, skill refs updated+installed (diff empty), `check_release.sh` green, annotated tag `v1.4` |
 
 ## Implementation order
 
@@ -218,14 +249,14 @@ block architecture.
 
 ## Exit criteria
 
-- [ ] All 14 audio functions declared with exact raylib 6.5-dev signatures and
+- [x] All 14 audio functions declared with exact raylib 6.5-dev signatures and
       implemented; Audio ledger 67/67 (100%), total 436/630, 194 absent, 0 mismatches.
-- [ ] Host tests green including callback/stream-processor/mixed-processor paths,
+- [x] Host tests green including callback/stream-processor/mixed-processor paths,
       zero-alloc render and all previous golden audio/music tests exact.
-- [ ] Hardware verification example passes on PCH-1000 fw 3.70: PASS logs, 0
+- [x] Hardware verification example passes on PCH-1000 fw 3.70: PASS logs, 0
       xruns/underruns/clipped, clean close, listen checklist recorded; export files
       under `ux0:data/<TITLE>/`.
-- [ ] v1.4.0 release: release notes, api.md, design D-055, plan/README/index, LL,
+- [x] v1.4.0 release: release notes, api.md, design D-055, plan/README/index, LL,
       recipe, skill updated + installed (diff empty), annotated tag `v1.4`.
 
 ## Lessons and recipes
@@ -249,3 +280,6 @@ block architecture.
   images/color, text/fonts, audio) reach 100% ledger coverage; remaining absent areas
   are 3D/shaders/VR (106), PSP platform (9), window/input/desktop (46) and core/files/
   system (33).
+- Hardware verification caught and fixed a mixer lookahead underrun false positive
+  (LL-081) and an example assertion bug (`IsAudioStreamProcessed` after one 512-frame
+  push with the default 1024-frame chunk); final run 23/23 PASS with 0 stream underruns.

@@ -28,6 +28,7 @@ add_library(v2d STATIC
     core/v2d_drwav.c
     core/v2d_mixer.c
     core/v2d_audio.c
+    core/v2d_audio_wave.c
     core/v2d_stbvorbis.c
     core/v2d_drmp3.c
     core/v2d_decoder.c

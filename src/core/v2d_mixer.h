@@ -3,12 +3,21 @@
 
 #include <stdint.h>
 
+#include "raylib.h"
 #include "v2d_music.h"
 
 #define V2D_MIX_VOICES 32
 #define V2D_MIX_FADE_FRAMES 32
 #define V2D_MIX_SAMPLE_RATE 48000
 #define V2D_MIX_CHANNELS 2
+#define V2D_MIX_MAX_PROCESSORS 8
+#define V2D_MIX_SRC_SOUNDS 128
+#define V2D_MIX_SRC_MUSIC 8
+#define V2D_MIX_SRC_STREAMS 4
+#define V2D_MIX_SRC_MUSIC_BASE V2D_MIX_SRC_SOUNDS
+#define V2D_MIX_SRC_STREAM_BASE (V2D_MIX_SRC_SOUNDS + V2D_MIX_SRC_MUSIC)
+#define V2D_MIX_SRC_COUNT (V2D_MIX_SRC_SOUNDS + V2D_MIX_SRC_MUSIC + V2D_MIX_SRC_STREAMS)
+#define V2D_MIX_EXT_MAX_FRAMES 512
 
 enum { V2D_MIX_LOOP_NONE = 0, V2D_MIX_LOOP_WHOLE = 1, V2D_MIX_LOOP_RANGE = 2 };
 enum { V2D_MIX_FADE_NONE = 0, V2D_MIX_FADE_ATTACK = 1, V2D_MIX_FADE_RELEASE = 2 };
@@ -48,6 +57,11 @@ typedef struct V2dMixer {
     uint32_t voices_peak;
     uint64_t clipped;
     uint32_t render_seq;
+    AudioCallback procs[V2D_MIX_SRC_COUNT][V2D_MIX_MAX_PROCESSORS];
+    uint8_t proc_count[V2D_MIX_SRC_COUNT];
+    AudioCallback mixed_procs[V2D_MIX_MAX_PROCESSORS];
+    uint8_t mixed_count;
+    int processors_active;
 } V2dMixer;
 
 void v2d__mixer_init(V2dMixer *m);
@@ -74,5 +88,11 @@ void v2d__mixer_set_volume_music(V2dMixer *m, int music_slot, float volume);
 void v2d__mixer_set_pitch_music(V2dMixer *m, int music_slot, float pitch);
 void v2d__mixer_set_pan_music(V2dMixer *m, int music_slot, float pan);
 void v2d__mixer_music_epoch(V2dMixer *m, int music_slot, uint64_t seek_pos);
+void v2d__mixer_stop_slot_immediate(V2dMixer *m, int slot);
+int v2d__mixer_attach_processor(V2dMixer *m, int source, AudioCallback cb);
+int v2d__mixer_detach_processor(V2dMixer *m, int source, AudioCallback cb);
+void v2d__mixer_clear_processor_source(V2dMixer *m, int source);
+int v2d__mixer_attach_mixed(V2dMixer *m, AudioCallback cb);
+int v2d__mixer_detach_mixed(V2dMixer *m, AudioCallback cb);
 
 #endif /* V2D_MIXER_H */

@@ -36,6 +36,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-release-and-skill-promotion.md](vita-release-and-skill-promotion.md) | Release gate, version/tag procedure, soaks and skill install/validation |
 | [vita-audio-stream-tracker-port.md](vita-audio-stream-tracker-port.md) | AudioStream push-ring API, tracker/generator-to-Vita port, native 960×544 re-layout and capture tour (LL-072..LL-074) |
 | [raylib-2d-image-font-gaps.md](raylib-2d-image-font-gaps.md) | Glyph bitmaps/ImageText, font data/atlas/XNA/export, shapes texture, raw/GIF/cubemap images, filters (LL-075..LL-078) |
+| [raylib-audio-wave-stream-extras.md](raylib-audio-wave-stream-extras.md) | Wave copy/crop/format/samples/WAV+code export, UpdateSound stop-copy, 8/16/32 stream formats, callbacks and processor chains (LL-079..LL-083) |
 
 ## Recipe format
 

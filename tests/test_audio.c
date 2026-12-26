@@ -84,6 +84,39 @@ void UnloadFileData(unsigned char *data)
     __real_free(data);
 }
 
+bool SaveFileData(const char *fileName, const void *data, int dataSize)
+{
+    if (!fileName || !data || dataSize < 0) return false;
+    FILE *f = fopen(fileName, "wb");
+    if (!f) return false;
+    size_t wrote = fwrite(data, 1, (size_t)dataSize, f);
+    fclose(f);
+    return wrote == (size_t)dataSize;
+}
+
+bool SaveFileText(const char *fileName, const char *text)
+{
+    if (!fileName || !text) return false;
+    FILE *f = fopen(fileName, "wb");
+    if (!f) return false;
+    size_t len = strlen(text);
+    size_t wrote = fwrite(text, 1, len, f);
+    fclose(f);
+    return wrote == len;
+}
+
+const char *GetFileNameWithoutExt(const char *filePath)
+{
+    static char name[256];
+    if (!filePath) return NULL;
+    const char *base = strrchr(filePath, '/');
+    base = base ? base + 1 : filePath;
+    snprintf(name, sizeof(name), "%s", base);
+    char *dot = strrchr(name, '.');
+    if (dot) *dot = '\0';
+    return name;
+}
+
 /* Host stub: there is no platform audio device in the host test. */
 const V2dAudioPlatformOps *v2d__platform_audio_ops(void)
 {
@@ -130,6 +163,105 @@ static void render(int frames)
     memset(s_out, 0x7f, sizeof(int16_t) * (size_t)frames * 2u);
     v2d__audio_process_commands();
     v2d__audio_render(s_out, frames);
+}
+
+/* ---- S15 callback / processor helpers ---- */
+static int s_cb_calls;
+static int s_cb_frames;
+static unsigned s_cb_phase;
+static int s_proc_calls;
+static int s_noop_calls;
+static char s_order[64];
+static int s_order_n;
+
+static void cb_sine_f32_mono(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    s_cb_calls++;
+    s_cb_frames += (int)frames;
+    for (unsigned int i = 0; i < frames; i++) {
+        out[i] = sinf(2.0f * 3.14159265358979f * 440.0f * (float)s_cb_phase / 48000.0f);
+        s_cb_phase++;
+    }
+}
+
+static void cb_const_s16_mono(void *buffer, unsigned int frames)
+{
+    int16_t *out = (int16_t *)buffer;
+    s_cb_calls++;
+    s_cb_frames += (int)frames;
+    for (unsigned int i = 0; i < frames; i++) out[i] = 1000;
+}
+
+static void cb_const_s16_mono_2000(void *buffer, unsigned int frames)
+{
+    int16_t *out = (int16_t *)buffer;
+    s_cb_calls++;
+    s_cb_frames += (int)frames;
+    for (unsigned int i = 0; i < frames; i++) out[i] = 2000;
+}
+
+static void cb_const_s16_stereo(void *buffer, unsigned int frames)
+{
+    int16_t *out = (int16_t *)buffer;
+    s_cb_calls++;
+    s_cb_frames += (int)frames;
+    for (unsigned int i = 0; i < frames; i++) {
+        out[i * 2] = 1000;
+        out[i * 2 + 1] = 2000;
+    }
+}
+
+static void cb_const_u8_mono(void *buffer, unsigned int frames)
+{
+    uint8_t *out = (uint8_t *)buffer;
+    s_cb_calls++;
+    s_cb_frames += (int)frames;
+    for (unsigned int i = 0; i < frames; i++) out[i] = 192;
+}
+
+static void proc_half(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 0.5f;
+    s_proc_calls++;
+}
+
+static void proc_zero(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    memset(out, 0, (size_t)frames * 2u * sizeof(float));
+    s_proc_calls++;
+}
+
+static void proc_noop(void *buffer, unsigned int frames)
+{
+    (void)buffer;
+    (void)frames;
+    s_noop_calls++;
+}
+
+static void proc_record_a(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    if (s_order_n < (int)sizeof(s_order)) s_order[s_order_n++] = 'A';
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 0.5f;
+    s_proc_calls++;
+}
+
+static void proc_record_b(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    if (s_order_n < (int)sizeof(s_order)) s_order[s_order_n++] = 'B';
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 2.0f;
+    s_proc_calls++;
+}
+
+static void proc_mixed_half(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 0.5f;
+    s_proc_calls++;
 }
 
 int main(void)
@@ -626,7 +758,11 @@ int main(void)
         CHECK(st.sampleRate == 48000 && st.sampleSize == 16 && st.channels == 2);
         CHECK(IsAudioStreamProcessed(st));
         CHECK(!IsAudioStreamPlaying(st));
-        CHECK(!IsAudioStreamValid(LoadAudioStream(48000, 8, 2)));
+        AudioStream s8 = LoadAudioStream(48000, 8, 2);
+        CHECK(IsAudioStreamValid(s8));
+        CHECK(s8.sampleSize == 8 && s8.channels == 2);
+        UnloadAudioStream(s8);
+        CHECK(!IsAudioStreamValid(LoadAudioStream(48000, 24, 2)));
         CHECK(!IsAudioStreamValid(LoadAudioStream(0, 16, 2)));
         CHECK(!IsAudioStreamValid(LoadAudioStream(48000, 16, 3)));
         AudioStream zero = { 0 };
@@ -856,6 +992,493 @@ int main(void)
         CHECK(st.sounds_live == 0 && st.sounds_freed_total == 1);
         CHECK(st.mem_used == 0 && st.mem_peak == 128);
         v2d_audio_stats(NULL); /* safe */
+    }
+
+
+    /* ---- S15-T0: wave copy/crop/format/samples/export/code ---- */
+    reset_audio();
+    {
+        uint8_t u8[4] = { 128, 192, 64, 255 };
+        Wave w8;
+        memset(&w8, 0, sizeof(w8));
+        w8.frameCount = 4;
+        w8.sampleRate = 8000;
+        w8.sampleSize = 8;
+        w8.channels = 1;
+        w8.data = u8;
+        float *smp = LoadWaveSamples(w8);
+        CHECK(smp != NULL);
+        CHECK_NEAR(smp[0], 0.0f, 1e-6f);
+        CHECK_NEAR(smp[1], 0.5f, 1e-6f);
+        CHECK_NEAR(smp[2], -0.5f, 1e-6f);
+        CHECK_NEAR(smp[3], 127.0f / 128.0f, 1e-6f);
+        UnloadWaveSamples(smp);
+        UnloadWaveSamples(NULL);
+
+        Wave f = WaveCopy(w8);
+        CHECK(f.data != NULL && f.data != (void *)u8 && f.frameCount == 4 && f.sampleSize == 8);
+        CHECK(((uint8_t *)f.data)[1] == 192);
+        WaveFormat(&f, 16000, 16, 2);
+        CHECK(f.frameCount == 8 && f.sampleRate == 16000 && f.sampleSize == 16 &&
+              f.channels == 2);
+        int16_t *f16 = (int16_t *)f.data;
+        CHECK(f16[0] == 0 && f16[1] == 0);
+        CHECK(f16[2] == 8191 && f16[3] == 8191);
+        CHECK(f16[4] == 16383 && f16[5] == 16383);
+        UnloadWave(f);
+
+        int16_t pcm[6] = { 100, 200, 300, 400, 500, 600 };
+        Wave w = wave_view(pcm, 6, 48000, 1);
+        Wave c = WaveCopy(w);
+        CHECK(c.data != NULL && c.data != (void *)pcm && c.frameCount == 6 &&
+              c.sampleRate == 48000 && c.sampleSize == 16 && c.channels == 1);
+        CHECK(memcmp(c.data, pcm, sizeof(pcm)) == 0);
+        WaveCrop(&c, 1, 5);
+        CHECK(c.frameCount == 4);
+        CHECK(((int16_t *)c.data)[0] == 200 && ((int16_t *)c.data)[3] == 500);
+        WaveCrop(&c, 4, 4);
+        CHECK(c.frameCount == 4);
+        WaveCrop(&c, 0, 5);
+        CHECK(c.frameCount == 4);
+        WaveCrop(&c, 2, 2);
+        CHECK(c.frameCount == 4);
+        UnloadWave(c);
+
+        int16_t st4[8] = { 1000, -1000, 2000, -2000, 3000, -3000, 4000, -4000 };
+        Wave ws;
+        memset(&ws, 0, sizeof(ws));
+        ws.frameCount = 4;
+        ws.sampleRate = 48000;
+        ws.sampleSize = 16;
+        ws.channels = 2;
+        ws.data = st4;
+        Wave ms = WaveCopy(ws);
+        WaveFormat(&ms, 48000, 16, 1);
+        CHECK(ms.frameCount == 4 && ms.channels == 1 && ms.sampleSize == 16);
+        int16_t *mp = (int16_t *)ms.data;
+        CHECK(mp[0] == 999 && mp[1] == 1999 && mp[2] == 2999 && mp[3] == 3999);
+        /* 16-bit -> 32-bit float: normalized by 32768 (raylib reference). */
+        WaveFormat(&ms, 48000, 32, 1);
+        CHECK(ms.frameCount == 4 && ms.sampleSize == 32);
+        float *mf = (float *)ms.data;
+        CHECK_NEAR(mf[0], 999.0f / 32768.0f, 1e-6f);
+        CHECK_NEAR(mf[1], 1999.0f / 32768.0f, 1e-6f);
+        UnloadWave(ms);
+
+        /* Float rate conversion 48k -> 24k and 48k -> 96k, mono -> stereo. */
+        float fsrc[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
+        Wave fw;
+        memset(&fw, 0, sizeof(fw));
+        fw.frameCount = 4;
+        fw.sampleRate = 48000;
+        fw.sampleSize = 32;
+        fw.channels = 1;
+        fw.data = fsrc;
+        Wave fd = WaveCopy(fw);
+        WaveFormat(&fd, 24000, 32, 1);
+        CHECK(fd.frameCount == 2 && fd.sampleRate == 24000);
+        mf = (float *)fd.data;
+        CHECK_NEAR(mf[0], 0.25f, 1e-6f);
+        CHECK_NEAR(mf[1], 0.75f, 1e-6f);
+        WaveFormat(&fd, 48000, 32, 2);
+        CHECK(fd.frameCount == 4 && fd.channels == 2);
+        mf = (float *)fd.data;
+        CHECK_NEAR(mf[0], 0.25f, 1e-6f);
+        CHECK_NEAR(mf[1], 0.25f, 1e-6f);
+        CHECK_NEAR(mf[6], 0.75f, 1e-6f);
+        CHECK_NEAR(mf[7], 0.75f, 1e-6f);
+        UnloadWave(fd);
+        Wave fu = WaveCopy(fw);
+        WaveFormat(&fu, 96000, 32, 1);
+        CHECK(fu.frameCount == 8 && fu.sampleRate == 96000);
+        mf = (float *)fu.data;
+        CHECK_NEAR(mf[0], 0.25f, 1e-6f);
+        CHECK_NEAR(mf[1], 0.375f, 1e-6f);
+        CHECK_NEAR(mf[2], 0.5f, 1e-6f);
+        CHECK_NEAR(mf[7], 1.0f, 1e-6f);
+        UnloadWave(fu);
+
+        int16_t ref16[4] = { 0, 16384, -16384, 32767 };
+        Wave wr = wave_view(ref16, 4, 44100, 1);
+        float *rs = LoadWaveSamples(wr);
+        CHECK(rs != NULL);
+        CHECK_NEAR(rs[0], 0.0f, 1e-6f);
+        CHECK_NEAR(rs[1], 0.5f, 1e-6f);
+        CHECK_NEAR(rs[2], -0.5f, 1e-6f);
+        CHECK_NEAR(rs[3], 32767.0f / 32768.0f, 1e-6f);
+        UnloadWaveSamples(rs);
+        CHECK(LoadWaveSamples((Wave){ 0 }) == NULL);
+
+        /* Export 16-bit stereo WAV and parse it back. */
+        const char *wavPath = "/tmp/v2d_s15_export.wav";
+        Wave we = WaveCopy(ws);
+        CHECK(ExportWave(we, wavPath));
+        Wave back = LoadWave(wavPath);
+        CHECK(IsWaveValid(back));
+        CHECK(back.frameCount == 4 && back.sampleRate == 48000 && back.sampleSize == 16 &&
+              back.channels == 2);
+        CHECK(memcmp(back.data, st4, sizeof(st4)) == 0);
+        UnloadWave(back);
+        UnloadWave(we);
+        remove(wavPath);
+
+        /* Export 32-bit float WAV: IEEE float tag 3, float payload. */
+        const char *wavF32 = "/tmp/v2d_s15_export_f32.wav";
+        const char *rawPath = "/tmp/v2d_s15_export.raw";
+        float fdata[2] = { 0.25f, -0.5f };
+        Wave wf;
+        memset(&wf, 0, sizeof(wf));
+        wf.frameCount = 2;
+        wf.sampleRate = 48000;
+        wf.sampleSize = 32;
+        wf.channels = 1;
+        wf.data = fdata;
+        CHECK(ExportWave(wf, wavF32));
+        int fsz = 0;
+        unsigned char *fwav = LoadFileData(wavF32, &fsz);
+        CHECK(fwav != NULL && fsz >= 52);
+        if (fwav) {
+            CHECK(memcmp(fwav, "RIFF", 4) == 0 && memcmp(fwav + 8, "WAVE", 4) == 0);
+            CHECK(fwav[20] == 3 && fwav[21] == 0);
+            CHECK(fwav[22] == 1 && fwav[34] == 32);
+            CHECK(memcmp(fwav + 44, fdata, sizeof(fdata)) == 0);
+            UnloadFileData(fwav);
+        }
+        remove(wavF32);
+        CHECK(ExportWave(wf, rawPath));
+        unsigned char *raw = LoadFileData(rawPath, &fsz);
+        CHECK(raw != NULL && fsz == (int)sizeof(fdata));
+        if (raw) {
+            CHECK(memcmp(raw, fdata, sizeof(fdata)) == 0);
+            UnloadFileData(raw);
+        }
+        remove(rawPath);
+        CHECK(!ExportWave(wf, "/tmp/v2d_s15_export.xyz"));
+
+        /* ExportWaveAsCode: float branch and byte branch. */
+        const char *codeH = "/tmp/v2d_s15_code.h";
+        CHECK(ExportWaveAsCode(wf, codeH));
+        unsigned char *txt = LoadFileData(codeH, &fsz);
+        CHECK(txt != NULL && fsz > 0);
+        if (txt) {
+            char *one = (char *)__real_malloc((size_t)fsz + 1u);
+            memcpy(one, txt, (size_t)fsz);
+            one[fsz] = '\0';
+            CHECK(strstr(one, "WaveAsCode exporter v1.1") != NULL);
+            CHECK(strstr(one, "#define V2D_S15_CODE_FRAME_COUNT      2") != NULL);
+            CHECK(strstr(one, "#define V2D_S15_CODE_SAMPLE_RATE      48000") != NULL);
+            CHECK(strstr(one, "#define V2D_S15_CODE_SAMPLE_SIZE      32") != NULL);
+            CHECK(strstr(one, "#define V2D_S15_CODE_CHANNELS         1") != NULL);
+            CHECK(strstr(one, "static float V2D_S15_CODE_DATA[2]") != NULL);
+            CHECK(strstr(one, "0.2500f") != NULL && strstr(one, "-0.5000f") != NULL);
+            __real_free(one);
+            UnloadFileData(txt);
+        }
+        remove(codeH);
+        const char *code16 = "/tmp/v2d_s15_w16.h";
+        int16_t w16d[2] = { 0x1234, -2 };
+        Wave w16;
+        memset(&w16, 0, sizeof(w16));
+        w16.frameCount = 2;
+        w16.sampleRate = 22050;
+        w16.sampleSize = 16;
+        w16.channels = 1;
+        w16.data = w16d;
+        CHECK(ExportWaveAsCode(w16, code16));
+        txt = LoadFileData(code16, &fsz);
+        CHECK(txt != NULL && fsz > 0);
+        if (txt) {
+            char *one = (char *)__real_malloc((size_t)fsz + 1u);
+            memcpy(one, txt, (size_t)fsz);
+            one[fsz] = '\0';
+            CHECK(strstr(one, "static unsigned char V2D_S15_W16_DATA[4]") != NULL);
+            CHECK(strstr(one, "0x34, 0x12, 0xfe, 0xff") != NULL);
+            __real_free(one);
+            UnloadFileData(txt);
+        }
+        remove(code16);
+    }
+
+    /* ---- S15-T1: UpdateSound + SetAudioPoolSize ---- */
+    reset_audio();
+    {
+        V2dAudioStats st0, st1;
+        v2d_audio_stats(&st0);
+        SetAudioPoolSize(1024 * 1024);
+        SetAudioPoolSize(0);
+        v2d_audio_stats(&st1);
+        CHECK(st0.mem_used == st1.mem_used && st0.mem_peak == st1.mem_peak);
+
+        int16_t pcm[128];
+        for (int i = 0; i < 128; i++) pcm[i] = 1000;
+        Wave w = wave_view(pcm, 128, 48000, 1);
+        Sound snd = LoadSoundFromWave(w);
+        Sound alias = LoadSoundAlias(snd);
+        PlaySound(snd);
+        render(40);
+        CHECK(s_out[39 * 2] == 707);
+        v2d_audio_stats(&st0);
+        CHECK(st0.voices_active == 1);
+
+        int16_t upd[128];
+        for (int i = 0; i < 128; i++) upd[i] = 2000;
+        UpdateSound(snd, upd, 128);
+        CHECK(!IsSoundPlaying(snd));
+        v2d_audio_stats(&st1);
+        CHECK(st1.voices_active == 0);
+        PlaySound(alias);
+        render(40);
+        CHECK(s_out[39 * 2] == 1414);
+        StopSound(alias);
+        render(40);
+
+        int16_t big[256];
+        for (int i = 0; i < 256; i++) big[i] = 3000;
+        UpdateSound(snd, big, 999); /* clamps to 128 frames */
+        PlaySound(snd);
+        render(40);
+        CHECK(s_out[39 * 2] == s16_round(3000.0f * 0.70710678f));
+        StopSound(snd);
+        render(16);
+
+        Sound bad;
+        memset(&bad, 0, sizeof(bad));
+        bad.stream.buffer = (rAudioBuffer *)(uintptr_t)0x00010001u;
+        UpdateSound(bad, big, 1);
+        UpdateSound(snd, NULL, 1);
+        UpdateSound(snd, big, 0);
+        UnloadSoundAlias(alias);
+        UnloadSound(snd);
+    }
+
+    /* ---- S15-T2: stream formats, callbacks, processors ---- */
+    reset_audio();
+    {
+        s_cb_calls = 0;
+        s_cb_frames = 0;
+        s_cb_phase = 0;
+        AudioStream st = LoadAudioStream(48000, 32, 1);
+        CHECK(IsAudioStreamValid(st));
+        CHECK(st.sampleSize == 32 && st.channels == 1);
+        SetAudioStreamCallback(st, cb_sine_f32_mono);
+        CHECK(!IsAudioStreamProcessed(st));
+        float dummy[16];
+        memset(dummy, 0, sizeof(dummy));
+        UpdateAudioStream(st, dummy, 16); /* ignored while callback set */
+        PlayAudioStream(st);
+        render(64);
+        CHECK(s_cb_calls == 1 && s_cb_frames == 64);
+        float exp63 = sinf(2.0f * 3.14159265358979f * 440.0f * 63.0f / 48000.0f);
+        CHECK_NEAR(s_out[63 * 2], s16_round(exp63 * 32767.0f * 0.70710678f), 4);
+        CHECK(s_out[63 * 2] == s_out[63 * 2 + 1]);
+        render(64);
+        CHECK(s_cb_calls == 2 && s_cb_frames == 128);
+        float exp127 = sinf(2.0f * 3.14159265358979f * 440.0f * 127.0f / 48000.0f);
+        CHECK_NEAR(s_out[63 * 2], s16_round(exp127 * 32767.0f * 0.70710678f), 4);
+        V2dAudioStats cbst;
+        v2d_audio_stats(&cbst);
+        CHECK(cbst.stream_underruns == 0);
+        StopAudioStream(st);
+        render(16);
+        CHECK(s_cb_calls == 2);
+        SetAudioStreamCallback(st, NULL);
+        CHECK(IsAudioStreamProcessed(st));
+        float *fpush = (float *)__real_malloc(1024u * sizeof(float));
+        for (int i = 0; i < 1024; i++) fpush[i] = 0.5f;
+        UpdateAudioStream(st, fpush, 1024);
+        UpdateAudioStream(st, fpush, 1024);
+        UpdateAudioStream(st, fpush, 1024);
+        CHECK(IsAudioStreamProcessed(st)); /* 3072/4096 used: 1024 free */
+        UpdateAudioStream(st, fpush, 1024); /* ring full */
+        CHECK(!IsAudioStreamProcessed(st));
+        PlayAudioStream(st);
+        render(40);
+        CHECK(s_out[39 * 2] == s16_round(0.5f * 32767.0f * 0.70710678f));
+        UnloadAudioStream(st);
+        __real_free(fpush);
+
+        /* 8-bit callback stream (U8 -> float conversion) */
+        reset_audio();
+        s_cb_calls = 0;
+        AudioStream u8st = LoadAudioStream(48000, 8, 1);
+        CHECK(IsAudioStreamValid(u8st));
+        SetAudioStreamCallback(u8st, cb_const_u8_mono);
+        PlayAudioStream(u8st);
+        render(40);
+        CHECK(s_cb_calls == 1);
+        CHECK(s_out[39 * 2] == 11585);
+        UnloadAudioStream(u8st);
+
+        /* 16-bit stereo callback fast path */
+        reset_audio();
+        s_cb_calls = 0;
+        AudioStream s16st = LoadAudioStream(48000, 16, 2);
+        SetAudioStreamCallback(s16st, cb_const_s16_stereo);
+        PlayAudioStream(s16st);
+        render(40);
+        CHECK(s_cb_calls == 1);
+        CHECK(s_out[39 * 2] == 707 && s_out[39 * 2 + 1] == 1414);
+        UnloadAudioStream(s16st);
+
+        /* Switching callback while playing keeps ring/voice position (no reset). */
+        reset_audio();
+        s_cb_calls = 0;
+        st = LoadAudioStream(48000, 16, 1);
+        SetAudioStreamCallback(st, cb_const_s16_mono);
+        PlayAudioStream(st);
+        render(64);
+        CHECK(s_out[63 * 2] == 707);
+        SetAudioStreamCallback(st, cb_const_s16_mono_2000);
+        render(64);
+        CHECK(s_cb_calls == 2);
+        CHECK(s_out[0] == 1414 && s_out[63 * 2] == 1414);
+        UnloadAudioStream(st);
+
+        /* Source processors: order, gain, detach, duplicates, limits. */
+        reset_audio();
+        s_proc_calls = 0;
+        s_order_n = 0;
+        st = LoadAudioStream(48000, 16, 1);
+        int16_t pcm[1024];
+        for (int i = 0; i < 1024; i++) pcm[i] = 1000;
+        UpdateAudioStream(st, pcm, 1024);
+        PlayAudioStream(st);
+        AttachAudioStreamProcessor(st, proc_record_a);
+        AttachAudioStreamProcessor(st, proc_record_b);
+        render(40);
+        CHECK(s_proc_calls == 2 && s_order_n == 2);
+        CHECK(s_order[0] == 'A' && s_order[1] == 'B');
+        CHECK(s_out[39 * 2] == 707);
+        DetachAudioStreamProcessor(st, proc_record_b);
+        render(40);
+        CHECK(s_out[39 * 2] == 354);
+        DetachAudioStreamProcessor(st, proc_record_a);
+        render(40);
+        CHECK(s_out[39 * 2] == 707);
+        UnloadAudioStream(st);
+
+        reset_audio();
+        st = LoadAudioStream(48000, 16, 1);
+        UpdateAudioStream(st, pcm, 1024);
+        PlayAudioStream(st);
+        s_noop_calls = 0;
+        for (int i = 0; i < V2D_MIX_MAX_PROCESSORS + 1; i++)
+            AttachAudioStreamProcessor(st, proc_noop);
+        render(16);
+        CHECK(s_noop_calls == V2D_MIX_MAX_PROCESSORS);
+        DetachAudioStreamProcessor(st, proc_noop);
+        render(16);
+        CHECK(s_noop_calls == V2D_MIX_MAX_PROCESSORS);
+        UnloadAudioStream(st);
+
+        /* Mixed processor on stream + sound, then detach. */
+        reset_audio();
+        int16_t spcm[128];
+        for (int i = 0; i < 128; i++) spcm[i] = 1000;
+        Sound snd = LoadSoundFromWave(wave_view(spcm, 128, 48000, 1));
+        AudioStream st2 = LoadAudioStream(48000, 16, 2);
+        int16_t pcm2[1024 * 2];
+        for (int i = 0; i < 1024 * 2; i++) pcm2[i] = 1000;
+        UpdateAudioStream(st2, pcm2, 1024);
+        PlayAudioStream(st2);
+        render(40);
+        CHECK(s_out[39 * 2] == 707 && s_out[39 * 2 + 1] == 707);
+        AttachAudioMixedProcessor(proc_mixed_half);
+        render(40);
+        CHECK(s_out[39 * 2] == 354 && s_out[39 * 2 + 1] == 354);
+        DetachAudioMixedProcessor(proc_mixed_half);
+        render(40);
+        CHECK(s_out[39 * 2] == 707 && s_out[39 * 2 + 1] == 707);
+        UnloadAudioStream(st2);
+
+        reset_audio();
+        snd = LoadSoundFromWave(wave_view(spcm, 128, 48000, 1));
+        st2 = LoadAudioStream(48000, 16, 2);
+        UpdateAudioStream(st2, pcm2, 1024);
+        PlayAudioStream(st2);
+        PlaySound(snd);
+        AttachAudioMixedProcessor(proc_zero);
+        render(40);
+        for (int i = 0; i < 80; i++) CHECK(s_out[i] == 0);
+        DetachAudioMixedProcessor(proc_zero);
+        render(40);
+        int nz = 0;
+        for (int i = 0; i < 80; i++) nz += (s_out[i] != 0);
+        CHECK(nz > 0);
+        UnloadAudioStream(st2);
+        UnloadSound(snd);
+
+        /* Sound.stream processor support. */
+        reset_audio();
+        snd = LoadSoundFromWave(wave_view(spcm, 128, 48000, 1));
+        PlaySound(snd);
+        AttachAudioStreamProcessor(snd.stream, proc_half);
+        render(40);
+        CHECK(s_out[39 * 2] == 354);
+        DetachAudioStreamProcessor(snd.stream, proc_half);
+        render(40);
+        CHECK(s_out[39 * 2] == 707);
+        UnloadSound(snd);
+
+        /* music.stream processor via fixture WAV. */
+        reset_audio();
+        int fsize = 0;
+        char fpath[512];
+        snprintf(fpath, sizeof(fpath), "%s/music/tone48k_s16_mono.wav", V2D_FIXTURE_DIR);
+        unsigned char *fdata = LoadFileData(fpath, &fsize);
+        CHECK(fdata != NULL);
+        Music mus = LoadMusicStreamFromMemory(".wav", fdata, fsize);
+        __real_free(fdata);
+        CHECK(IsMusicValid(mus));
+        PlayMusicStream(mus);
+        render(1);
+        v2d__audio_music_service();
+        s_proc_calls = 0;
+        AttachAudioStreamProcessor(mus.stream, proc_zero);
+        render(64);
+        CHECK(s_proc_calls > 0);
+        for (int i = 0; i < 128; i++) CHECK(s_out[i] == 0);
+        DetachAudioStreamProcessor(mus.stream, proc_zero);
+        v2d__audio_music_service();
+        render(64);
+        int mnz = 0;
+        for (int i = 0; i < 128; i++) mnz += (s_out[i] != 0);
+        CHECK(mnz > 0);
+        UnloadMusicStream(mus);
+
+        /* Processor chain is cleared when its source slot is unloaded/reused. */
+        reset_audio();
+        s_proc_calls = 0;
+        st = LoadAudioStream(48000, 16, 1);
+        UpdateAudioStream(st, pcm, 1024);
+        PlayAudioStream(st);
+        AttachAudioStreamProcessor(st, proc_half);
+        render(40);
+        CHECK(s_out[39 * 2] == 354);
+        UnloadAudioStream(st);
+        AudioStream reused = LoadAudioStream(48000, 16, 1);
+        CHECK(IsAudioStreamValid(reused));
+        UpdateAudioStream(reused, pcm, 1024);
+        PlayAudioStream(reused);
+        render(40);
+        CHECK(s_out[39 * 2] == 707);
+        UnloadAudioStream(reused);
+
+        /* Zero-allocation render with callback + processor active. */
+        reset_audio();
+        s_cb_calls = 0;
+        AudioStream zc = LoadAudioStream(48000, 16, 1);
+        SetAudioStreamCallback(zc, cb_const_s16_mono);
+        AttachAudioStreamProcessor(zc, proc_half);
+        PlayAudioStream(zc);
+        s_alloc_calls = 0;
+        s_alloc_counting = 1;
+        v2d__audio_process_commands();
+        v2d__audio_render(s_out, 64);
+        s_alloc_counting = 0;
+        CHECK(s_alloc_calls == 0);
+        CHECK(s_out[39 * 2] == 354);
+        UnloadAudioStream(zc);
     }
 
     v2d__audio_core_shutdown();

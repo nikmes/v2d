@@ -67,6 +67,43 @@
   appends `min(frames, free)`; `StopAudioStream` kills the voice and resets positions so
   restart plays from frame 0; a starved playing stream outputs silence and counts
   underruns. Match generator rate to 48 kHz so the mixer step is 1.0. `[measured: v2d S13]`
+- **Stream formats & callbacks (LL-080):** support 8-bit unsigned, 16-bit signed and
+  32-bit float stream rings in native format; `UpdateAudioStream` copies native bytes.
+  `SetAudioStreamCallback` runs on the mixer thread and fills the ring in the stream's
+  own format/channels (chunks ≤512 frames, needed =
+  `ceil(frames*rate*pitch/48000)`), before the mixer renders; `NULL` returns to push mode
+  (`UpdateAudioStream` is ignored while a callback is set). Switching callbacks while
+  playing keeps ring/voice position; enabling while stopped resets it. Callbacks must not
+  allocate, lock, block or log. `[measured: host tests + fw 3.70 example]`
+- **Processor chains (LL-079):** raylib stream/mixed processors receive float32 stereo
+  interleaved frames (`frames*2` floats, ≤512-frame chunks), in attach order; source
+  processors run after format/rate conversion and before volume/pan, mixed processors on
+  the final mixed float buffer before S16 clamp. Publish chains from the main thread via
+  the SPSC audio command ring with bounded ack (`ctrl_ack`) so detach guarantees no later
+  invocation; keep fixed static caps (8/source, 8 mixed) so the mixer never allocates or
+  locks; clear a source's chain when its slot is freed (slot reuse would inherit stale
+  callbacks). Resolve source ids from tagged handles: sound=slot, music=128+slot,
+  stream=136+slot. Keep the direct int16 mixer path bit-exact when no processors exist
+  and all streams are S16. `[measured: host + fw 3.70]`
+- **Underrun counting (LL-081):** count a stream/music underrun only when the current
+  read index is missing (`idx >= write_pos`), not when only the interpolation lookahead
+  `idx+1` is absent. A callback stream filled with exactly `frames` samples per render
+  hits the lookahead boundary every buffer; counting it reports one spurious underrun per
+  render on clean audio (`stream_underruns=289` measured on hardware before the fix).
+  Hold the last available sample for interpolation when `idx+1` is missing.
+  `[measured: fw 3.70]`
+- **`UpdateSound` ordering (LL-082):** stop the sound's mixer voice with a synced command
+  (immediate voice clear + bounded ack) before copying new S16 frames into the shared
+  PCM group; aliases see the update, frame count/format are fixed and oversized
+  `frameCount` is clamped. `SetAudioPoolSize` is a documented no-op off PSP (fixed audio
+  block). `[measured: host + fw 3.70]`
+- **Wave conversions/export (LL-083):** 8u/16s/32f waves, 1–2 channels; `WaveFormat`
+  mirrors raylib's PSP reference (linear resample, `ceil` frame count, u8 `v*127+128`,
+  s16 `v*32767` truncation so 16→16 is not bit-identical, f32 clamp); `LoadWaveSamples`
+  normalizes `(u-128)/128`, `s/32768`, f32 raw; `ExportWave` writes WAV via `dr_wav`
+  memory write (PCM 8/16, IEEE float 32 tag 3) or raw via `SaveFileData`;
+  `ExportWaveAsCode` writes `WaveAsCode exporter v1.1` via `SaveFileText`.
+  `[measured: host golden + fw 3.70 export roundtrip]`
 - Streaming music: decoders memory-only (WAV/OGG/MP3/QOA; copy file once, 32 MiB cap);
   64 KiB ring per stream (max 4), 64-bit monotonic write/read positions, lock-free
   `epoch`/`epoch_ack` seek handshake; decode thread fills 4096-frame chunks and loops via

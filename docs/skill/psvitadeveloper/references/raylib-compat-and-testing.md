@@ -7,6 +7,17 @@
   (3D/shaders, desktop/mouse/window-manager, audio streams, font-data/text-in-image,
   image animations/filters). Generate `api.md` function tables from the header and enforce
   completeness with `check_api_docs.py` (every public function must be listed).
+- **Forward ledger (6.5-dev):** keep a vendored reference header and a generated
+  compatibility ledger categorized by area; add implemented rows with exact
+  signatures, params named as upstream when trivial, and a check that fails when the ledger
+  is stale (v2d: 630 baseline, 436 implemented / 194 absent after S15, Audio 67/67 = 100%,
+  24 superset helpers, 4 param-name-only differences). Treat the PSP-only additions
+  (`PSP_*`, `SetAudioPoolSize`) as absent/no-op rather than porting PSP APIs.
+  `[measured: v2d S14/S15]`
+- Wave/audio extras semantic traps: `WaveFormat` truncates 16-bit by 1 LSB, `GenImageText`
+  copies raw bytes, `SetAudioPoolSize` is a no-op off PSP, `UpdateSound` stops playback
+  then copies into shared PCM. Read the upstream source body, not only the signature,
+  before writing golden tests. `[measured: v2d S14/S15]`
 - Semantics come from the pinned source bodies, not signatures: e.g. raylib 6.2 has no
   `SetMusicLooping`, `ColorReplace`/`ColorFromInt` don't exist, `DrawRectangleRoundedLines`
   is 4-arg, collision point-rect includes left/top and excludes right/bottom, rect-rect

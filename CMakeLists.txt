@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(v2d VERSION 1.3.0 LANGUAGES C)
+project(v2d VERSION 1.4.0 LANGUAGES C)
 
 if(NOT DEFINED V2D_SOURCE_DIR)
     set(V2D_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "v2d source tree")
@@ -52,6 +52,7 @@ add_subdirectory(src)
 if(V2D_BUILD_EXAMPLES AND VITA)
     add_subdirectory(examples/hello_clear)
     add_subdirectory(examples/raylib_2d_gaps)
+    add_subdirectory(examples/raylib_audio_gaps)
     add_subdirectory(examples/hello_frame)
     add_subdirectory(examples/hello_pipeline)
     add_subdirectory(examples/shapes_basic_shapes)

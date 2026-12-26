@@ -9,6 +9,12 @@
 #define V2D_MUSIC_CMD_QUEUE 32u
 #define V2D_MUSIC_MAX_COMPRESSED (32u * 1024u * 1024u)
 
+enum {
+    V2D_SAMPLE_S16 = 0,
+    V2D_SAMPLE_U8 = 1,
+    V2D_SAMPLE_F32 = 2
+};
+
 /* Shared stream state between decode thread (producer), mixer (consumer) and main. */
 typedef struct V2dMusicShared {
     int16_t *ring;                 /* V2D_MUSIC_RING_BYTES in the audio block */
@@ -16,6 +22,7 @@ typedef struct V2dMusicShared {
     uint32_t rate;
     uint32_t total_frames;
     int channels;
+    int format;                    /* V2D_SAMPLE_* (ring element format) */
     volatile int state;            /* 0 stopped, 1 playing, 2 paused */
     volatile int looping;
     volatile int eof;

@@ -115,20 +115,46 @@ The first run compiles the fixed shader set and caches GXP files in
   (own playing/paused/volume/pitch/pan state, 1 slot, own mixer voice) that shares the
   source's decoded PCM — the PCM is freed when the last reference (`UnloadSound` /
   `UnloadSoundAlias`, either order) unloads. **AudioStream** (push model) supports up to
-  4 streams, 16-bit S16 mono/stereo at any sample rate (resampled linearly to 48 kHz in
-  the mixer), each with a power-of-two ring from the 4 MiB audio block sized
+  4 streams, 8/16/32-bit (U8/S16/F32) mono/stereo at any sample rate (resampled linearly
+  to 48 kHz in the mixer), each with a power-of-two ring from the 4 MiB audio block sized
   `next_pow2(max(4 * chunk, 4096))` frames where `chunk` is
   `SetAudioStreamBufferSizeDefault` (default 1024; 48 kHz stereo default = 4096 frames
-  = 16 KiB): `UpdateAudioStream` appends `min(frames, free)` frames,
+  = 16 KiB): `UpdateAudioStream` appends `min(frames, free)` native-format frames,
   `IsAudioStreamProcessed` is true when the ring has room for one chunk,
   `StopAudioStream` resets the ring/position and `PlayAudioStream` starts from frame 0
   with a 32-frame ramp; a starved playing stream outputs silence and counts an
-  underrun (`V2dAudioStats.stream_underruns`). Stream callbacks/processors, FLAC/XM/MOD
-  and wave editing are absent. Output is fixed at the Vita MAIN-port rate 48 kHz (the
-  device rejects 44.1 kHz on MAIN, `0x80260008`); sources at other rates are resampled
-  linearly in the mixer, so 44.1 kHz assets should be resampled to 48 kHz offline for
-  best fidelity. `v2d_audio_stats()` reports `clipped` (output samples that saturated
-  at full scale; summed voices are clamped, not normalised).
+  underrun (`V2dAudioStats.stream_underruns`). Output is fixed at the Vita MAIN-port rate
+  48 kHz (the device rejects 44.1 kHz on MAIN, `0x80260008`); sources at other rates are
+  resampled linearly in the mixer, so 44.1 kHz assets should be resampled to 48 kHz
+  offline for best fidelity. `v2d_audio_stats()` reports `clipped` (output samples that
+  saturated at full scale; summed voices are clamped, not normalised).
+- **Audio gaps (S15):** `Wave` data layouts follow raylib: 8-bit unsigned, 16-bit signed,
+  32-bit float, 1–2 channels. `WaveCopy` deep-copies, `WaveCrop` requires
+  `0 <= initFrame < finalFrame <= frameCount` and keeps `finalFrame - initFrame` frames,
+  `WaveFormat` converts 8/16/32-bit, 1/2 channels and sample rate (linear interpolation,
+  `outFrames = ceil(frameCount * newRate / oldRate)`, raylib clamp/truncation: u8
+  `v*127+128`, s16 `v*32767`, f32 clamped) and replaces the wave; `LoadWaveSamples`
+  returns float normalized samples (`(u-128)/128`, `s/32768`, f32 as-is), freed by
+  `UnloadWaveSamples`; `ExportWave` writes `.wav` (dr_wav: PCM 8/16, IEEE float 32) or
+  `.raw` via `SaveFileData`; `ExportWaveAsCode` writes `WaveAsCode exporter v1.1` text via
+  `SaveFileText`. `LoadSoundFromWave`/`IsWaveValid` remain S16-only. `UpdateSound` clamps
+  `frameCount` to the sound's frame count, stops that sound synchronously (mixer ack) and
+  copies S16 frames into the shared PCM group (aliases see the new data); format and
+  frame count are unchanged. `SetAudioPoolSize` is accepted and ignored: the 4 MiB audio
+  block is fixed at init (raylib 6.5-dev documents it as a no-op off PSP). Stream
+  `SetAudioStreamCallback` makes the mixer thread call `cb(buffer, frames)` in the stream's
+  native format/channels (≤512 frames per call, filling the ring) instead of ring pushes;
+  `cb == NULL` resumes ring playback. The callback runs on the audio mixer thread and must
+  not allocate, lock, block or log. Source processor chains
+  (`Attach/DetachAudioStreamProcessor`, up to 8 per source) accept `AudioStream`, `Music`
+  and `Sound` stream handles (resolved through their tagged handles), run in attach order
+  on a float32 stereo L/R buffer (≤512 frames) after format/rate conversion and before
+  volume/pan, and are applied on the mixer thread; mixed processors
+  (`Attach/DetachAudioMixedProcessor`, up to 8) run on the final float32 stereo mix before
+  S16 clamping. Detach removes all matching entries and waits for a mixer ack before
+  returning; processor chains are cleared when their slot is unloaded. With no processors
+  and all-S16 streams the direct mixer fast path is retained unchanged. FLAC/XM/MOD remain
+  absent.
 - **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
   touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors,
   clipboard and dropped files are absent. Physical mapping: CROSS=KEY_SPACE,
@@ -147,21 +173,22 @@ Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
 11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
 removals or signature changes) lives in the generated
-[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 422 shared (418 exact signatures,
-4 type-identical with only parameter-name differences), 208 absent, 24 superset helpers,
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 436 shared (432 exact signatures,
+4 type-identical with only parameter-name differences), 194 absent, 24 superset helpers,
 23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **446** (422 shared + 24 superset helpers: `Clamp`,
-  `Lerp`, `Vector2*`, `GetTextureWidth/Height`)
-- Deliberately absent: **197** (categorized below)
+- v2d `include/raylib.h` functions: **460** (436 shared with 6.5-dev + 24 superset
+  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 435 are also in
+  raylib 6.2 (`SetAudioPoolSize` is 6.5-dev only)
+- Deliberately absent: **184** (raylib 6.2, categorized below) / **194** against raylib
+  6.5-dev (184 + 9 `PSP_*` + `SetClipboardImage`)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
 **3D / shaders / VR** (100): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
-**Audio streams / wave editing** (13): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `LoadWaveSamples`, `SetAudioStreamCallback`, `UnloadWaveSamples`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
 **Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
 **Font-data / text-in-image helpers** (5): `FileTextFindIndex`, `FileTextReplace`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `UnloadFileText`
 **Image animations / heavy filters / hashing** (8): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`
@@ -328,10 +355,18 @@ above. Sections follow the header order.
 | `IsAudioDeviceReady` | `bool IsAudioDeviceReady(void);` |
 | `SetMasterVolume` | `void SetMasterVolume(float volume);` |
 | `GetMasterVolume` | `float GetMasterVolume(void);` |
+| `SetAudioPoolSize` | `void SetAudioPoolSize(unsigned int bytes);` |
 | `LoadWave` | `Wave LoadWave(const char *fileName);` |
 | `LoadWaveFromMemory` | `Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` |
 | `IsWaveValid` | `bool IsWaveValid(Wave wave);` |
 | `UnloadWave` | `void UnloadWave(Wave wave);` |
+| `WaveCopy` | `Wave WaveCopy(Wave wave);` |
+| `WaveCrop` | `void WaveCrop(Wave *wave, int initFrame, int finalFrame);` |
+| `WaveFormat` | `void WaveFormat(Wave *wave, int sampleRate, int sampleSize, int channels);` |
+| `LoadWaveSamples` | `float *LoadWaveSamples(Wave wave);` |
+| `UnloadWaveSamples` | `void UnloadWaveSamples(float *samples);` |
+| `ExportWave` | `bool ExportWave(Wave wave, const char *fileName);` |
+| `ExportWaveAsCode` | `bool ExportWaveAsCode(Wave wave, const char *fileName);` |
 | `LoadSound` | `Sound LoadSound(const char *fileName);` |
 | `LoadSoundFromWave` | `Sound LoadSoundFromWave(Wave wave);` |
 | `IsSoundValid` | `bool IsSoundValid(Sound sound);` |
@@ -346,6 +381,7 @@ above. Sections follow the header order.
 | `SetSoundVolume` | `void SetSoundVolume(Sound sound, float volume);` |
 | `SetSoundPitch` | `void SetSoundPitch(Sound sound, float pitch);` |
 | `SetSoundPan` | `void SetSoundPan(Sound sound, float pan);` |
+| `UpdateSound` | `void UpdateSound(Sound sound, const void *data, int frameCount);` |
 | `LoadMusicStream` | `Music LoadMusicStream(const char *fileName);` |
 | `LoadMusicStreamFromMemory` | `Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data, int dataSize);` |
 | `IsMusicValid` | `bool IsMusicValid(Music music);` |
@@ -376,6 +412,11 @@ above. Sections follow the header order.
 | `SetAudioStreamPitch` | `void SetAudioStreamPitch(AudioStream stream, float pitch);` |
 | `SetAudioStreamPan` | `void SetAudioStreamPan(AudioStream stream, float pan);` |
 | `SetAudioStreamBufferSizeDefault` | `void SetAudioStreamBufferSizeDefault(int size);` |
+| `SetAudioStreamCallback` | `void SetAudioStreamCallback(AudioStream stream, AudioCallback callback);` |
+| `AttachAudioStreamProcessor` | `void AttachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` |
+| `DetachAudioStreamProcessor` | `void DetachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` |
+| `AttachAudioMixedProcessor` | `void AttachAudioMixedProcessor(AudioCallback processor);` |
+| `DetachAudioMixedProcessor` | `void DetachAudioMixedProcessor(AudioCallback processor);` |
 ### Shapes
 
 | Function | Signature |
@@ -745,6 +786,9 @@ above. Sections follow the header order.
 - Native examples: `native_bunnymark` (`v2d_draw_sprites`, `v2d_stats`),
   `native_atlas` (`v2d_atlas_*`), `native_text_layout` (`DrawTextPro`,
   `DrawTextCodepoints`, `MeasureTextCodepoints`, readback + screenshot).
+- Gap verification examples: `raylib_2d_gaps` (S14: 22 surface functions, probes and
+  exports) and `raylib_audio_gaps` (S15: wave ops/exports, `UpdateSound`, callback tone,
+  stream/mixed processors, stats log).
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).

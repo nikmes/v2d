@@ -17,17 +17,17 @@
 | Metric | Count |
 |---|---:|
 | raylib 6.5-dev RLAPI functions | 630 |
-| Declared in v2d `include/raylib.h` | 446 |
-| Implemented with matching signature | 422 |
-| — exact signature including parameter names | 418 |
+| Declared in v2d `include/raylib.h` | 460 |
+| Implemented with matching signature | 436 |
+| — exact signature including parameter names | 432 |
 | — identical types, parameter names differ | 4 |
 | — type mismatch | 0 |
-| Absent | 208 |
+| Absent | 194 |
 | v2d superset helpers (not in raylib baseline) | 24 |
 | `include/v2d.h` extension functions | 23 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 469 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 483 |
 
-Coverage of all raylib 6.5-dev functions: **422/630 (67.0%)**.
+Coverage of all raylib 6.5-dev functions: **436/630 (69.2%)**.
 
 ## Coverage by category
 
@@ -35,7 +35,7 @@ Coverage of all raylib 6.5-dev functions: **422/630 (67.0%)**.
 |---|---:|---:|---:|---:|
 | 2D drawing / shapes / camera | 89 | 89 | 0 | 100.0% |
 | 3D / shaders / VR / automation | 106 | 0 | 106 | 0.0% |
-| Audio | 67 | 53 | 14 | 79.1% |
+| Audio | 67 | 67 | 0 | 100.0% |
 | Core / files / system | 72 | 39 | 33 | 54.2% |
 | PSP platform / renderer (6.5-dev) | 9 | 0 | 9 | 0.0% |
 | Text / fonts | 59 | 59 | 0 | 100.0% |
@@ -49,14 +49,14 @@ Coverage of all raylib 6.5-dev functions: **422/630 (67.0%)**.
 | New in 6.5-dev | 11 | `PSP_ClearDepthRegion`, `PSP_FramebufferHash`, `PSP_GetResidencyStats`, `PSP_GetTextureFormat`, `PSP_LoadTextureCooked`, `PSP_SetDepthBias`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_SinCos`, `SetAudioPoolSize`, `SetClipboardImage` |
 | Removed in 6.5-dev | 0 | — |
 | Signature changed | 0 | — |
-| New functions already implemented in v2d | 0 | — |
+| New functions already implemented in v2d | 1 | `SetAudioPoolSize` |
 
 ## Types (structs/typedefs)
 
 - Shared 2D types/typedefs with matching names: **29**
 - Baseline types absent in v2d (**27**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `FilePathList`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
 
-## Absent functions (208)
+## Absent functions (194)
 
 These are the implementation backlog; each row is one baseline function with its
 exact raylib signature. Moving one to "Implemented" means declaring and implementing
@@ -173,25 +173,6 @@ it with that signature and regenerating this ledger.
 | `UpdateModelAnimationEx` | `void UpdateModelAnimationEx(Model model, ModelAnimation animA, float frameA, ModelAnimation animB, float frameB, float blend);` |
 | `UploadMesh` | `void UploadMesh(Mesh *mesh, bool dynamic);` |
 
-### Audio (14)
-
-| Function | raylib signature |
-|---|---|
-| `AttachAudioMixedProcessor` | `void AttachAudioMixedProcessor(AudioCallback processor);` |
-| `AttachAudioStreamProcessor` | `void AttachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` |
-| `DetachAudioMixedProcessor` | `void DetachAudioMixedProcessor(AudioCallback processor);` |
-| `DetachAudioStreamProcessor` | `void DetachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` |
-| `ExportWave` | `bool ExportWave(Wave wave, const char *fileName);` |
-| `ExportWaveAsCode` | `bool ExportWaveAsCode(Wave wave, const char *fileName);` |
-| `LoadWaveSamples` | `float *LoadWaveSamples(Wave wave);` |
-| `SetAudioPoolSize` | `void SetAudioPoolSize(unsigned int bytes);` |
-| `SetAudioStreamCallback` | `void SetAudioStreamCallback(AudioStream stream, AudioCallback callback);` |
-| `UnloadWaveSamples` | `void UnloadWaveSamples(float *samples);` |
-| `UpdateSound` | `void UpdateSound(Sound sound, const void *data, int frameCount);` |
-| `WaveCopy` | `Wave WaveCopy(Wave wave);` |
-| `WaveCrop` | `void WaveCrop(Wave *wave, int initFrame, int finalFrame);` |
-| `WaveFormat` | `void WaveFormat(Wave *wave, int sampleRate, int sampleSize, int channels);` |
-
 ### Core / files / system (33)
 
 | Function | raylib signature |
@@ -295,10 +276,12 @@ it with that signature and regenerating this ledger.
 | `SetWindowSize` | `void SetWindowSize(int width, int height);` |
 | `ShowCursor` | `void ShowCursor(void);` |
 
-## Implemented functions (422)
+## Implemented functions (436)
 
 | Function | v2d signature | Match |
 |---|---|---|
+| `AttachAudioMixedProcessor` | `void AttachAudioMixedProcessor(AudioCallback processor);` | exact |
+| `AttachAudioStreamProcessor` | `void AttachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` | exact |
 | `BeginBlendMode` | `void BeginBlendMode(int mode);` | exact |
 | `BeginDrawing` | `void BeginDrawing(void);` | exact |
 | `BeginMode2D` | `void BeginMode2D(Camera2D camera);` | exact |
@@ -331,6 +314,8 @@ it with that signature and regenerating this ledger.
 | `ColorTint` | `Color ColorTint(Color color, Color tint);` | exact |
 | `ColorToHSV` | `Vector3 ColorToHSV(Color color);` | exact |
 | `ColorToInt` | `int ColorToInt(Color color);` | exact |
+| `DetachAudioMixedProcessor` | `void DetachAudioMixedProcessor(AudioCallback processor);` | exact |
+| `DetachAudioStreamProcessor` | `void DetachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` | exact |
 | `DirectoryExists` | `bool DirectoryExists(const char *dirPath);` | exact |
 | `DrawCircle` | `void DrawCircle(int centerX, int centerY, float radius, Color color);` | exact |
 | `DrawCircleGradient` | `void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer);` | exact |
@@ -409,6 +394,8 @@ it with that signature and regenerating this ledger.
 | `ExportImage` | `bool ExportImage(Image image, const char *fileName);` | exact |
 | `ExportImageAsCode` | `bool ExportImageAsCode(Image image, const char *fileName);` | exact |
 | `ExportImageToMemory` | `unsigned char *ExportImageToMemory(Image image, const char *fileType, int *fileSize);` | exact |
+| `ExportWave` | `bool ExportWave(Wave wave, const char *fileName);` | exact |
+| `ExportWaveAsCode` | `bool ExportWaveAsCode(Wave wave, const char *fileName);` | exact |
 | `Fade` | `Color Fade(Color color, float alpha);` | exact |
 | `FileCopy` | `int FileCopy(const char *srcPath, const char *dstPath);` | exact |
 | `FileExists` | `bool FileExists(const char *fileName);` | exact |
@@ -619,6 +606,7 @@ it with that signature and regenerating this ledger.
 | `LoadUTF8` | `char *LoadUTF8(const int *codepoints, int length);` | exact |
 | `LoadWave` | `Wave LoadWave(const char *fileName);` | exact |
 | `LoadWaveFromMemory` | `Wave LoadWaveFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` | exact |
+| `LoadWaveSamples` | `float *LoadWaveSamples(Wave wave);` | exact |
 | `MakeDirectory` | `int MakeDirectory(const char *dirPath);` | exact |
 | `MaximizeWindow` | `void MaximizeWindow(void);` | exact |
 | `MeasureText` | `int MeasureText(const char *text, int fontSize);` | exact |
@@ -642,7 +630,9 @@ it with that signature and regenerating this ledger.
 | `SaveFileData` | `bool SaveFileData(const char *fileName, const void *data, int dataSize);` | exact |
 | `SaveFileText` | `bool SaveFileText(const char *fileName, const char *text);` | exact |
 | `SeekMusicStream` | `void SeekMusicStream(Music music, float position);` | exact |
+| `SetAudioPoolSize` | `void SetAudioPoolSize(unsigned int bytes);` | exact |
 | `SetAudioStreamBufferSizeDefault` | `void SetAudioStreamBufferSizeDefault(int size);` | exact |
+| `SetAudioStreamCallback` | `void SetAudioStreamCallback(AudioStream stream, AudioCallback callback);` | exact |
 | `SetAudioStreamPan` | `void SetAudioStreamPan(AudioStream stream, float pan);` | exact |
 | `SetAudioStreamPitch` | `void SetAudioStreamPitch(AudioStream stream, float pitch);` | exact |
 | `SetAudioStreamVolume` | `void SetAudioStreamVolume(AudioStream stream, float volume);` | exact |
@@ -715,11 +705,16 @@ it with that signature and regenerating this ledger.
 | `UnloadTexture` | `void UnloadTexture(Texture2D texture);` | exact |
 | `UnloadUTF8` | `void UnloadUTF8(char *text);` | exact |
 | `UnloadWave` | `void UnloadWave(Wave wave);` | exact |
+| `UnloadWaveSamples` | `void UnloadWaveSamples(float *samples);` | exact |
 | `UpdateAudioStream` | `void UpdateAudioStream(AudioStream stream, const void *data, int frameCount);` | exact |
 | `UpdateMusicStream` | `void UpdateMusicStream(Music music);` | exact |
+| `UpdateSound` | `void UpdateSound(Sound sound, const void *data, int frameCount);` | exact |
 | `UpdateTexture` | `void UpdateTexture(Texture2D texture, const void *pixels);` | exact |
 | `UpdateTextureRec` | `void UpdateTextureRec(Texture2D texture, Rectangle rec, const void *pixels);` | exact |
 | `WaitTime` | `void WaitTime(double seconds);` | exact |
+| `WaveCopy` | `Wave WaveCopy(Wave wave);` | exact |
+| `WaveCrop` | `void WaveCrop(Wave *wave, int initFrame, int finalFrame);` | exact |
+| `WaveFormat` | `void WaveFormat(Wave *wave, int sampleRate, int sampleSize, int channels);` | exact |
 | `WindowShouldClose` | `bool WindowShouldClose(void);` | exact |
 
 ## v2d superset helpers (24) — not in raylib 6.5-dev
