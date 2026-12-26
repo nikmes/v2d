@@ -303,6 +303,61 @@ void SetWindowTitle(const char *title)
     s_window_title[sizeof(s_window_title) - 1] = '\0';
 }
 
+void SetWindowPosition(int x, int y)
+{
+    (void)x;
+    (void)y;
+    window_noop_log("SetWindowPosition");
+}
+
+void SetWindowMonitor(int monitor)
+{
+    (void)monitor;
+    window_noop_log("SetWindowMonitor");
+}
+
+void SetWindowMinSize(int width, int height)
+{
+    (void)width;
+    (void)height;
+    window_noop_log("SetWindowMinSize");
+}
+
+void SetWindowMaxSize(int width, int height)
+{
+    (void)width;
+    (void)height;
+    window_noop_log("SetWindowMaxSize");
+}
+
+void SetWindowSize(int width, int height)
+{
+    (void)width;
+    (void)height;
+    window_noop_log("SetWindowSize");
+}
+
+void SetWindowOpacity(float opacity)
+{
+    (void)opacity;
+    window_noop_log("SetWindowOpacity");
+}
+
+void SetWindowFocused(void)
+{
+    s_window_flags &= ~FLAG_WINDOW_UNFOCUSED;
+}
+
+void EnableEventWaiting(void)
+{
+    window_noop_log("EnableEventWaiting");
+}
+
+void DisableEventWaiting(void)
+{
+    window_noop_log("DisableEventWaiting");
+}
+
 void SetWindowIcon(Image image)
 {
     (void)image;

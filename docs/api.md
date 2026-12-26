@@ -196,6 +196,40 @@ The first run compiles the fixed shader set and caches GXP files in
   that URL opening is unsupported on PS Vita; `SwapScreenBuffer` is a no-op (logged once)
   because `EndDrawing` performs the display submit/flip (manual frame control is not
   supported).
+- **Window/input/desktop gaps (S17):** input helpers: `IsKeyPressedRepeat` is a
+  deterministic core repeat flag (0.5 s delay, 0.1 s interval measured from input
+  timestamps, frame-edge, released resets); `GetCharPressed` pops a 16-entry queue filled
+  on key presses (`KEY_SPACE`→`' '`, `KEY_A..KEY_Z`→lowercase, digits; no repeats or
+  control keys; returns 0 empty; no on-screen keyboard/IME); `GetKeyName` returns static
+  lowercase names (`"space"`, `"a"`, `"left shift"`, `"kp 1"`, ...; `KEY_NULL`/unknown →
+  `""`); `SetGamepadMappings` ignores mappings with one DEBUG log and returns 0;
+  `SetGamepadVibration` clamps motors 0..1, ignores internal gamepad 0 (no actuator),
+  maps paired gamepads 1..3 to `sceCtrlSetActuator` (left→large, right→small) and stops
+  the motors after `duration` seconds checked in the input update (0 stops immediately).
+  **Virtual mouse:** front touch index 0/1/2 maps to `MOUSE_BUTTON_LEFT`/`RIGHT`/`MIDDLE`
+  (rear touch excluded); position follows front touch 0 in 960×544 screen coordinates and
+  retains its last value when released (initial `{0,0}`; `SetMousePosition` resets
+  current/previous); `GetMousePosition = (current + offset) * scale`, `GetMouseDelta =
+  (current - previous) * scale`, mouse wheel is always 0; invalid button indices return
+  false. Cursor state defaults visible/unlocked; `Show/HideCursor`, `Enable/DisableCursor`
+  toggle hidden/locked state, `IsCursorOnScreen` is true when the reported position is
+  inside `0..959 × 0..543`, `SetMouseCursor` stores the enum (no visual cursor is drawn).
+  **Clipboard:** in-process only (VitaSDK exposes no system clipboard): `SetClipboardText`
+  caps at 64 KiB (truncates with warning), NULL/empty clears, `GetClipboardText` returns a
+  stable pointer or `""`; `SetClipboardImage` accepts valid RGBA8 images up to 16 MiB and
+  stores a deep copy, `GetClipboardImage` returns a deep copy (zero image when empty) that
+  the caller frees with `UnloadImage`; main-thread only. **Gestures:** raylib `rgestures`
+  state machine over the first two front touch points (normalized to 0..1, time from input
+  timestamps): default enabled flags `0x3FF` (all gestures); `IsGestureDetected(g)` uses
+  raylib's equality check `(enabled & current) == g`; `GetGestureDetected` returns
+  `enabled & current`; TAP/DOUBLETAP/SWIPE clear on the next frame, DRAG/HOLD/PINCH persist
+  until touch up; `GetGestureHoldDuration` is non-zero only while HOLD, drag/pinch
+  vector+angle getters report current touch geometry; thresholds match raylib 6.5-dev
+  (tap 0.3 s, hold 0.6 s, drag 0.3 s/0.005, swipe 0.015 & 0.2 force, pinch 0.005). **Window
+  stubs:** `SetWindowSize/Position/MinSize/MaxSize/Monitor/Opacity` and
+  `Enable/DisableEventWaiting` are no-ops on the fixed 960×544 display (one INFO log);
+  `SetWindowFocused` clears `FLAG_WINDOW_UNFOCUSED`. Physical vibration on paired PS TV
+  controllers and touch gestures/virtual mouse are manual hardware checklist items.
 - **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
   touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors and
   clipboard are absent; dropped-file APIs are empty stubs (no Vita window drag-and-drop).
@@ -215,26 +249,23 @@ Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
 11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
 removals or signature changes) lives in the generated
-[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 469 shared (465 exact signatures,
-4 type-identical with only parameter-name differences), 161 absent, 24 superset helpers,
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 515 shared (511 exact signatures,
+4 type-identical with only parameter-name differences), 115 absent, 24 superset helpers,
 23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **493** (469 shared with 6.5-dev + 24 superset
-  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 468 are also in
-  raylib 6.2 (`SetAudioPoolSize` is 6.5-dev only)
-- Deliberately absent: **151** (raylib 6.2, categorized below) / **161** against raylib
-  6.5-dev (151 + 9 `PSP_*` + `SetClipboardImage`)
+- v2d `include/raylib.h` functions: **539** (515 shared with 6.5-dev + 24 superset
+  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 513 are also in
+  raylib 6.2 (`SetAudioPoolSize` and `SetClipboardImage` are 6.5-dev only)
+- Deliberately absent: **106** (raylib 6.2, 3D only, categorized below) / **115** against
+  raylib 6.5-dev (106 + 9 `PSP_*`)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
 **3D / shaders / VR / automation** (106): `BeginMode3D`, `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionBoxes`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCircle3D`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetCameraMatrix`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
-**Window / input / desktop** (45): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`
 **PSP platform / renderer** (9, raylib 6.5-dev only): `PSP_ClearDepthRegion`, `PSP_FramebufferHash`, `PSP_GetResidencyStats`, `PSP_GetTextureFormat`, `PSP_LoadTextureCooked`, `PSP_SetDepthBias`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_SinCos`
-**Added in 6.5-dev** (1): `SetClipboardImage`
-
 ## Function reference (implemented)
 
 Signatures are copied from `include/raylib.h`; semantics follow raylib 6.2 unless noted
@@ -370,15 +401,33 @@ above. Sections follow the header order.
 | `MeasureTextEx` | `Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing);` |
 | `SetTextLineSpacing` | `void SetTextLineSpacing(int spacing);` |
 | `TextFormat` | `const char * TextFormat(const char *text, ...);` |
+### Clipboard and cursor
+
+| Function | Signature |
+|---|---|
+| `SetClipboardText` | `void SetClipboardText(const char *text);` |
+| `GetClipboardText` | `const char * GetClipboardText(void);` |
+| `SetClipboardImage` | `bool SetClipboardImage(Image image);` |
+| `GetClipboardImage` | `Image GetClipboardImage(void);` |
+| `ShowCursor` | `void ShowCursor(void);` |
+| `HideCursor` | `void HideCursor(void);` |
+| `IsCursorHidden` | `bool IsCursorHidden(void);` |
+| `EnableCursor` | `void EnableCursor(void);` |
+| `DisableCursor` | `void DisableCursor(void);` |
+| `IsCursorOnScreen` | `bool IsCursorOnScreen(void);` |
+
 ### Input: keyboard-equivalent keys, gamepad and touch
 
 | Function | Signature |
 |---|---|
 | `IsKeyPressed` | `bool IsKeyPressed(int key);` |
+| `IsKeyPressedRepeat` | `bool IsKeyPressedRepeat(int key);` |
 | `IsKeyDown` | `bool IsKeyDown(int key);` |
 | `IsKeyReleased` | `bool IsKeyReleased(int key);` |
 | `IsKeyUp` | `bool IsKeyUp(int key);` |
 | `GetKeyPressed` | `int GetKeyPressed(void);` |
+| `GetCharPressed` | `int GetCharPressed(void);` |
+| `GetKeyName` | `const char *GetKeyName(int key);` |
 | `SetExitKey` | `void SetExitKey(int key);` |
 | `PollInputEvents` | `void PollInputEvents(void);` |
 | `IsGamepadAvailable` | `bool IsGamepadAvailable(int gamepad);` |
@@ -390,11 +439,35 @@ above. Sections follow the header order.
 | `GetGamepadButtonPressed` | `int GetGamepadButtonPressed(void);` |
 | `GetGamepadAxisCount` | `int GetGamepadAxisCount(int gamepad);` |
 | `GetGamepadAxisMovement` | `float GetGamepadAxisMovement(int gamepad, int axis);` |
+| `SetGamepadMappings` | `int SetGamepadMappings(const char *mappings);` |
+| `SetGamepadVibration` | `void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration);` |
+| `IsMouseButtonPressed` | `bool IsMouseButtonPressed(int button);` |
+| `IsMouseButtonDown` | `bool IsMouseButtonDown(int button);` |
+| `IsMouseButtonReleased` | `bool IsMouseButtonReleased(int button);` |
+| `IsMouseButtonUp` | `bool IsMouseButtonUp(int button);` |
+| `GetMouseX` | `int GetMouseX(void);` |
+| `GetMouseY` | `int GetMouseY(void);` |
+| `GetMousePosition` | `Vector2 GetMousePosition(void);` |
+| `GetMouseDelta` | `Vector2 GetMouseDelta(void);` |
+| `SetMousePosition` | `void SetMousePosition(int x, int y);` |
+| `SetMouseOffset` | `void SetMouseOffset(int offsetX, int offsetY);` |
+| `SetMouseScale` | `void SetMouseScale(float scaleX, float scaleY);` |
+| `GetMouseWheelMove` | `float GetMouseWheelMove(void);` |
+| `GetMouseWheelMoveV` | `Vector2 GetMouseWheelMoveV(void);` |
+| `SetMouseCursor` | `void SetMouseCursor(int cursor);` |
 | `GetTouchX` | `int GetTouchX(void);` |
 | `GetTouchY` | `int GetTouchY(void);` |
 | `GetTouchPosition` | `Vector2 GetTouchPosition(int index);` |
 | `GetTouchPointId` | `int GetTouchPointId(int index);` |
 | `GetTouchPointCount` | `int GetTouchPointCount(void);` |
+| `SetGesturesEnabled` | `void SetGesturesEnabled(unsigned int flags);` |
+| `IsGestureDetected` | `bool IsGestureDetected(unsigned int gesture);` |
+| `GetGestureDetected` | `int GetGestureDetected(void);` |
+| `GetGestureHoldDuration` | `float GetGestureHoldDuration(void);` |
+| `GetGestureDragVector` | `Vector2 GetGestureDragVector(void);` |
+| `GetGestureDragAngle` | `float GetGestureDragAngle(void);` |
+| `GetGesturePinchVector` | `Vector2 GetGesturePinchVector(void);` |
+| `GetGesturePinchAngle` | `float GetGesturePinchAngle(void);` |
 ### Audio: device, waves and sounds
 
 | Function | Signature |
@@ -738,6 +811,15 @@ above. Sections follow the header order.
 | `GetWindowScaleDPI` | `Vector2 GetWindowScaleDPI(void);` |
 | `GetWindowPosition` | `Vector2 GetWindowPosition(void);` |
 | `SetWindowTitle` | `void SetWindowTitle(const char *title);` |
+| `SetWindowPosition` | `void SetWindowPosition(int x, int y);` |
+| `SetWindowMonitor` | `void SetWindowMonitor(int monitor);` |
+| `SetWindowMinSize` | `void SetWindowMinSize(int width, int height);` |
+| `SetWindowMaxSize` | `void SetWindowMaxSize(int width, int height);` |
+| `SetWindowSize` | `void SetWindowSize(int width, int height);` |
+| `SetWindowOpacity` | `void SetWindowOpacity(float opacity);` |
+| `SetWindowFocused` | `void SetWindowFocused(void);` |
+| `EnableEventWaiting` | `void EnableEventWaiting(void);` |
+| `DisableEventWaiting` | `void DisableEventWaiting(void);` |
 | `SetWindowIcon` | `void SetWindowIcon(Image image);` |
 | `SetWindowIcons` | `void SetWindowIcons(Image *images, int count);` |
 | `MinimizeWindow` | `void MinimizeWindow(void);` |
@@ -867,9 +949,10 @@ above. Sections follow the header order.
   `DrawTextCodepoints`, `MeasureTextCodepoints`, readback + screenshot).
 - Gap verification examples: `raylib_2d_gaps` (S14: 22 surface functions, probes and
   exports), `raylib_audio_gaps` (S15: wave ops/exports, `UpdateSound`, callback tone,
-  stream/mixed processors, stats log) and `raylib_core_gaps` (S16: hashes/DEFLATE/Base64,
+  stream/mixed processors, stats log) `raylib_core_gaps` (S16: hashes/DEFLATE/Base64,
   data-as-code, file text/path helpers, virtual cwd, callbacks, app0/ux0 directory scans,
-  modtime, stubs).
+  modtime, stubs) and `raylib_input_gaps` (S17: input helpers, virtual mouse/cursor,
+  clipboard, gestures, window stubs, live input HUD).
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).

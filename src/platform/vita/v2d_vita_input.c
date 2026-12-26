@@ -259,3 +259,23 @@ void PollInputEvents(void)
 {
     v2d__vita_input_poll();
 }
+
+void v2d__platform_set_vibration(int port, int small, int large)
+{
+    SceCtrlActuator act;
+    memset(&act, 0, sizeof(act));
+    if (small < 0) small = 0;
+    if (small > 255) small = 255;
+    if (large < 0) large = 0;
+    if (large > 255) large = 255;
+    act.small = (unsigned char)small;
+    act.large = (unsigned char)large;
+    int r = sceCtrlSetActuator(port, &act);
+    if (r < 0) {
+        static int logged;
+        if (!logged) {
+            logged = 1;
+            TraceLog(LOG_DEBUG, "INPUT: sceCtrlSetActuator(%d) failed 0x%08X", port, (unsigned)r);
+        }
+    }
+}

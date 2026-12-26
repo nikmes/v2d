@@ -1617,3 +1617,85 @@ PS Vita (no browser), `SwapScreenBuffer` is a logged no-op because `EndDrawing` 
 `callback_cleared_builtin`, `dropped_files`, `dropped_list`, `platform_stubs` PASS, and the
 example log shows the OpenURL warning and one SwapScreenBuffer INFO. **Action:**
 `v2d_vita_file.c`, `v2d_file_utils.c`.
+
+### LL-089 — Virtual mouse from front touch on a pad-only handheld
+
+Raylib maps touch points to mouse buttons by touch index; v2d follows the same rule on the
+front panel: touch index 0/1/2 → `MOUSE_BUTTON_LEFT`/`RIGHT`/`MIDDLE`, front touch 0 drives
+`mouse_pos` in 960×544 coordinates, and rear touches are excluded. When no front touch is
+active the last position is retained (initial `{0,0}`); `SetMousePosition` sets current and
+previous together so delta is 0. `GetMousePosition` is `(current + offset) * scale`,
+`GetMouseDelta` is `(current - previous) * scale` (offset cancels), and the wheel always
+reports 0. Mouse button/previous-button state is snapshotted at frame begin (like key
+edges) so repeated polls in one frame keep edges stable. Invalid button indices return
+false for Down/Pressed/Released/Up. Cursor APIs are state-only because no OS pointer is
+drawn: `Show/HideCursor` toggle hidden, `DisableCursor` hides+locks, `EnableCursor`
+unlocks+shows, `IsCursorOnScreen` tests the reported position against `0..959 × 0..543`,
+and `SetMouseCursor` stores the clamped enum. **Evidence:** host `test_input_extras`
+virtual-mouse/cursor block (touch position/delta/edges, 3-finger buttons, release retain,
+offset/scale, SetMousePosition, cursor states); hardware `mouse_*`, `cursor_*` PASS.
+**Action:** `v2d_input.c`.
+
+### LL-090 — Touch gesture state machine: thresholds, timestamps and touch-up position
+
+`v2d_gestures.c` implements raylib 6.5-dev's `rgestures.h` state machine over the first two
+front touch points (normalized by 960×544) with time supplied from `raw.timestamp_us / 1e6`
+so host tests can feed synthetic frame times; default `enabledFlags` is `0x3FF` (all
+gestures). Thresholds are copied verbatim: tap/hold 0.3/0.6 s, double-tap 0.3 s & 0.03
+range, drag 0.3 s & 0.005 movement/0.015 distance, swipe 0.2 intensity, pinch 0.005.
+`IsGestureDetected(g)` uses raylib's equality quirk `(enabled & current) == g`, while
+`GetGestureDetected` returns `enabled & current`; TAP/DOUBLETAP/SWIPE reset on the next
+frame, DRAG/HOLD/PINCH persist until touch up. **Pitfall found in testing:** on the touch-up
+frame the live touch arrays are empty; zeroing gesture positions there makes the up
+position `(0,0)` and every tap look like a swipe. Keep the last positions when
+`pointCount == 0` (raylib's `currentPosition` likewise retains its last value). Pinch
+tracks the two-point positions from pinch start (no per-frame `previousPosition` update,
+matching the reference) and requires ≥0.005 movement before reporting IN/OUT.
+**Evidence:** host `test_input_extras` gesture block (tap, double-tap, hold duration, drag
+vector, swipe right/up, pinch in/out, flags gating, next-frame reset); hardware
+`gesture_*` PASS with live HUD/manual touch checklist. **Action:** `v2d_gestures.c`.
+
+### LL-091 — Key repeat, char queue and key names on a pad-only device
+
+`IsKeyPressedRepeat` uses deterministic core state: on initial key press set
+`next = timestamp + 500 ms`; while held fire a frame-edge repeat flag when
+`timestamp >= next` and set `next = timestamp + 100 ms`; release resets. Flags clear every
+input update, like `IsKeyPressed`. `GetCharPressed` fills a separate 16-entry char queue
+from key-press events (space, lowercase `A–Z`, digits; controls ignored; no repeat chars)
+and pops one char per call; because both key and char queues rebuild per poll, callers must
+consume them before the next poll. `GetKeyName` is a static lowercase lookup table
+(`"space"`, `"a"`, `"left shift"`, `"kp 1"`, ...) returning `""` for `KEY_NULL`/unknown,
+with no logging. `SetGamepadMappings` ignores mappings with one DEBUG log and returns 0
+(fixed Vita mapping). There is no on-screen keyboard; full text entry needs custom UI or
+future `sceIme`. **Evidence:** host `test_input_extras` repeat timing/char/key-name block;
+hardware `key_name`, `key_repeat_idle`, `char_empty`, `gamepad_mappings` PASS.
+**Action:** `v2d_input.c`.
+
+### LL-092 — In-process clipboard: caps, deep copies and ownership
+
+VitaSDK has no public system clipboard API, so `v2d_clipboard.c` keeps an in-process
+clipboard (main-thread only). `SetClipboardText` copies into `MemAlloc`, caps at 64 KiB
+(truncates with a warning), NULL/empty clears; `GetClipboardText` returns a stable pointer
+or `""` (never NULL) until the next set. `SetClipboardImage` validates `IsImageValid`
+(RGBA8), rejects pixel data over 16 MiB via `GetPixelDataSize` without copying, and stores
+an `ImageCopy`; `GetClipboardImage` returns a fresh `ImageCopy` (zero `Image` when empty)
+that the caller frees with `UnloadImage`. Deep copies on both sides make mutations of the
+source or returned image independent. **Evidence:** host `test_input_extras` clipboard
+block (text copy/clear/64 KiB clamp, image valid/empty/copy independence/oversize
+rejection); hardware `clipboard_*` PASS. **Action:** `v2d_clipboard.c`.
+
+### LL-093 — Vibration via paired controllers and fixed-display window stubs
+
+`SetGamepadVibration` clamps motors 0..1; gamepad 0 (internal pad, no actuator) is a no-op;
+paired gamepads 1..3 call weak `v2d__platform_set_vibration(port, small, large)`, which the
+Vita input layer implements with `sceCtrlSetActuator` (left→large, right→small, 0..255).
+Duration > 0 stores an expiry checked in `v2d__input_update` (sends 0,0 once elapsed);
+duration <= 0 stops immediately; invalid gamepads are ignored. The weak hook lets host
+tests capture calls. Window/event APIs on the fixed 960×544 display are documented no-ops
+using `window_noop_log` (`SetWindowSize/Position/MinSize/MaxSize/Monitor/Opacity`,
+`Enable/DisableEventWaiting`); `SetWindowFocused` clears `FLAG_WINDOW_UNFOCUSED` so
+`IsWindowFocused` reflects it. Physical vibration on PS TV + DualShock is untested on the
+PCH-1000; the internal pad cannot vibrate. **Evidence:** host `test_input_extras` vibration
+hook capture/clamp/expiry; hardware `vibration_callable`, `window_fixed_screen` PASS and
+single `WINDOW: SetWindowSize is a no-op on the fixed 960x544 PS Vita screen` log.
+**Action:** `v2d_input.c`, `v2d_vita_input.c`, `v2d_vita_window.c`.

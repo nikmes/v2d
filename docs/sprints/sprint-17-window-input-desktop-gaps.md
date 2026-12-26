@@ -1,6 +1,6 @@
 # Sprint 17 — Window / input / desktop gaps: touch gestures, virtual mouse, clipboard, input helpers and stubs
 
-> Status: planned (2026-12-26) · Depends on: S16 (v1.5.0) · Deliverable: the remaining 46
+> Status: done (2026-12-26) · Depends on: S16 (v1.5.0) · Deliverable: the remaining 46
 > raylib 6.5-dev functions in the **Window / input / desktop** ledger area — real
 > touch/mouse emulation, gestures, clipboard and input helpers; documented compatibility
 > stubs for window/cursor APIs — host tests + hardware evidence, ledger regenerated
@@ -261,18 +261,48 @@ Vita pad/touch snapshot and fixed 960×544 display.
   README, lessons LL-089+, recipe `raylib-window-input-desktop-gaps.md`, skill refs +
   `install_skill.sh`, `check_release.sh` green (29 tests, 46 VPKs), annotated tag `v1.6`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `08cacd4` (v1.5.0 + S17 plan):
+- **Header/protocol:** all 46 signatures copied from
+  `third_party/raylib_ref/raylib-6.5-dev.h`; adding declarations plus `MouseButton`/
+  `MouseCursor`/`Gesture` enums and `MOUSE_*` macros made the ledger report 515/630
+  implemented / 115 absent / 0 type mismatches with no bodies yet (Window/input/desktop
+  57/103 → 103/103 declared, absent types 26 → 23).
+- **Input core:** `v2d__input_update` already receives `raw.timestamp_us` (platform
+  process-time microseconds) and host tests inject raw pad/touch snapshots through the
+  same function, so key-repeat timers, gesture time and vibration expiry can all be
+  host-tested deterministically; previous key state is snapshotted at frame begin
+  (`frame_open`), and mouse previous state was added at the same point to preserve
+  pressed/released edges across re-polls. Touch arrays are front-first with rear ids
+  +16, so front touch count/indices 0–2 are available for virtual mouse/gestures.
+- **Platform hooks:** VitaSDK `sceCtrlSetActuator` exists in `SceCtrl_stub` and takes
+  `SceCtrlActuator {small, large}` for paired controllers (port 1+); the weak
+  `v2d__platform_set_vibration` hook keeps host tests independent. `v2d_vita_window.c`
+  already has `window_noop_log` and `s_window_flags`, so the 9 window/event stubs fit the
+  existing one-time-log policy; `SetWindowFocused` can clear `FLAG_WINDOW_UNFOCUSED`.
+- **Clipboard/gestures:** `ImageCopy`/`IsImageValid`/`GetPixelDataSize`/`UnloadImage`
+  exist in core (host clipboard tests need `TraceLog`/`UnloadFileData` stubs when the
+  platform layer is absent); raylib `rgestures.h` state machine thresholds and semantics
+  were read from the reference; keeping the last touch position on touch-up is required
+  for correct tap/swipe classification (LL-090).
+- **Hardware loop:** console reachable (PCH-1000 fw 3.70, 192.168.0.109), `VITD00001`;
+  example requires no bundled assets and avoids the top-left FPS overlay; PS TV paired
+  controller vibration and real touch interaction remain manual checklist items (no
+  remote touch injection).
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S17-T0 | Header types (`MouseButton`, `MouseCursor`, `Gesture` + macros) + 46 declarations; input helpers (`IsKeyPressedRepeat`, `GetCharPressed`, `GetKeyName`, `SetGamepadMappings`, `SetGamepadVibration`) | repeat/char/key-name/mappings/vibration host tests + hardware checks; paired-controller actuator hook callable | planned |
-| S17-T1 | Virtual mouse + cursor state (20 functions) | touch→mouse position/buttons/edges/delta/scale/offset/wheel-0 host tests; cursor state semantics; hardware callable/state checks | planned |
-| S17-T2 | In-process clipboard: `Set/GetClipboardText`, `Set/GetClipboardImage` | text/image roundtrip, copy independence, caps/invalid rejection host tests; hardware roundtrip | planned |
-| S17-T3 | Touch gestures: `SetGesturesEnabled`, `IsGestureDetected`, `GetGestureDetected`, drag/pinch/hold getters | host gesture state-machine tests (tap/doubletap/hold/drag/swipe/pinch/flags/reset); hardware defaults/getters + HUD | planned |
-| S17-T4 | Window/event compatibility stubs (9 functions) | callable, screen stays 960×544, one-time logs; hardware checks | planned |
-| S17-T5 | Host tests + docs/ledger update (api.md, design notes, ledger `--check` 515/115, Window 103/103, documented 562, types 23) | `ctest --preset host` green (29 tests); ledger check green; `check_no_gl` green | planned |
-| S17-T6 | Hardware verification example `examples/raylib_input_gaps` on PCH-1000 fw 3.70: all 46 functions, clipboard, HUD, manual touch/vibration checklist | PASS log lines, `input_gaps.png` 960×544, clean `shutdown: complete` | planned |
-| S17-T7 | Release v1.6.0: version bump, release notes, D-060 results (D-061), LL/recipe/skill, `check_release.sh`, tag `v1.6` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | planned |
+| S17-T0 | Header types (`MouseButton`, `MouseCursor`, `Gesture` + macros) + 46 declarations; input helpers (`IsKeyPressedRepeat`, `GetCharPressed`, `GetKeyName`, `SetGamepadMappings`, `SetGamepadVibration`) | repeat/char/key-name/mappings/vibration host tests + hardware checks; paired-controller actuator hook callable | done — enums/macros + 46 declarations; `v2d_input.c`: deterministic key repeat (0.5 s/0.1 s from `raw.timestamp_us`, frame-edge), 16-entry char queue (space/lowercase A–Z/digits), lowercase `GetKeyName` table, `SetGamepadMappings` ignores/returns 0, `SetGamepadVibration` clamps/internal pad no-op/paired hook + expiry; `v2d_vita_input.c` `v2d__platform_set_vibration` → `sceCtrlSetActuator`; host `test_input_extras` + hardware `key_name`, `key_repeat_idle`, `char_empty`, `gamepad_mappings`, `vibration_callable` PASS |
+| S17-T1 | Virtual mouse + cursor state (20 functions) | touch→mouse position/buttons/edges/delta/scale/offset/wheel-0 host tests; cursor state semantics; hardware callable/state checks | done — front touch index 0/1/2 → L/R/M buttons, touch 0 position 960×544 retained on release, `SetMousePosition` resets current+previous, `(current+offset)*scale` position, scaled delta, wheel 0, invalid indices false, cursor hidden/locked state, `IsCursorOnScreen` inside 960×544, `SetMouseCursor` enum state (no visual cursor); host mouse/cursor tests + hardware `mouse_*`, `cursor_*` PASS |
+| S17-T2 | In-process clipboard: `Set/GetClipboardText`, `Set/GetClipboardImage` | text/image roundtrip, copy independence, caps/invalid rejection host tests; hardware roundtrip | done — `v2d_clipboard.c`: text 64 KiB cap/truncation, NULL/empty clears, getter never NULL; image RGBA8 validation + 16 MiB cap + `ImageCopy` deep copies both ways, caller frees; host clipboard block + hardware `clipboard_text`, `clipboard_clear`, `clipboard_image_invalid`, `clipboard_image_set`, `clipboard_image_get` PASS |
+| S17-T3 | Touch gestures: `SetGesturesEnabled`, `IsGestureDetected`, `GetGestureDetected`, drag/pinch/hold getters | host gesture state-machine tests (tap/doubletap/hold/drag/swipe/pinch/flags/reset); hardware defaults/getters + HUD | done — `v2d_gestures.c` raylib `rgestures` state machine over first two front touches (normalized, time from raw timestamp, retained touch-up position, default flags 0x3FF, equality `IsGestureDetected`, exact thresholds); host gesture tests (tap/double tap/hold duration/drag/swipe right+up/pinch in+out/flags/reset) + hardware `gesture_default_none`, `gesture_getters`, `gesture_enable_flags` PASS |
+| S17-T4 | Window/event compatibility stubs (9 functions) | callable, screen stays 960×544, one-time logs; hardware checks | done — `v2d_vita_window.c`: `SetWindowSize/Position/MinSize/MaxSize/Monitor/Opacity`, `Enable/DisableEventWaiting` no-ops via `window_noop_log`; `SetWindowFocused` clears `FLAG_WINDOW_UNFOCUSED`; hardware `window_fixed_screen` PASS + single `WINDOW: SetWindowSize is a no-op on the fixed 960x544 PS Vita screen` log |
+| S17-T5 | Host tests + docs/ledger update (api.md, design notes, ledger `--check` 515/115, Window 103/103, documented 562, types 23) | `ctest --preset host` green (29 tests); ledger check green; `check_no_gl` green | done — host 29/29 (new `test_input_extras`); API docs 562; ledger 515/630 (115 absent; Window/input/desktop 103/103, 0 mismatches; types 23); `check_no_gl.sh` green |
+| S17-T6 | Hardware verification example `examples/raylib_input_gaps` on PCH-1000 fw 3.70: all 46 functions, clipboard, HUD, manual touch/vibration checklist | PASS log lines, `input_gaps.png` 960×544, clean `shutdown: complete` | done — `examples/raylib_input_gaps` (`VITD00001`, PCH-1000 fw 3.70): **27/27 PASS** covering all 46 functions, 960×544 `input_gaps.png`, single window no-op log, clean `shutdown: complete`; manual touch HUD/PS TV vibration logged checklist (not remotely injected; internal pad has no actuator) |
+| S17-T7 | Release v1.6.0: version bump, release notes, D-060 results (D-061), LL/recipe/skill, `check_release.sh`, tag `v1.6` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | done — v1.6.0, `docs/release-notes-v1.6.md`, D-061 results, LL-089..LL-093, recipe `raylib-window-input-desktop-gaps.md`, skill refs updated+installed (diff empty), `check_release.sh` green, annotated tag `v1.6` |
 
 ## Implementation order
 
@@ -286,17 +316,17 @@ Vita pad/touch snapshot and fixed 960×544 display.
 
 ## Exit criteria
 
-- [ ] All 46 Window/input/desktop functions declared with exact raylib 6.5-dev signatures
+- [x] All 46 Window/input/desktop functions declared with exact raylib 6.5-dev signatures
       and implemented (real or documented stub); `MouseButton`, `MouseCursor`, `Gesture`
       enums added; Window/input/desktop ledger 103/103, total 515/630, 115 absent, 0
       mismatches; absent types 23.
-- [ ] Host tests green (29/29) including key repeat/char/key names/vibration hook, virtual
+- [x] Host tests green (29/29) including key repeat/char/key names/vibration hook, virtual
       mouse/cursor, clipboard text/image, gesture state machine; existing tests unchanged.
-- [ ] Hardware verification example passes on PCH-1000 fw 3.70: all 46 function checks
+- [x] Hardware verification example passes on PCH-1000 fw 3.70: all 46 function checks
       PASS, clipboard roundtrip, window stubs keep 960×544, screenshot 960×544, clean
       `shutdown: complete`; manual touch/gesture/vibration checklist recorded (internal
       pad has no rumble; paired PS TV controller vibration unverified without hardware).
-- [ ] v1.6.0 release: release notes, api.md, design D-060/D-061, plan/README/index, LL,
+- [x] v1.6.0 release: release notes, api.md, design D-060/D-061, plan/README/index, LL,
       recipe, skill updated + installed (diff empty), annotated tag `v1.6`.
 
 ## Lessons and recipes
@@ -319,3 +349,9 @@ Vita pad/touch snapshot and fixed 960×544 display.
   `platforms/rcore_psp.c`, and VitaSDK `ctrl.h`; no implementation started.
 - After S17, the only absent areas are 3D/shaders/VR/automation (106) and PSP platform
   (9) — both outside the native 2D PS Vita library scope.
+- Implementation notes/deviations: touch-up gesture frames keep the previous touch
+  position (zeroing it misclassified taps as swipes; fixed before hardware);
+  `IsGestureDetected(GESTURE_NONE)` retains raylib's equality quirk; rear touch is
+  excluded from virtual mouse and gestures; paired-controller vibration is callable but
+  unverified without a PS TV pad; the example's 120-frame close average (30.85 fps,
+  3.89 s) includes one blocking `TakeScreenshot` (LL-074).

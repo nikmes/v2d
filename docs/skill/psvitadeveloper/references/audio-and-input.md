@@ -115,6 +115,26 @@
   differently); QOA seek is frame-granular (5120 samples). 300 s soak: 0 xruns/underruns/
   decode errors, flat memory, ~59.9 avg fps.
 
+- **Touch gestures and virtual mouse (S17, LL-089/LL-090):** PS Vita has no mouse or OS
+  cursor; map the front touch panel for raylib compatibility: touch index 0/1/2 →
+  left/right/middle buttons, touch 0 → mouse position (960×544), positional formula
+  `(current + offset) * scale`, delta `(current - previous) * scale`, wheel 0, cursor
+  APIs state-only. Port raylib's `rgestures.h` state machine exactly (normalized
+  coordinates, thresholds, default flags `0x3FF`, equality `IsGestureDetected`), keep the
+  last touch positions on the touch-up frame, and supply monotonic timestamps from the
+  input poll so host tests can drive synthetic time. `[measured: v2d S17]`
+- **Key repeat / char queue / names (LL-091):** on a pad-only device, deterministic
+  key-repeat timers (0.5 s delay, 0.1 s interval from input timestamps), a separate char
+  queue mapped from key presses (space, lowercase A–Z, digits; no repeats/controls), and
+  a static lowercase `GetKeyName` table cover raylib keyboard helpers without an OS
+  keyboard; full text entry needs custom UI or `sceIme`. Key/char queues rebuild per
+  poll, so consume them before the next poll. `[measured: v2d S17]`
+- **Clipboard and vibration (LL-092/LL-093):** VitaSDK has no public system clipboard and
+  the internal pad has no actuator. Implement an in-process clipboard with explicit caps
+  (text 64 KiB, image 16 MiB) and deep copies (`ImageCopy`); route paired-controller
+  vibration through a weak platform hook to `sceCtrlSetActuator(port 1..3)` with polling
+  expiry (no timer thread). `[measured: v2d S17]`
+
 ## Input
 
 - **Analog stick quirk (fw 3.70)**: `sceCtrlPeekBufferPositiveExt2` returned centered

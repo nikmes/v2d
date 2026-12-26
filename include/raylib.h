@@ -420,6 +420,48 @@ typedef enum {
     KEY_VOLUME_DOWN     = 25        // Key: Android volume down button
 } KeyboardKey;
 
+#define MOUSE_LEFT_BUTTON   MOUSE_BUTTON_LEFT
+#define MOUSE_RIGHT_BUTTON  MOUSE_BUTTON_RIGHT
+#define MOUSE_MIDDLE_BUTTON MOUSE_BUTTON_MIDDLE
+
+typedef enum {
+    MOUSE_BUTTON_LEFT    = 0,
+    MOUSE_BUTTON_RIGHT   = 1,
+    MOUSE_BUTTON_MIDDLE  = 2,
+    MOUSE_BUTTON_SIDE    = 3,
+    MOUSE_BUTTON_EXTRA   = 4,
+    MOUSE_BUTTON_FORWARD = 5,
+    MOUSE_BUTTON_BACK    = 6
+} MouseButton;
+
+typedef enum {
+    MOUSE_CURSOR_DEFAULT       = 0,
+    MOUSE_CURSOR_ARROW         = 1,
+    MOUSE_CURSOR_IBEAM         = 2,
+    MOUSE_CURSOR_CROSSHAIR     = 3,
+    MOUSE_CURSOR_POINTING_HAND = 4,
+    MOUSE_CURSOR_RESIZE_EW     = 5,
+    MOUSE_CURSOR_RESIZE_NS     = 6,
+    MOUSE_CURSOR_RESIZE_NWSE   = 7,
+    MOUSE_CURSOR_RESIZE_NESW   = 8,
+    MOUSE_CURSOR_RESIZE_ALL    = 9,
+    MOUSE_CURSOR_NOT_ALLOWED   = 10
+} MouseCursor;
+
+typedef enum {
+    GESTURE_NONE        = 0,
+    GESTURE_TAP         = 1,
+    GESTURE_DOUBLETAP   = 2,
+    GESTURE_HOLD        = 4,
+    GESTURE_DRAG        = 8,
+    GESTURE_SWIPE_RIGHT = 16,
+    GESTURE_SWIPE_LEFT  = 32,
+    GESTURE_SWIPE_UP    = 64,
+    GESTURE_SWIPE_DOWN  = 128,
+    GESTURE_PINCH_IN    = 256,
+    GESTURE_PINCH_OUT   = 512
+} Gesture;
+
 typedef enum {
     GAMEPAD_BUTTON_UNKNOWN = 0,         // Unknown button, for error checking
     GAMEPAD_BUTTON_LEFT_FACE_UP,        // Gamepad left DPAD up button
@@ -575,12 +617,27 @@ Vector2 MeasureTextEx(Font font, const char *text, float fontSize, float spacing
 void SetTextLineSpacing(int spacing);
 const char *TextFormat(const char *text, ...);
 
+/* Clipboard and cursor (in-process clipboard / state-only cursor on PS Vita) */
+void SetClipboardText(const char *text);
+const char *GetClipboardText(void);
+bool SetClipboardImage(Image image);
+Image GetClipboardImage(void);
+void ShowCursor(void);
+void HideCursor(void);
+bool IsCursorHidden(void);
+void EnableCursor(void);
+void DisableCursor(void);
+bool IsCursorOnScreen(void);
+
 /* Input: keyboard-equivalent keys, gamepad and touch */
 bool IsKeyPressed(int key);
+bool IsKeyPressedRepeat(int key);
 bool IsKeyDown(int key);
 bool IsKeyReleased(int key);
 bool IsKeyUp(int key);
 int GetKeyPressed(void);
+int GetCharPressed(void);
+const char *GetKeyName(int key);
 void SetExitKey(int key);
 void PollInputEvents(void);
 bool IsGamepadAvailable(int gamepad);
@@ -592,11 +649,35 @@ bool IsGamepadButtonUp(int gamepad, int button);
 int GetGamepadButtonPressed(void);
 int GetGamepadAxisCount(int gamepad);
 float GetGamepadAxisMovement(int gamepad, int axis);
+int SetGamepadMappings(const char *mappings);
+void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration);
+bool IsMouseButtonPressed(int button);
+bool IsMouseButtonDown(int button);
+bool IsMouseButtonReleased(int button);
+bool IsMouseButtonUp(int button);
+int GetMouseX(void);
+int GetMouseY(void);
+Vector2 GetMousePosition(void);
+Vector2 GetMouseDelta(void);
+void SetMousePosition(int x, int y);
+void SetMouseOffset(int offsetX, int offsetY);
+void SetMouseScale(float scaleX, float scaleY);
+float GetMouseWheelMove(void);
+Vector2 GetMouseWheelMoveV(void);
+void SetMouseCursor(int cursor);
 int GetTouchX(void);
 int GetTouchY(void);
 Vector2 GetTouchPosition(int index);
 int GetTouchPointId(int index);
 int GetTouchPointCount(void);
+void SetGesturesEnabled(unsigned int flags);
+bool IsGestureDetected(unsigned int gesture);
+int GetGestureDetected(void);
+float GetGestureHoldDuration(void);
+Vector2 GetGestureDragVector(void);
+float GetGestureDragAngle(void);
+Vector2 GetGesturePinchVector(void);
+float GetGesturePinchAngle(void);
 
 /* Audio: device, waves and sounds */
 void InitAudioDevice(void);
@@ -930,6 +1011,15 @@ void ClearWindowState(unsigned int flags);
 Vector2 GetWindowScaleDPI(void);
 Vector2 GetWindowPosition(void);
 void SetWindowTitle(const char *title);
+void SetWindowPosition(int x, int y);
+void SetWindowMonitor(int monitor);
+void SetWindowMinSize(int width, int height);
+void SetWindowMaxSize(int width, int height);
+void SetWindowSize(int width, int height);
+void SetWindowOpacity(float opacity);
+void SetWindowFocused(void);
+void EnableEventWaiting(void);
+void DisableEventWaiting(void);
 void SetWindowIcon(Image image);
 void SetWindowIcons(Image *images, int count);
 void MinimizeWindow(void);

@@ -166,3 +166,20 @@
   buffers must be MemAlloc/malloc-compatible for MemFree/Unload*. `[measured: fw 3.70]`
 - Desktop-behaviour stubs: dropped files false/empty/no-op; `OpenURL` logs unsupported
   (reject `'`); `SwapScreenBuffer` no-op because `EndDrawing` flips. `[measured: fw 3.70]`
+
+## Window / input / desktop gaps (S17)
+
+- Split the 46 desktop-ish raylib functions into real support (input helpers, virtual
+  touch mouse, in-process clipboard, gesture state machine) and documented no-op stubs
+  (fixed-display window/event setters, cursor visuals, gamepad mapping table). Declare all
+  with exact signatures and document limits in api/conventions so source compatibility is
+  honest. `[measured: v2d S17]`
+- Ledger after S17: 515/630 implemented, 115 absent (3D 106 + PSP 9), six 2D/audio/core/
+  input areas at 100%; adding `MouseButton`, `MouseCursor`, `Gesture` brings absent types
+  to 23. Host suite grows to 29 tests; hardware example covers all 46 functions with a
+  single window no-op log; touch interaction and paired-controller vibration stay manual.
+  `[measured: v2d S17]`
+- Host tests for clipboard images need `ImageCopy` dependencies (`TraceLog`,
+  `UnloadFileData` stubs when linking the image objects without the platform layer), and
+  a weak vibration hook lets tests capture `SetGamepadVibration` calls/clamping/expiry
+  without hardware. `[measured: v2d S17]`

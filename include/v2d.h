@@ -7,7 +7,7 @@ extern "C" {
 
 #include "raylib.h"
 
-#define V2D_VERSION_STRING "1.5.0"
+#define V2D_VERSION_STRING "1.6.0"
 
 /* Library version string (e.g. "0.1.0"). */
 const char *v2d_version(void);

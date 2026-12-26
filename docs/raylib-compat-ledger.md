@@ -17,17 +17,17 @@
 | Metric | Count |
 |---|---:|
 | raylib 6.5-dev RLAPI functions | 630 |
-| Declared in v2d `include/raylib.h` | 493 |
-| Implemented with matching signature | 469 |
-| — exact signature including parameter names | 465 |
+| Declared in v2d `include/raylib.h` | 539 |
+| Implemented with matching signature | 515 |
+| — exact signature including parameter names | 511 |
 | — identical types, parameter names differ | 4 |
 | — type mismatch | 0 |
-| Absent | 161 |
+| Absent | 115 |
 | v2d superset helpers (not in raylib baseline) | 24 |
 | `include/v2d.h` extension functions | 23 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 516 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 562 |
 
-Coverage of all raylib 6.5-dev functions: **469/630 (74.4%)**.
+Coverage of all raylib 6.5-dev functions: **515/630 (81.7%)**.
 
 ## Coverage by category
 
@@ -40,7 +40,7 @@ Coverage of all raylib 6.5-dev functions: **469/630 (74.4%)**.
 | PSP platform / renderer (6.5-dev) | 9 | 0 | 9 | 0.0% |
 | Text / fonts | 59 | 59 | 0 | 100.0% |
 | Textures / images / color | 125 | 125 | 0 | 100.0% |
-| Window / input / desktop | 103 | 57 | 46 | 55.3% |
+| Window / input / desktop | 103 | 103 | 0 | 100.0% |
 
 ## Baseline delta: raylib 6.2 → 6.5-dev
 
@@ -49,14 +49,14 @@ Coverage of all raylib 6.5-dev functions: **469/630 (74.4%)**.
 | New in 6.5-dev | 11 | `PSP_ClearDepthRegion`, `PSP_FramebufferHash`, `PSP_GetResidencyStats`, `PSP_GetTextureFormat`, `PSP_LoadTextureCooked`, `PSP_SetDepthBias`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_SinCos`, `SetAudioPoolSize`, `SetClipboardImage` |
 | Removed in 6.5-dev | 0 | — |
 | Signature changed | 0 | — |
-| New functions already implemented in v2d | 1 | `SetAudioPoolSize` |
+| New functions already implemented in v2d | 2 | `SetAudioPoolSize`, `SetClipboardImage` |
 
 ## Types (structs/typedefs)
 
-- Shared 2D types/typedefs with matching names: **30**
-- Baseline types absent in v2d (**26**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
+- Shared 2D types/typedefs with matching names: **33**
+- Baseline types absent in v2d (**23**, mostly 3D/shader/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
 
-## Absent functions (161)
+## Absent functions (115)
 
 These are the implementation backlog; each row is one baseline function with its
 exact raylib signature. Moving one to "Implemented" means declaring and implementing
@@ -187,58 +187,7 @@ it with that signature and regenerating this ledger.
 | `PSP_SetVsync` | `void PSP_SetVsync(int enable);` |
 | `PSP_SinCos` | `void PSP_SinCos(float angle, float *sinValue, float *cosValue);` |
 
-### Window / input / desktop (46)
-
-| Function | raylib signature |
-|---|---|
-| `DisableCursor` | `void DisableCursor(void);` |
-| `DisableEventWaiting` | `void DisableEventWaiting(void);` |
-| `EnableCursor` | `void EnableCursor(void);` |
-| `EnableEventWaiting` | `void EnableEventWaiting(void);` |
-| `GetCharPressed` | `int GetCharPressed(void);` |
-| `GetClipboardImage` | `Image GetClipboardImage(void);` |
-| `GetClipboardText` | `const char *GetClipboardText(void);` |
-| `GetGestureDetected` | `int GetGestureDetected(void);` |
-| `GetGestureDragAngle` | `float GetGestureDragAngle(void);` |
-| `GetGestureDragVector` | `Vector2 GetGestureDragVector(void);` |
-| `GetGestureHoldDuration` | `float GetGestureHoldDuration(void);` |
-| `GetGesturePinchAngle` | `float GetGesturePinchAngle(void);` |
-| `GetGesturePinchVector` | `Vector2 GetGesturePinchVector(void);` |
-| `GetKeyName` | `const char *GetKeyName(int key);` |
-| `GetMouseDelta` | `Vector2 GetMouseDelta(void);` |
-| `GetMousePosition` | `Vector2 GetMousePosition(void);` |
-| `GetMouseWheelMove` | `float GetMouseWheelMove(void);` |
-| `GetMouseWheelMoveV` | `Vector2 GetMouseWheelMoveV(void);` |
-| `GetMouseX` | `int GetMouseX(void);` |
-| `GetMouseY` | `int GetMouseY(void);` |
-| `HideCursor` | `void HideCursor(void);` |
-| `IsCursorHidden` | `bool IsCursorHidden(void);` |
-| `IsCursorOnScreen` | `bool IsCursorOnScreen(void);` |
-| `IsGestureDetected` | `bool IsGestureDetected(unsigned int gesture);` |
-| `IsKeyPressedRepeat` | `bool IsKeyPressedRepeat(int key);` |
-| `IsMouseButtonDown` | `bool IsMouseButtonDown(int button);` |
-| `IsMouseButtonPressed` | `bool IsMouseButtonPressed(int button);` |
-| `IsMouseButtonReleased` | `bool IsMouseButtonReleased(int button);` |
-| `IsMouseButtonUp` | `bool IsMouseButtonUp(int button);` |
-| `SetClipboardImage` | `bool SetClipboardImage(Image image);` |
-| `SetClipboardText` | `void SetClipboardText(const char *text);` |
-| `SetGamepadMappings` | `int SetGamepadMappings(const char *mappings);` |
-| `SetGamepadVibration` | `void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration);` |
-| `SetGesturesEnabled` | `void SetGesturesEnabled(unsigned int flags);` |
-| `SetMouseCursor` | `void SetMouseCursor(int cursor);` |
-| `SetMouseOffset` | `void SetMouseOffset(int offsetX, int offsetY);` |
-| `SetMousePosition` | `void SetMousePosition(int x, int y);` |
-| `SetMouseScale` | `void SetMouseScale(float scaleX, float scaleY);` |
-| `SetWindowFocused` | `void SetWindowFocused(void);` |
-| `SetWindowMaxSize` | `void SetWindowMaxSize(int width, int height);` |
-| `SetWindowMinSize` | `void SetWindowMinSize(int width, int height);` |
-| `SetWindowMonitor` | `void SetWindowMonitor(int monitor);` |
-| `SetWindowOpacity` | `void SetWindowOpacity(float opacity);` |
-| `SetWindowPosition` | `void SetWindowPosition(int x, int y);` |
-| `SetWindowSize` | `void SetWindowSize(int width, int height);` |
-| `ShowCursor` | `void ShowCursor(void);` |
-
-## Implemented functions (469)
+## Implemented functions (515)
 
 | Function | v2d signature | Match |
 |---|---|---|
@@ -287,6 +236,8 @@ it with that signature and regenerating this ledger.
 | `DetachAudioMixedProcessor` | `void DetachAudioMixedProcessor(AudioCallback processor);` | exact |
 | `DetachAudioStreamProcessor` | `void DetachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` | exact |
 | `DirectoryExists` | `bool DirectoryExists(const char *dirPath);` | exact |
+| `DisableCursor` | `void DisableCursor(void);` | exact |
+| `DisableEventWaiting` | `void DisableEventWaiting(void);` | exact |
 | `DrawCircle` | `void DrawCircle(int centerX, int centerY, float radius, Color color);` | exact |
 | `DrawCircleGradient` | `void DrawCircleGradient(Vector2 center, float radius, Color inner, Color outer);` | exact |
 | `DrawCircleLines` | `void DrawCircleLines(int centerX, int centerY, float radius, Color color);` | exact |
@@ -355,6 +306,8 @@ it with that signature and regenerating this ledger.
 | `DrawTriangleLines` | `void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` | exact |
 | `DrawTriangleLinesEx` | `void DrawTriangleLinesEx(Vector2 v1, Vector2 v2, Vector2 v3, float thick, Color color);` | exact |
 | `DrawTriangleStrip` | `void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color);` | exact |
+| `EnableCursor` | `void EnableCursor(void);` | exact |
+| `EnableEventWaiting` | `void EnableEventWaiting(void);` | exact |
 | `EncodeDataBase64` | `char *EncodeDataBase64(const unsigned char *data, int dataSize, int *outputSize);` | exact |
 | `EndBlendMode` | `void EndBlendMode(void);` | exact |
 | `EndDrawing` | `void EndDrawing(void);` | exact |
@@ -389,6 +342,9 @@ it with that signature and regenerating this ledger.
 | `GenTextureMipmaps` | `void GenTextureMipmaps(Texture2D *texture);` | exact |
 | `GetApplicationDirectory` | `const char *GetApplicationDirectory(void);` | exact |
 | `GetCameraMatrix2D` | `Matrix GetCameraMatrix2D(Camera2D camera);` | exact |
+| `GetCharPressed` | `int GetCharPressed(void);` | exact |
+| `GetClipboardImage` | `Image GetClipboardImage(void);` | exact |
+| `GetClipboardText` | `const char *GetClipboardText(void);` | exact |
 | `GetCodepoint` | `int GetCodepoint(const char *text, int *codepointSize);` | exact |
 | `GetCodepointCount` | `int GetCodepointCount(const char *text);` | exact |
 | `GetCodepointNext` | `int GetCodepointNext(const char *text, int *codepointSize);` | exact |
@@ -411,11 +367,18 @@ it with that signature and regenerating this ledger.
 | `GetGamepadAxisMovement` | `float GetGamepadAxisMovement(int gamepad, int axis);` | exact |
 | `GetGamepadButtonPressed` | `int GetGamepadButtonPressed(void);` | exact |
 | `GetGamepadName` | `const char *GetGamepadName(int gamepad);` | exact |
+| `GetGestureDetected` | `int GetGestureDetected(void);` | exact |
+| `GetGestureDragAngle` | `float GetGestureDragAngle(void);` | exact |
+| `GetGestureDragVector` | `Vector2 GetGestureDragVector(void);` | exact |
+| `GetGestureHoldDuration` | `float GetGestureHoldDuration(void);` | exact |
+| `GetGesturePinchAngle` | `float GetGesturePinchAngle(void);` | exact |
+| `GetGesturePinchVector` | `Vector2 GetGesturePinchVector(void);` | exact |
 | `GetGlyphAtlasRec` | `Rectangle GetGlyphAtlasRec(Font font, int codepoint);` | exact |
 | `GetGlyphIndex` | `int GetGlyphIndex(Font font, int codepoint);` | exact |
 | `GetGlyphInfo` | `GlyphInfo GetGlyphInfo(Font font, int codepoint);` | exact |
 | `GetImageAlphaBorder` | `Rectangle GetImageAlphaBorder(Image image, float threshold);` | exact |
 | `GetImageColor` | `Color GetImageColor(Image image, int x, int y);` | exact |
+| `GetKeyName` | `const char *GetKeyName(int key);` | exact |
 | `GetKeyPressed` | `int GetKeyPressed(void);` | exact |
 | `GetMasterVolume` | `float GetMasterVolume(void);` | exact |
 | `GetMonitorCount` | `int GetMonitorCount(void);` | exact |
@@ -426,6 +389,12 @@ it with that signature and regenerating this ledger.
 | `GetMonitorPosition` | `Vector2 GetMonitorPosition(int monitor);` | exact |
 | `GetMonitorRefreshRate` | `int GetMonitorRefreshRate(int monitor);` | exact |
 | `GetMonitorWidth` | `int GetMonitorWidth(int monitor);` | exact |
+| `GetMouseDelta` | `Vector2 GetMouseDelta(void);` | exact |
+| `GetMousePosition` | `Vector2 GetMousePosition(void);` | exact |
+| `GetMouseWheelMove` | `float GetMouseWheelMove(void);` | exact |
+| `GetMouseWheelMoveV` | `Vector2 GetMouseWheelMoveV(void);` | exact |
+| `GetMouseX` | `int GetMouseX(void);` | exact |
+| `GetMouseY` | `int GetMouseY(void);` | exact |
 | `GetMusicTimeLength` | `float GetMusicTimeLength(Music music);` | exact |
 | `GetMusicTimePlayed` | `float GetMusicTimePlayed(Music music);` | exact |
 | `GetPixelColor` | `Color GetPixelColor(const void *srcPtr, int format);` | exact |
@@ -456,6 +425,7 @@ it with that signature and regenerating this ledger.
 | `GetWindowScaleDPI` | `Vector2 GetWindowScaleDPI(void);` | exact |
 | `GetWorkingDirectory` | `const char *GetWorkingDirectory(void);` | exact |
 | `GetWorldToScreen2D` | `Vector2 GetWorldToScreen2D(Vector2 position, Camera2D camera);` | exact |
+| `HideCursor` | `void HideCursor(void);` | exact |
 | `ImageAlphaClear` | `void ImageAlphaClear(Image *image, Color color, float threshold);` | exact |
 | `ImageAlphaCrop` | `void ImageAlphaCrop(Image *image, float threshold);` | exact |
 | `ImageAlphaMask` | `void ImageAlphaMask(Image *image, Image alphaMask);` | exact |
@@ -523,6 +493,8 @@ it with that signature and regenerating this ledger.
 | `IsAudioStreamPlaying` | `bool IsAudioStreamPlaying(AudioStream stream);` | exact |
 | `IsAudioStreamProcessed` | `bool IsAudioStreamProcessed(AudioStream stream);` | exact |
 | `IsAudioStreamValid` | `bool IsAudioStreamValid(AudioStream stream);` | exact |
+| `IsCursorHidden` | `bool IsCursorHidden(void);` | exact |
+| `IsCursorOnScreen` | `bool IsCursorOnScreen(void);` | exact |
 | `IsFileDropped` | `bool IsFileDropped(void);` | exact |
 | `IsFileExtension` | `bool IsFileExtension(const char *fileName, const char *ext);` | exact |
 | `IsFileHidden` | `bool IsFileHidden(const char *filePath);` | exact |
@@ -533,11 +505,17 @@ it with that signature and regenerating this ledger.
 | `IsGamepadButtonPressed` | `bool IsGamepadButtonPressed(int gamepad, int button);` | exact |
 | `IsGamepadButtonReleased` | `bool IsGamepadButtonReleased(int gamepad, int button);` | exact |
 | `IsGamepadButtonUp` | `bool IsGamepadButtonUp(int gamepad, int button);` | exact |
+| `IsGestureDetected` | `bool IsGestureDetected(unsigned int gesture);` | exact |
 | `IsImageValid` | `bool IsImageValid(Image image);` | exact |
 | `IsKeyDown` | `bool IsKeyDown(int key);` | exact |
 | `IsKeyPressed` | `bool IsKeyPressed(int key);` | exact |
+| `IsKeyPressedRepeat` | `bool IsKeyPressedRepeat(int key);` | exact |
 | `IsKeyReleased` | `bool IsKeyReleased(int key);` | exact |
 | `IsKeyUp` | `bool IsKeyUp(int key);` | exact |
+| `IsMouseButtonDown` | `bool IsMouseButtonDown(int button);` | exact |
+| `IsMouseButtonPressed` | `bool IsMouseButtonPressed(int button);` | exact |
+| `IsMouseButtonReleased` | `bool IsMouseButtonReleased(int button);` | exact |
+| `IsMouseButtonUp` | `bool IsMouseButtonUp(int button);` | exact |
 | `IsMusicStreamPlaying` | `bool IsMusicStreamPlaying(Music music);` | exact |
 | `IsMusicValid` | `bool IsMusicValid(Music music);` | exact |
 | `IsPathAbsolute` | `bool IsPathAbsolute(const char *path);` | exact |
@@ -623,11 +601,20 @@ it with that signature and regenerating this ledger.
 | `SetAudioStreamPan` | `void SetAudioStreamPan(AudioStream stream, float pan);` | exact |
 | `SetAudioStreamPitch` | `void SetAudioStreamPitch(AudioStream stream, float pitch);` | exact |
 | `SetAudioStreamVolume` | `void SetAudioStreamVolume(AudioStream stream, float volume);` | exact |
+| `SetClipboardImage` | `bool SetClipboardImage(Image image);` | exact |
+| `SetClipboardText` | `void SetClipboardText(const char *text);` | exact |
 | `SetConfigFlags` | `void SetConfigFlags(unsigned int flags);` | exact |
 | `SetExitKey` | `void SetExitKey(int key);` | exact |
+| `SetGamepadMappings` | `int SetGamepadMappings(const char *mappings);` | exact |
+| `SetGamepadVibration` | `void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float duration);` | exact |
+| `SetGesturesEnabled` | `void SetGesturesEnabled(unsigned int flags);` | exact |
 | `SetLoadFileDataCallback` | `void SetLoadFileDataCallback(LoadFileDataCallback callback);` | exact |
 | `SetLoadFileTextCallback` | `void SetLoadFileTextCallback(LoadFileTextCallback callback);` | exact |
 | `SetMasterVolume` | `void SetMasterVolume(float volume);` | exact |
+| `SetMouseCursor` | `void SetMouseCursor(int cursor);` | exact |
+| `SetMouseOffset` | `void SetMouseOffset(int offsetX, int offsetY);` | exact |
+| `SetMousePosition` | `void SetMousePosition(int x, int y);` | exact |
+| `SetMouseScale` | `void SetMouseScale(float scaleX, float scaleY);` | exact |
 | `SetMusicPan` | `void SetMusicPan(Music music, float pan);` | exact |
 | `SetMusicPitch` | `void SetMusicPitch(Music music, float pitch);` | exact |
 | `SetMusicVolume` | `void SetMusicVolume(Music music, float volume);` | exact |
@@ -645,10 +632,18 @@ it with that signature and regenerating this ledger.
 | `SetTextureWrap` | `void SetTextureWrap(Texture2D texture, int wrap);` | exact |
 | `SetTraceLogCallback` | `void SetTraceLogCallback(TraceLogCallback callback);` | exact |
 | `SetTraceLogLevel` | `void SetTraceLogLevel(int logLevel);` | exact |
+| `SetWindowFocused` | `void SetWindowFocused(void);` | exact |
 | `SetWindowIcon` | `void SetWindowIcon(Image image);` | exact |
 | `SetWindowIcons` | `void SetWindowIcons(Image *images, int count);` | exact |
+| `SetWindowMaxSize` | `void SetWindowMaxSize(int width, int height);` | exact |
+| `SetWindowMinSize` | `void SetWindowMinSize(int width, int height);` | exact |
+| `SetWindowMonitor` | `void SetWindowMonitor(int monitor);` | exact |
+| `SetWindowOpacity` | `void SetWindowOpacity(float opacity);` | exact |
+| `SetWindowPosition` | `void SetWindowPosition(int x, int y);` | exact |
+| `SetWindowSize` | `void SetWindowSize(int width, int height);` | exact |
 | `SetWindowState` | `void SetWindowState(unsigned int flags);` | exact |
 | `SetWindowTitle` | `void SetWindowTitle(const char *title);` | exact |
+| `ShowCursor` | `void ShowCursor(void);` | exact |
 | `StopAudioStream` | `void StopAudioStream(AudioStream stream);` | exact |
 | `StopMusicStream` | `void StopMusicStream(Music music);` | exact |
 | `StopSound` | `void StopSound(Sound sound);` | exact |

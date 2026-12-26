@@ -323,7 +323,7 @@ def build_ledger(root, baseline_path, previous_path):
     w('## Types (structs/typedefs)')
     w('')
     w(f'- Shared 2D types/typedefs with matching names: **{len(shared_types)}**')
-    w(f'- Baseline types absent in v2d (**{len(absent_types)}**, mostly 3D/shader/mouse/VR): '
+    w(f'- Baseline types absent in v2d (**{len(absent_types)}**, mostly 3D/shader/VR): '
       + ('`' + '`, `'.join(absent_types) + '`' if absent_types else '—'))
     w('')
     w(f'## Absent functions ({len(absent)})')

@@ -1,7 +1,7 @@
 # v2d plan
 
-> Status: v1.5.0 released — S00–S16 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
-> `v1.3`, `v1.4`, `v1.5`); S17 planned (target v1.6)
+> Status: v1.6.0 released — S00–S17 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
+> `v1.3`, `v1.4`, `v1.5`, `v1.6`)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port.
@@ -134,4 +134,4 @@ open and the reason is written down.
 | S14 | Done |
 | S15 | Done |
 | S16 | Done |
-| S17 | Planned |
+| S17 | Done |
