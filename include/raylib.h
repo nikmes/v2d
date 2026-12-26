@@ -231,6 +231,16 @@ typedef struct Music {
     void *ctxData;
 } Music;
 
+typedef struct FilePathList {
+    unsigned int count;
+    char **paths;
+} FilePathList;
+
+typedef unsigned char *(*LoadFileDataCallback)(const char *fileName, int *dataSize);
+typedef bool (*SaveFileDataCallback)(const char *fileName, const void *data, int dataSize);
+typedef char *(*LoadFileTextCallback)(const char *fileName);
+typedef bool (*SaveFileTextCallback)(const char *fileName, const char *text);
+
 /* Standard raylib palette */
 #define LIGHTGRAY  (Color){ 200, 200, 200, 255 }
 #define GRAY       (Color){ 130, 130, 130, 255 }
@@ -449,6 +459,8 @@ bool IsWindowReady(void);
 void SetConfigFlags(unsigned int flags);
 void BeginDrawing(void);
 void EndDrawing(void);
+void SwapScreenBuffer(void);
+void OpenURL(const char *url);
 void ClearBackground(Color color);
 void SetTargetFPS(int fps);
 int GetFPS(void);
@@ -466,9 +478,15 @@ void SetTraceLogCallback(TraceLogCallback callback);
 unsigned char *LoadFileData(const char *fileName, int *dataSize);
 void UnloadFileData(unsigned char *data);
 bool SaveFileData(const char *fileName, const void *data, int dataSize);
+bool ExportDataAsCode(const unsigned char *data, int dataSize, const char *fileName);
 bool FileExists(const char *fileName);
 bool DirectoryExists(const char *dirPath);
 int GetFileLength(const char *fileName);
+long GetFileModTime(const char *fileName);
+void SetLoadFileDataCallback(LoadFileDataCallback callback);
+void SetSaveFileDataCallback(SaveFileDataCallback callback);
+void SetLoadFileTextCallback(LoadFileTextCallback callback);
+void SetSaveFileTextCallback(SaveFileTextCallback callback);
 
 /* Math and colour helpers */
 float Clamp(float value, float min, float max);
@@ -932,20 +950,47 @@ void WaitTime(double seconds);
 
 /* File/path extras */
 char *LoadFileText(const char *fileName);
+void UnloadFileText(char *text);
 bool SaveFileText(const char *fileName, const char *text);
+int FileTextReplace(const char *fileName, const char *search, const char *replacement);
+int FileTextFindIndex(const char *fileName, const char *search);
 bool IsFileExtension(const char *fileName, const char *ext);
+bool IsFileHidden(const char *filePath);
 const char *GetFileExtension(const char *fileName);
 const char *GetFileName(const char *filePath);
 const char *GetFileNameWithoutExt(const char *filePath);
 const char *GetDirectoryPath(const char *filePath);
+const char *GetPrevDirectoryPath(const char *dirPath);
+const char *GetWorkingDirectory(void);
+const char *GetApplicationDirectory(void);
 bool IsPathAbsolute(const char *path);
 bool IsPathFile(const char *path);
 bool IsPathDirectory(const char *path);
+bool IsFileNameValid(const char *fileName);
 int MakeDirectory(const char *dirPath);
+int ChangeDirectory(const char *dirPath);
 int FileCopy(const char *srcPath, const char *dstPath);
 int FileMove(const char *srcPath, const char *dstPath);
 int FileRemove(const char *fileName);
 int FileRename(const char *fileName, const char *fileRename);
+FilePathList LoadDirectoryFiles(const char *dirPath);
+FilePathList LoadDirectoryFilesEx(const char *basePath, const char *filter, bool scanSubdirs);
+void UnloadDirectoryFiles(FilePathList files);
+bool IsFileDropped(void);
+FilePathList LoadDroppedFiles(void);
+void UnloadDroppedFiles(FilePathList files);
+unsigned int GetDirectoryFileCount(const char *dirPath);
+unsigned int GetDirectoryFileCountEx(const char *basePath, const char *filter, bool scanSubdirs);
+
+/* Compression, encoding and hashing */
+unsigned char *CompressData(const unsigned char *data, int dataSize, int *compDataSize);
+unsigned char *DecompressData(const unsigned char *compData, int compDataSize, int *dataSize);
+char *EncodeDataBase64(const unsigned char *data, int dataSize, int *outputSize);
+unsigned char *DecodeDataBase64(const char *text, int *outputSize);
+unsigned int ComputeCRC32(const unsigned char *data, int dataSize);
+unsigned int *ComputeMD5(const unsigned char *data, int dataSize);
+unsigned int *ComputeSHA1(const unsigned char *data, int dataSize);
+unsigned int *ComputeSHA256(const unsigned char *data, int dataSize);
 
 /* Screenshot / screen readback */
 void TakeScreenshot(const char *fileName);

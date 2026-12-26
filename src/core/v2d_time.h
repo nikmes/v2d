@@ -21,5 +21,6 @@ double v2d_us_to_seconds(uint64_t us);
 void v2d_fps_init(V2dFpsCounter *c, uint64_t now_us);
 void v2d_fps_tick(V2dFpsCounter *c, uint64_t now_us, float frame_time);
 int v2d_fps_get(const V2dFpsCounter *c);
+long v2d_datetime_to_unix(int year, int month, int day, int hour, int minute, int second);
 
 #endif /* V2D_TIME_H */

@@ -138,3 +138,31 @@
   the texture pool, cannot be drawn via 2D `DrawTexture*` (needs shaders). `[measured: v2d S14]`
 - Hardware example caveat: avoid probes in the console's top-left FPS plugin overlay
   `(5..88, 5..24)`. `[measured: fw 3.70]`
+
+## Core / file / system gaps (S16)
+
+- Virtual working directory: Vita has no `chdir`; keep cwd state in the portable path
+  resolver. Default (never set) preserves read→`app0:` / write→`ux0:data/<TITLE>/`;
+  `ChangeDirectory` validates `DirectoryExists`, normalizes trailing separators, and once
+  set makes all relative file paths join cwd (device paths untouched). `GetApplicationDirectory`
+  returns `"app0:/"`. `[measured: v2d S16]`
+- Directory APIs: VitaSDK newlib `opendir`/`readdir`/`closedir` work on `app0:` and `ux0:`
+  paths, so scan logic can be portable core code host-tested against temp dirs. Match
+  raylib filters (`*.*`, `FILES*`, `DIRS*`, custom extensions; NULL filter lists files
+  only but still recurses), two-pass count/fill with `MemAlloc`/`MemFree`, output prefix =
+  caller `basePath`, caps 1024 path / depth 16. `[measured: host + fw 3.70]`
+- Modtime: `sceIoGetstat` `SceIoStat.st_mtime` is an `SceDateTime`; convert with a
+  civil-date→Unix helper (UTC); return 0 on failure. `[measured: fw 3.70]`
+- Raw DEFLATE via vendored `sdefl`/`sinfl` (dual MIT/public domain): heap-allocate the
+  ~1 MB `struct sdefl`; cap decompression at 64 MiB with a grow loop; raw DEFLATE has no
+  checksum, so malformed input can return partial/0 bytes. `[measured: v2d S16]`
+- Hash/Base64/DataAsCode quirks: MD5 returns little-endian state words, SHA1/SHA256
+  return big-endian-value integers (compare words, not digest bytes); static arrays are
+  overwritten per call; Base64 encode `outputSize` includes NUL, decode reports
+  `3*(len/4) - padding`; `ExportDataAsCode` appends `_DATA_SIZE`/`_DATA` to the sanitized
+  basename and rejects empty data. `[measured: v2d S16]`
+- File callbacks: consult `Set*File*Callback` before built-in I/O when `fileName != NULL`;
+  keep builtin loaders separate so binary callbacks never hijack text I/O; returned
+  buffers must be MemAlloc/malloc-compatible for MemFree/Unload*. `[measured: fw 3.70]`
+- Desktop-behaviour stubs: dropped files false/empty/no-op; `OpenURL` logs unsupported
+  (reject `'`); `SwapScreenBuffer` no-op because `EndDrawing` flips. `[measured: fw 3.70]`

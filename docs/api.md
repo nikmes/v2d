@@ -155,9 +155,51 @@ The first run compiles the fixed shader set and caches GXP files in
   returning; processor chains are cleared when their slot is unloaded. With no processors
   and all-S16 streams the direct mixer fast path is retained unchanged. FLAC/XM/MOD remain
   absent.
+- **Core/file/system gaps (S16):** `File`/`FilePathList` structures match raylib
+  (`FilePathList { count; paths; }`); callback types `LoadFileDataCallback`,
+  `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback`. Data utilities:
+  `ComputeCRC32` (IEEE), `ComputeMD5`/`ComputeSHA1`/`ComputeSHA256` return static
+  `unsigned int[4/5/8]` words matching raylib's layout (overwritten on each call; NULL
+  input with size > 0 logs and returns zeroed words); `CompressData`/`DecompressData` use
+  raw DEFLATE via vendored `sdefl`/`sinfl` (quality 8, `MemAlloc` output freed with
+  `MemFree`, decompression cap 64 MiB, empty/null input rejected; raw DEFLATE has no
+  checksum, so malformed input may decode to partial/zero output); `EncodeDataBase64` (`outputSize` includes the trailing
+  NUL) and `DecodeDataBase64` follow raylib's padding/table rules; `ExportDataAsCode`
+  writes `DataAsCode exporter v1.0` via `SaveFileText` (name uppercase, `. - ? ! +` → `_`,
+  20 bytes/line, empty data rejected). File text/name helpers: `UnloadFileText` frees with
+  `MemFree`; `FileTextFindIndex`/`FileTextReplace` operate through `FileExists`/
+  `LoadFileText`/`SaveFileText`; `IsFileNameValid` matches raylib (NULL/empty → true
+  quirk); `IsFileHidden` checks a leading dot on the basename; `GetPrevDirectoryPath`
+  matches raylib with a 1024-byte static buffer; `GetApplicationDirectory()` returns
+  `"app0:/"`; `GetFileModTime` converts `sceIoGetstat` `st_mtime` (`SceDateTime`, treated
+  as UTC) to Unix seconds (0 on failure). **Virtual working directory:** Vita has no
+  `chdir`; by default (no successful `ChangeDirectory`) relative reads resolve to
+  `app0:<path>` and relative writes to `ux0:data/<TITLE>/<path>`. `GetWorkingDirectory()`
+  returns the stored cwd or `"app0:/"`. `ChangeDirectory(path)` resolves relative paths
+  against the current/default cwd, requires `DirectoryExists`, strips trailing separators
+  (keeping `device:/` roots) and logs; failure returns -1 and leaves the cwd unchanged.
+  Once set, all v2d file helpers resolve relative paths by joining the cwd and passing the
+  result verbatim (explicit device paths are unaffected). **Callbacks:** the four
+  `Set*Callback` setters (main-thread only) are consulted before built-in I/O when
+  `fileName != NULL` (`NULL` restores built-in); `LoadFileData` zeroes `*dataSize` before
+  calling; returned buffers are freed with `UnloadFileData`/`UnloadFileText`/`MemFree`
+  (allocate with `MemAlloc`/malloc-compatible memory). **Directories:** `LoadDirectoryFiles`
+  / `LoadDirectoryFilesEx` / `GetDirectoryFileCount` / `GetDirectoryFileCountEx` scan with
+  newlib POSIX `opendir`/`readdir`; filters: `*.*` files+dirs, `FILES*` files only,
+  `DIRS*` dirs only, custom `.ext;...` files matching `IsFileExtension`; NULL/empty filter
+  behaves like raylib (all files, directories not listed but still recursed); recursion
+  depth cap 16, path cap 1024; output paths use the caller's `basePath` prefix with
+  normalized separator; allocations use `MemAlloc`/`MemFree`; missing directory warns and
+  returns 0/`{0,NULL}`; `UnloadDirectoryFiles` frees entries and array. **Platform stubs:**
+  `IsFileDropped` is always false, `LoadDroppedFiles` returns `{0,NULL}`,
+  `UnloadDroppedFiles` is a no-op; `OpenURL` rejects a `'` with raylib's warning and logs
+  that URL opening is unsupported on PS Vita; `SwapScreenBuffer` is a no-op (logged once)
+  because `EndDrawing` performs the display submit/flip (manual frame control is not
+  supported).
 - **Input:** keyboard-equivalent `KEY_*`, gamepad 0 (internal pad) and PS TV pads, front
-  touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors,
-  clipboard and dropped files are absent. Physical mapping: CROSS=KEY_SPACE,
+  touch and opt-in rear touch (`v2d_set_rear_touch(1)`). Mouse, gestures, cursors and
+  clipboard are absent; dropped-file APIs are empty stubs (no Vita window drag-and-drop).
+  Physical mapping: CROSS=KEY_SPACE,
   CIRCLE=KEY_BACKSPACE, SQUARE=KEY_Z, TRIANGLE=KEY_X, D-pad=arrows, L/R=KEY_Q/KEY_E,
   SELECT/START=KEY_TAB/KEY_ESCAPE, PSTV L2/R2/L3/R3=KEY_LEFT/RIGHT_SHIFT/CONTROL.
 - **Threads:** main thread renders; audio mixer on USER_1; audio decode on USER_2.
@@ -173,26 +215,25 @@ Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
 11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
 removals or signature changes) lives in the generated
-[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 436 shared (432 exact signatures,
-4 type-identical with only parameter-name differences), 194 absent, 24 superset helpers,
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 469 shared (465 exact signatures,
+4 type-identical with only parameter-name differences), 161 absent, 24 superset helpers,
 23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **460** (436 shared with 6.5-dev + 24 superset
-  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 435 are also in
+- v2d `include/raylib.h` functions: **493** (469 shared with 6.5-dev + 24 superset
+  helpers: `Clamp`, `Lerp`, `Vector2*`, `GetTextureWidth/Height`); 468 are also in
   raylib 6.2 (`SetAudioPoolSize` is 6.5-dev only)
-- Deliberately absent: **184** (raylib 6.2, categorized below) / **194** against raylib
-  6.5-dev (184 + 9 `PSP_*` + `SetClipboardImage`)
+- Deliberately absent: **151** (raylib 6.2, categorized below) / **161** against raylib
+  6.5-dev (151 + 9 `PSP_*` + `SetClipboardImage`)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
-**3D / shaders / VR** (100): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
-**Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
-**Font-data / text-in-image helpers** (5): `FileTextFindIndex`, `FileTextReplace`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `UnloadFileText`
-**Image animations / heavy filters / hashing** (8): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`
-**Other 2D helpers / file-system extras** (20): `BeginMode3D`, `ChangeDirectory`, `CheckCollisionBoxes`, `DrawCircle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `ExportDataAsCode`, `GetCameraMatrix`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx`, `GetFileModTime`, `GetPrevDirectoryPath`, `GetWorkingDirectory`, `IsFileHidden`, `IsFileNameValid`, `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `SetLoadFileDataCallback`, `SetSaveFileDataCallback`, `UnloadDirectoryFiles`
+**3D / shaders / VR / automation** (106): `BeginMode3D`, `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionBoxes`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCircle3D`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetCameraMatrix`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
+**Window / input / desktop** (45): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`
+**PSP platform / renderer** (9, raylib 6.5-dev only): `PSP_ClearDepthRegion`, `PSP_FramebufferHash`, `PSP_GetResidencyStats`, `PSP_GetTextureFormat`, `PSP_LoadTextureCooked`, `PSP_SetDepthBias`, `PSP_SetTextureFormat`, `PSP_SetVsync`, `PSP_SinCos`
+**Added in 6.5-dev** (1): `SetClipboardImage`
 
 ## Function reference (implemented)
 
@@ -210,6 +251,8 @@ above. Sections follow the header order.
 | `SetConfigFlags` | `void SetConfigFlags(unsigned int flags);` |
 | `BeginDrawing` | `void BeginDrawing(void);` |
 | `EndDrawing` | `void EndDrawing(void);` |
+| `SwapScreenBuffer` | `void SwapScreenBuffer(void);` |
+| `OpenURL` | `void OpenURL(const char *url);` |
 | `ClearBackground` | `void ClearBackground(Color color);` |
 | `SetTargetFPS` | `void SetTargetFPS(int fps);` |
 | `GetFPS` | `int GetFPS(void);` |
@@ -231,6 +274,12 @@ above. Sections follow the header order.
 | `LoadFileData` | `unsigned char * LoadFileData(const char *fileName, int *dataSize);` |
 | `UnloadFileData` | `void UnloadFileData(unsigned char *data);` |
 | `SaveFileData` | `bool SaveFileData(const char *fileName, const void *data, int dataSize);` |
+| `ExportDataAsCode` | `bool ExportDataAsCode(const unsigned char *data, int dataSize, const char *fileName);` |
+| `GetFileModTime` | `long GetFileModTime(const char *fileName);` |
+| `SetLoadFileDataCallback` | `void SetLoadFileDataCallback(LoadFileDataCallback callback);` |
+| `SetSaveFileDataCallback` | `void SetSaveFileDataCallback(SaveFileDataCallback callback);` |
+| `SetLoadFileTextCallback` | `void SetLoadFileTextCallback(LoadFileTextCallback callback);` |
+| `SetSaveFileTextCallback` | `void SetSaveFileTextCallback(SaveFileTextCallback callback);` |
 | `FileExists` | `bool FileExists(const char *fileName);` |
 | `DirectoryExists` | `bool DirectoryExists(const char *dirPath);` |
 | `GetFileLength` | `int GetFileLength(const char *fileName);` |
@@ -712,6 +761,23 @@ above. Sections follow the header order.
 |---|---|
 | `LoadFileText` | `char * LoadFileText(const char *fileName);` |
 | `SaveFileText` | `bool SaveFileText(const char *fileName, const char *text);` |
+| `UnloadFileText` | `void UnloadFileText(char *text);` |
+| `FileTextReplace` | `int FileTextReplace(const char *fileName, const char *search, const char *replacement);` |
+| `FileTextFindIndex` | `int FileTextFindIndex(const char *fileName, const char *search);` |
+| `IsFileHidden` | `bool IsFileHidden(const char *filePath);` |
+| `GetPrevDirectoryPath` | `const char *GetPrevDirectoryPath(const char *dirPath);` |
+| `GetWorkingDirectory` | `const char *GetWorkingDirectory(void);` |
+| `GetApplicationDirectory` | `const char *GetApplicationDirectory(void);` |
+| `IsFileNameValid` | `bool IsFileNameValid(const char *fileName);` |
+| `ChangeDirectory` | `int ChangeDirectory(const char *dirPath);` |
+| `LoadDirectoryFiles` | `FilePathList LoadDirectoryFiles(const char *dirPath);` |
+| `LoadDirectoryFilesEx` | `FilePathList LoadDirectoryFilesEx(const char *basePath, const char *filter, bool scanSubdirs);` |
+| `UnloadDirectoryFiles` | `void UnloadDirectoryFiles(FilePathList files);` |
+| `IsFileDropped` | `bool IsFileDropped(void);` |
+| `LoadDroppedFiles` | `FilePathList LoadDroppedFiles(void);` |
+| `UnloadDroppedFiles` | `void UnloadDroppedFiles(FilePathList files);` |
+| `GetDirectoryFileCount` | `unsigned int GetDirectoryFileCount(const char *dirPath);` |
+| `GetDirectoryFileCountEx` | `unsigned int GetDirectoryFileCountEx(const char *basePath, const char *filter, bool scanSubdirs);` |
 | `IsFileExtension` | `bool IsFileExtension(const char *fileName, const char *ext);` |
 | `GetFileExtension` | `const char * GetFileExtension(const char *fileName);` |
 | `GetFileName` | `const char * GetFileName(const char *filePath);` |
@@ -725,6 +791,19 @@ above. Sections follow the header order.
 | `FileMove` | `int FileMove(const char *srcPath, const char *dstPath);` |
 | `FileRemove` | `int FileRemove(const char *fileName);` |
 | `FileRename` | `int FileRename(const char *fileName, const char *fileRename);` |
+### Compression, encoding and hashing
+
+| Function | Signature |
+|---|---|
+| `CompressData` | `unsigned char *CompressData(const unsigned char *data, int dataSize, int *compDataSize);` |
+| `DecompressData` | `unsigned char *DecompressData(const unsigned char *compData, int compDataSize, int *dataSize);` |
+| `EncodeDataBase64` | `char *EncodeDataBase64(const unsigned char *data, int dataSize, int *outputSize);` |
+| `DecodeDataBase64` | `unsigned char *DecodeDataBase64(const char *text, int *outputSize);` |
+| `ComputeCRC32` | `unsigned int ComputeCRC32(const unsigned char *data, int dataSize);` |
+| `ComputeMD5` | `unsigned int *ComputeMD5(const unsigned char *data, int dataSize);` |
+| `ComputeSHA1` | `unsigned int *ComputeSHA1(const unsigned char *data, int dataSize);` |
+| `ComputeSHA256` | `unsigned int *ComputeSHA256(const unsigned char *data, int dataSize);` |
+
 ### Screenshot / screen readback
 
 | Function | Signature |
@@ -787,8 +866,10 @@ above. Sections follow the header order.
   `native_atlas` (`v2d_atlas_*`), `native_text_layout` (`DrawTextPro`,
   `DrawTextCodepoints`, `MeasureTextCodepoints`, readback + screenshot).
 - Gap verification examples: `raylib_2d_gaps` (S14: 22 surface functions, probes and
-  exports) and `raylib_audio_gaps` (S15: wave ops/exports, `UpdateSound`, callback tone,
-  stream/mixed processors, stats log).
+  exports), `raylib_audio_gaps` (S15: wave ops/exports, `UpdateSound`, callback tone,
+  stream/mixed processors, stats log) and `raylib_core_gaps` (S16: hashes/DEFLATE/Base64,
+  data-as-code, file text/path helpers, virtual cwd, callbacks, app0/ux0 directory scans,
+  modtime, stubs).
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).

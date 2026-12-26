@@ -57,3 +57,22 @@ int v2d_fps_get(const V2dFpsCounter *c)
 {
     return c->fps;
 }
+
+long v2d_datetime_to_unix(int year, int month, int day, int hour, int minute, int second)
+{
+    if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 ||
+        hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
+        return 0;
+    }
+    long long y = year;
+    long long m = month;
+    long long d = day;
+    y -= (m <= 2) ? 1 : 0;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    long long days = era * 146097 + doe - 719468;
+    long long secs = days * 86400LL + (long long)hour * 3600LL + (long long)minute * 60LL + second;
+    return (long)secs;
+}

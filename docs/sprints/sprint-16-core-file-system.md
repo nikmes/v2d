@@ -1,6 +1,6 @@
 # Sprint 16 — Core / files / system gaps
 
-> Status: planned (2026-12-26) · Depends on: S15 (v1.4.0) · Deliverable: the remaining 33
+> Status: done (2026-12-26) · Depends on: S15 (v1.4.0) · Deliverable: the remaining 33
 > raylib 6.5-dev functions in the **Core / files / system** ledger area, host tests +
 > hardware evidence, ledger regenerated (469/630 implemented, 161 absent; Core 72/72),
 > v1.5.0 release
@@ -107,8 +107,9 @@ Signatures come from `third_party/raylib_ref/raylib-6.5-dev.h`; behaviour follow
   - `DecompressData(compData, compDataSize, dataSize)`: raw DEFLATE via `sinflate`,
     growing output buffer from 64 KiB (or `compDataSize*4` if larger) up to raylib's
     64 MiB `MAX_DECOMPRESSION_SIZE` limit, copying the exact-size result into a
-    `MemAlloc` buffer and wiping/freeing the temporary; failure/corrupt/oversize → warning,
-    `*dataSize=0`, NULL.
+    `MemAlloc` buffer and wiping/freeing the temporary; invalid args/allocation/cap
+    failure → warning, `*dataSize=0`, NULL (raw DEFLATE has no checksum, so malformed
+    input may decode to partial/zero bytes rather than NULL — documented).
   - `EncodeDataBase64(data, dataSize, outputSize)`: RFC 4648 alphabet, `outputSize`
     includes the trailing NUL (raylib convention), '=' padding, `MemAlloc` result; invalid
     `outputSize`/NULL data → NULL/*0; empty input returns `""` (size 1).
@@ -196,8 +197,8 @@ Signatures come from `third_party/raylib_ref/raylib-6.5-dev.h`; behaviour follow
 - `LoadDirectoryFiles(dirPath)` = `LoadDirectoryFilesEx(dirPath, "*.*", false)`.
 - `LoadDirectoryFilesEx(basePath, filter, scanSubdirs)`: skip `.`/`..`; classify entries
   with `IsPathFile` (file) vs directory; filters match raylib:
-  - NULL/empty filter → treated as NULL (no filter; same as `*.*` for files and dirs? pin:
-    NULL/"" includes all files and directories like raylib's NULL check);
+  - NULL/empty filter behaves like raylib: all files included, directories not listed
+    (but still recursed when `scanSubdirs`);
   - `*.*` → all files and directories (and recurses when `scanSubdirs`);
   - `FILES*` → all files only, directories excluded from list but still recursed;
   - `DIRS*` → directories only, files excluded, still recursed;
@@ -257,18 +258,45 @@ Signatures come from `third_party/raylib_ref/raylib-6.5-dev.h`; behaviour follow
   `raylib-core-file-system-gaps.md`, skill refs + `install_skill.sh`, `check_release.sh`
   green (28 tests, 45 VPKs after the new example), annotated tag `v1.5`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `b93a5d8` (v1.4.0 + S16 plan):
+- **Header/protocol:** all 33 signatures and the five missing types (`FilePathList` +
+  four callback typedefs) were copied from `third_party/raylib_ref/raylib-6.5-dev.h`;
+  declaring them alone made the ledger report 469/630 implemented, 161 absent, 0 type
+  mismatches — signatures match before any body was written (Core 39/72 → 72/72 declared).
+- **File layer:** `src/platform/vita/v2d_vita_file.c` held private `resolve_read_path`/
+  `resolve_write_path`; S16 moves resolution to `v2d_path.c` (shared by platform file and
+  core directory code) with a weak `v2d_user_dir()` fallback (`ux0:data/V2D`) so host tests
+  link without platform files. Built-in `LoadFileText`/`SaveFileText` called the public
+  binary functions, which would let a binary callback hijack text I/O; split into static
+  `load_file_data_builtin`/`save_file_data_builtin` helpers before adding hooks.
+- **Data:** raylib's external `sdefl.h`/`sinfl.h` are dual MIT/public domain; vendored
+  with hashes. `struct sdefl` is ~1 MB (heap `MemAlloc`, not stack). `sinflate` has no
+  error status (returns partial/0 bytes for malformed raw DEFLATE) — documented and tests
+  don't assume integrity. Base64/DataAsCode/hash word layouts were read from the 6.5-dev
+  `rcore.c` reference.
+- **Directories/Vita:** newlib `<dirent.h>` `opendir`/`readdir`/`closedir` exist and were
+  proven on `app0:`/`ux0:` by S13 (LL-073); scanned paths use resolved read paths while
+  output paths keep the caller `basePath`; `SceIoStat.st_mtime` is `SceDateTime`
+  (`year..second`) converted by a host-tested civil-date helper. 1024-byte path cap and
+  depth-16 recursion cap align with existing `v2d_path` buffers.
+- **Hardware loop:** console reachable (PCH-1000 fw 3.70, 192.168.0.109), `VITD00001`;
+  example bundles two small app0 fixtures and generates ux0 trees; probes/text avoid the
+  top-left FPS overlay.
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S16-T0 | Public types + header declarations (33) + data utilities: hashes, DEFLATE, Base64, `ExportDataAsCode` | types compile; CRC/MD5/SHA vectors, Base64 RFC vectors + raylib size quirks, DEFLATE roundtrip/corrupt/64 MiB cap, DataAsCode golden text; host tests green | planned |
-| S16-T1 | File text helpers (`UnloadFileText`, `FileTextFindIndex`, `FileTextReplace`), name/hidden/prev-dir helpers, `GetApplicationDirectory`, virtual `GetWorkingDirectory`/`ChangeDirectory`, `GetFileModTime` UTC conversion | raylib bounds/quirks tested; virtual cwd resolution + default legacy policy preserved; modtime conversion golden + hardware file mtime check | planned |
-| S16-T2 | File I/O callback setters + hooks in `LoadFileData`/`SaveFileData`/`LoadFileText`/`SaveFileText` | callbacks invoked before built-in I/O, NULL restores built-in, header types match; hardware callback override/clear checks | planned |
-| S16-T3 | Directory APIs: `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `UnloadDirectoryFiles`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx` | host temp-dir tests for filters `*.*`/`FILES*`/`DIRS*`/custom/recursive/count-match/unload; hardware app0 + ux0 listing checks | planned |
-| S16-T4 | Platform stubs: `IsFileDropped`, `LoadDroppedFiles`, `UnloadDroppedFiles`, `OpenURL`, `SwapScreenBuffer` | callable without crash; documented limits; hardware checks | planned |
-| S16-T5 | Host tests + docs/ledger update (api.md, design notes, ledger `--check` 469/161, Core 72/72, documented 516) | `ctest --preset host` green (28 tests); ledger check green; `check_no_gl` green | planned |
-| S16-T6 | Hardware verification example `examples/raylib_core_gaps` on PCH-1000 fw 3.70: all 33 functions, app0/ux0 directory scans, cwd/relative I/O, callbacks, modtime, exports, screenshot, stats/clean close | PASS log lines, clean `shutdown: complete`, export/a listing evidence under `ux0:data/VITD00001/` | planned |
-| S16-T7 | Release v1.5.0: version bump, release notes, D-058 results (D-059), LL/recipe/skill, `check_release.sh`, tag `v1.5` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | planned |
+| S16-T0 | Public types + header declarations (33) + data utilities: hashes, DEFLATE, Base64, `ExportDataAsCode` | types compile; CRC/MD5/SHA vectors, Base64 RFC vectors + raylib size quirks, DEFLATE roundtrip/corrupt/64 MiB cap, DataAsCode golden text; host tests green | done — `FilePathList` + 4 callback typedefs + all 33 declarations; vendored `third_party/sdefl/{sdefl,sinfl}.h` (dual MIT/public domain, NOTICE updated); `v2d_data_utils.c`: CRC32/MD5/SHA1/SHA256 word-array vectors (empty/`abc`/64-byte block), raw DEFLATE roundtrip + invalid args, Base64 RFC/roundtrip, `DataAsCode exporter v1.0` golden text; host `test_core_gaps`; hardware `crc32`, `md5`, `sha1`, `sha256`, `deflate_roundtrip`, `base64`, `export_data_code`, `export_data_code_readback` PASS |
+| S16-T1 | File text helpers (`UnloadFileText`, `FileTextFindIndex`, `FileTextReplace`), name/hidden/prev-dir helpers, `GetApplicationDirectory`, virtual `GetWorkingDirectory`/`ChangeDirectory`, `GetFileModTime` UTC conversion | raylib bounds/quirks tested; virtual cwd resolution + default legacy policy preserved; modtime conversion golden + hardware file mtime check | done — `v2d_file_utils.c` text/name/path/cwd helpers; `v2d_path.c` virtual cwd + `v2d_path_resolve_read/write` (platform file switched to shared resolvers); `v2d_time.c` `v2d_datetime_to_unix`; `v2d_vita_file.c` `GetFileModTime` via `sceIoGetstat`; host tests + hardware `save_text`, `text_find`, `text_replace`, `text_replace_readback`, `filename_valid`, `file_hidden`, `prev_dir`, `app_dir`, `working_dir_default`, `modtime_value`, `modtime_missing`, `cd_*` PASS |
+| S16-T2 | File I/O callback setters + hooks in `LoadFileData`/`SaveFileData`/`LoadFileText`/`SaveFileText` | callbacks invoked before built-in I/O, NULL restores built-in, header types match; hardware callback override/clear checks | done — callback globals/setters in `v2d_vita_file.c`; hooks before built-in when `fileName != NULL`; static builtin binary helpers keep text/binary callbacks independent; hardware `callback_load_data`, `callback_save_data`, `callback_load_text`, `callback_save_text`, `callback_clear`, `callback_cleared_builtin` PASS |
+| S16-T3 | Directory APIs: `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `UnloadDirectoryFiles`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx` | host temp-dir tests for filters `*.*`/`FILES*`/`DIRS*`/custom/recursive/count-match/unload; hardware app0 + ux0 listing checks | done — portable `v2d_file_utils.c` using newlib `opendir`/`readdir`/`closedir`, raylib filters (NULL filter files-only + recursion), depth 16/path 1024 caps, two-pass `MemAlloc`/`MemFree`, count parity, safe unload; host temp-dir tests for all filters/recursion/missing; hardware `dir_count_app0`, `dir_list_app0`, `dir_count_ux0`, `dir_count_files`, `dir_count_dirs`, `dir_count_ext`, `dir_list_recursive`, `dir_list_dirs`, `dir_missing`, `dir_missing_list` PASS |
+| S16-T4 | Platform stubs: `IsFileDropped`, `LoadDroppedFiles`, `UnloadDroppedFiles`, `OpenURL`, `SwapScreenBuffer` | callable without crash; documented limits; hardware checks | done — false/`{0,NULL}`/no-op dropped files; `OpenURL` rejects `'` and logs unsupported on PS Vita; `SwapScreenBuffer` logged no-op (implicit in `EndDrawing`); host + hardware `dropped_files`, `dropped_list`, `platform_stubs` PASS; log shows OpenURL warning and single SwapScreenBuffer INFO |
+| S16-T5 | Host tests + docs/ledger update (api.md, design notes, ledger `--check` 469/161, Core 72/72, documented 516) | `ctest --preset host` green (28 tests); ledger check green; `check_no_gl` green | done — host 28/28 (`test_core_gaps` + `test_path` additions); API docs 516; ledger 469/630 (161 absent; Core 72/72, 0 mismatches; 4 param-name-only); `check_no_gl.sh` green |
+| S16-T6 | Hardware verification example `examples/raylib_core_gaps` on PCH-1000 fw 3.70: all 33 functions, app0/ux0 directory scans, cwd/relative I/O, callbacks, modtime, exports, screenshot, stats/clean close | PASS log lines, clean `shutdown: complete`, export/a listing evidence under `ux0:data/VITD00001/` | done — `examples/raylib_core_gaps` (`VITD00001`, PCH-1000 fw 3.70): **51/51 PASS**, 960×544 `core_gaps.png`, exports `core_data.h`/`s16_text.txt`/`s16_mtime.bin`/`s16_list/`/`s16_cwd/` under `ux0:data/VITD00001/`, clean `shutdown: complete` |
+| S16-T7 | Release v1.5.0: version bump, release notes, D-058 results (D-059), LL/recipe/skill, `check_release.sh`, tag `v1.5` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | done — v1.5.0, `docs/release-notes-v1.5.md`, D-059 results, LL-084..LL-088, recipe `raylib-core-file-system-gaps.md`, skill refs updated+installed (diff empty), `check_release.sh` green, annotated tag `v1.5` |
 
 ## Implementation order
 
@@ -283,17 +311,17 @@ Signatures come from `third_party/raylib_ref/raylib-6.5-dev.h`; behaviour follow
 
 ## Exit criteria
 
-- [ ] All 33 Core/files/system functions declared with exact raylib 6.5-dev signatures
+- [x] All 33 Core/files/system functions declared with exact raylib 6.5-dev signatures
       and implemented; Core ledger 72/72 (100%), total 469/630, 161 absent, 0 mismatches;
       `FilePathList` and callback typedefs present.
-- [ ] Host tests green (28/28) including data vectors/DEFLATE/Base64/DataAsCode, file
+- [x] Host tests green (28/28) including data vectors/DEFLATE/Base64/DataAsCode, file
       text/name/path/virtual cwd tests, directory filter/recursion/count/unload tests;
       existing tests unchanged and green.
-- [ ] Hardware verification example passes on PCH-1000 fw 3.70: all 33 checks PASS,
+- [x] Hardware verification example passes on PCH-1000 fw 3.70: all 33 checks PASS,
       app0 + ux0 directory scans and relative cwd I/O verified, `GetFileModTime > 0`,
       callbacks override/clear verified, clean `shutdown: complete`, screenshot 960×544
       and exports/list evidence under `ux0:data/<TITLE>/`.
-- [ ] v1.5.0 release: release notes, api.md, design D-058/D-059, plan/README/index, LL,
+- [x] v1.5.0 release: release notes, api.md, design D-058/D-059, plan/README/index, LL,
       recipe, skill updated + installed (diff empty), annotated tag `v1.5`.
 
 ## Lessons and recipes
@@ -317,3 +345,9 @@ Signatures come from `third_party/raylib_ref/raylib-6.5-dev.h`; behaviour follow
   vendored raylib external `sdefl.h`/`sinfl.h` headers; no implementation started.
 - After S16, the only absent areas are 3D/shaders/VR/automation (106), PSP platform (9)
   and window/input/desktop (46); the Core area is complete.
+- Implementation deviations recorded: malformed raw DEFLATE may decode to partial/0 bytes
+  (`sinflate` has no error status; raw DEFLATE has no checksum); `CompressData` rejects
+  empty input; NULL/empty directory filter matches raylib (files only, dirs recursed but
+  not listed); host tests do not cover the Vita-only callback setters/modtime (hardware
+  example does); the example's 120-frame close average (23.77 fps, 5.05 s) includes one
+  blocking `TakeScreenshot` (LL-074).

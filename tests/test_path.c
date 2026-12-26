@@ -59,6 +59,14 @@ int main(void)
 
     CHECK(v2d_path_join(NULL, 8, "a", "b") == 0);
 
+    /* S16 shared resolution helpers (default policy, no cwd). */
+    char rbuf[128];
+    CHECK(strcmp(v2d_path_resolve_read("a/b", rbuf, sizeof(rbuf)), "app0:a/b") == 0);
+    CHECK(strcmp(v2d_path_resolve_write("a/b", rbuf, sizeof(rbuf)), "ux0:data/V2D/a/b") == 0);
+    CHECK(strcmp(v2d_path_resolve_read("ux0:data/x", rbuf, sizeof(rbuf)), "ux0:data/x") == 0);
+    CHECK(strcmp(v2d_path_get_cwd(), "app0:/") == 0);
+    CHECK(v2d_path_cwd_active() == 0);
+
     if (s_failures) {
         fprintf(stderr, "test_path: %d failure(s)\n", s_failures);
         return 1;

@@ -1,7 +1,13 @@
 #include "v2d_path.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
+
+extern const char *v2d_user_dir(void) __attribute__((weak));
+
+static char s_cwd[V2D_PATH_MAX];
+static int s_cwd_active;
 
 static int is_device_char(char c)
 {
@@ -172,4 +178,60 @@ bool IsPathAbsolute(const char *path)
     if (!path || path[0] == '\0') return false;
     if (path[0] == '/' || path[0] == '\\') return true;
     return v2d_path_is_device(path) ? true : false;
+}
+
+/* ---- S16: virtual working directory and path resolution ---- */
+
+const char *v2d_path_get_cwd(void)
+{
+    return s_cwd_active ? s_cwd : "app0:/";
+}
+
+int v2d_path_cwd_active(void)
+{
+    return s_cwd_active;
+}
+
+int v2d_path_set_cwd(const char *path)
+{
+    if (!path || path[0] == '\0') return -1;
+    size_t n = strlen(path);
+    if (n >= sizeof(s_cwd)) return -1;
+    memcpy(s_cwd, path, n + 1);
+    while (n > 1 && (s_cwd[n - 1] == '/' || s_cwd[n - 1] == '\\') &&
+           !(n >= 2 && s_cwd[n - 2] == ':')) {
+        s_cwd[--n] = '\0';
+    }
+    s_cwd_active = 1;
+    return 0;
+}
+
+const char *v2d_path_resolve_read(const char *path, char *buf, size_t buf_size)
+{
+    if (!path) return NULL;
+    if (!v2d_path_is_relative(path)) return path;
+    if (!buf || buf_size == 0) return NULL;
+    if (s_cwd_active) {
+        if (v2d_path_join(buf, buf_size, s_cwd, path) == 0) return NULL;
+        return buf;
+    }
+    int n = snprintf(buf, buf_size, "app0:%s", path);
+    if (n < 0 || (size_t)n >= buf_size) return NULL;
+    return buf;
+}
+
+const char *v2d_path_resolve_write(const char *path, char *buf, size_t buf_size)
+{
+    if (!path) return NULL;
+    if (!v2d_path_is_relative(path)) return path;
+    if (!buf || buf_size == 0) return NULL;
+    if (s_cwd_active) {
+        if (v2d_path_join(buf, buf_size, s_cwd, path) == 0) return NULL;
+        return buf;
+    }
+    const char *root = v2d_user_dir ? v2d_user_dir() : "ux0:data/V2D";
+    const char *rel = path;
+    while (rel[0] == '.' && rel[1] == '/') rel += 2;
+    if (v2d_path_join(buf, buf_size, root, rel) == 0) return NULL;
+    return buf;
 }

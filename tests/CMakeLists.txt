@@ -71,6 +71,8 @@ v2d_add_test(test_2d_gaps test_2d_gaps.c)
 target_include_directories(test_2d_gaps PRIVATE ${CMAKE_BINARY_DIR}/src/generated)
 target_compile_definitions(test_2d_gaps PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DIR}/tests/fixtures")
 
+v2d_add_test(test_core_gaps test_core_gaps.c)
+
 v2d_add_test(test_frame_alloc test_frame_alloc.c)
 target_link_options(test_frame_alloc PRIVATE
     -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free)

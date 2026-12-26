@@ -37,6 +37,8 @@ add_library(v2d STATIC
     core/v2d_color_ext.c
     core/v2d_mem.c
     core/v2d_text_helpers.c
+    core/v2d_data_utils.c
+    core/v2d_file_utils.c
     core/v2d_image_ops.c
     core/v2d_image_draw.c
     core/v2d_image_ext.c
@@ -71,6 +73,7 @@ target_include_directories(v2d PUBLIC
     ${V2D_SOURCE_DIR}/third_party/dr_wav
     ${V2D_SOURCE_DIR}/third_party/dr_mp3
     ${V2D_SOURCE_DIR}/third_party/qoa
+    ${V2D_SOURCE_DIR}/third_party/sdefl
     ${V2D_GEN_DIR}
 )
 target_link_libraries(v2d PUBLIC m)

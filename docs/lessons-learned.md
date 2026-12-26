@@ -1513,3 +1513,107 @@ v1.1` text via `SaveFileText`. `LoadSoundFromWave`/`IsWaveValid` remain S16-only
 `LoadWaveSamples` returns `(u-128)/128`, `s/32768`, f32 raw. **Evidence:** host wave golden
 tests (copy/crop bounds, 8→16 rate/channel conversion, float 48k↔24k/96k, WAV parse-back,
 float WAV header, raw, code text) and hardware export PASS. **Action:** `v2d_audio_wave.c`.
+
+
+### LL-084 — Virtual working directory over PS Vita device paths
+
+PS Vita SCE I/O has no process current directory (`chdir`), so `ChangeDirectory` is a
+virtual cwd stored in `v2d_path.c` (core, main-thread only). Keeping it in the core path
+resolver rather than the platform file layer let host tests exercise resolution:
+- Default (never set): legacy policy stays byte-identical — relative reads →
+  `app0:<path>`, relative writes → `ux0:data/<TITLE>/<path>` (leading `./` stripped),
+  explicit device/absolute paths verbatim.
+- `GetWorkingDirectory()` returns the stored cwd or `"app0:/"`; `GetApplicationDirectory()`
+  returns `"app0:/"`.
+- `ChangeDirectory(path)` resolves a relative path against the current/default cwd,
+  requires `DirectoryExists` on the resolved target, strips trailing separators (keeping
+  `device:/` roots), stores up to 1023 bytes and returns 0; failure leaves the previous
+  cwd. Once set, **all** relative file paths (read and write) join the cwd and pass
+  verbatim, so a cwd on `ux0:` makes relative writes work there and a cwd on `app0:`
+  makes relative writes fail; explicit device paths are never rewritten.
+The platform file layer replaced its private `resolve_read/write_path` with
+`v2d_path_resolve_read/write`; `v2d_path.c` uses a weak `v2d_user_dir()` with fallback
+`"ux0:data/V2D"` so host tests link without the platform layer. **Evidence:** host
+`test_core_gaps` cwd/resolution tests and `test_path` resolution helpers; hardware
+`cd_valid`, `cd_working_dir`, `cd_relative_save/exists/load/text/text_read`,
+`cd_missing_fails`, `cd_unchanged` PASS. **Action:** `v2d_path.c`, `v2d_vita_file.c`.
+
+### LL-085 — Directory scanning and modtime with Vita newlib POSIX calls
+
+Newlib on VitaSDK provides `opendir`/`readdir`/`closedir` (`<dirent.h>`, `d_name`) that
+work on both `app0:` and `ux0:` device paths (extends LL-073), so directory APIs live in
+portable core code (`v2d_file_utils.c`) and are host-tested against real temp directories
+with test-local stdio file implementations. Pin raylib 6.5-dev semantics exactly:
+entries classified with `IsPathFile` (file) vs directory; skip `.`/`..`; filters `*.*`
+(files+dirs), `FILES*` (files only), `DIRS*` (dirs only), custom `.ext;...` (files
+matching `IsFileExtension`); `NULL`/empty filter includes all files but does not list
+directories while still recursing into them when `scanSubdirs`; count and list use the
+same traversal and two-pass allocation (`MemAlloc` count array, exact-length strings),
+`MemFree` in `UnloadDirectoryFiles` (safe on `{0,NULL}`); output paths use the caller's
+`basePath` prefix (normalized single separator), while scanning uses resolved device
+paths; missing directory warns and returns 0/`{0,NULL}`. Caps: path 1024 bytes
+(`V2D_PATH_MAX`), recursion depth 16; overlong entries are skipped with a warning.
+Modification time: `sceIoGetstat` returns `SceIoStat.st_mtime` as an `SceDateTime`
+(`year/month/day/hour/minute/second`); `v2d_datetime_to_unix` converts it with the
+civil-date algorithm (UTC assumption) and `GetFileModTime` returns 0 on failure. **Evidence:**
+host `test_core_gaps` temp-dir counts/lists for every filter/recursion and datetime golden
+tests; hardware `dir_count_app0`, `dir_list_app0`, `dir_count_ux0`, `dir_count_files/dirs/ext`,
+`dir_list_recursive`, `dir_list_dirs`, `dir_missing`, `dir_missing_list`, `modtime_value`,
+`modtime_missing` PASS. **Action:** `v2d_file_utils.c`, `v2d_vita_file.c`, `v2d_time.c`.
+
+### LL-086 — Raw DEFLATE helpers: heap `sdefl`, bounded `sinfl`, no checksum
+
+Vendored `sdefl.h`/`sinfl.h` (dual MIT/public domain, from raylib external, pinned in
+`third_party/NOTICE`) supply raw RFC 1951 DEFLATE matching raylib. `CompressData` uses
+`sdeflate` quality 8 and `sdefl_bound`; `struct sdefl` is about 1 MB so it is heap
+allocated with `MemAlloc` rather than put on the stack (especially on the Vita stack).
+`DecompressData` retries `sinflate` with a growing zeroed buffer (64 KiB or
+`compDataSize*4` up to raylib's 64 MiB `MAX_DECOMPRESSION_SIZE`), copies the exact result
+with `MemAlloc`, and wipes/frees the temporary buffer; invalid args or allocation/cap
+failure return NULL. Important limit: raw DEFLATE has no checksum and `sinflate` reports
+malformed streams by stopping and returning the bytes produced so far (often 0), so
+`DecompressData` can return a partial/empty buffer for corrupt input instead of NULL —
+do not treat it as an integrity check. `CompressData` rejects NULL/empty input. **Evidence:**
+host `test_core_gaps` 4096-byte roundtrip, bad-input behavior, RFC/hash vectors; hardware
+`deflate_roundtrip` PASS. **Action:** `v2d_data_utils.c`, `third_party/sdefl/`.
+
+### LL-087 — Raylib hash word layout, Base64 sizes and exporter naming
+
+Hash outputs follow raylib's static word arrays exactly: `ComputeMD5` returns four
+32-bit state words (little-endian MD5 words; on a little-endian host/Vita their memory
+bytes equal the standard digest), while `ComputeSHA1`/`ComputeSHA256` return the state
+words as big-endian-value integers (memory bytes on little-endian are byte-swapped
+relative to the standard hex digest). Tests must compare word values, not raw digest
+bytes, and remember the static arrays are overwritten by the next call; NULL input with
+positive size returns zeroed words. CRC32 is the reflected IEEE polynomial (`0xCBF43926`
+for "123456789"). Base64 follows raylib quirks: `EncodeDataBase64`'s `outputSize` includes
+the trailing NUL (`"Man"` → `"TWFu"`, size 5), empty input returns `""` size 1;
+`DecodeDataBase64` allocates `3*(len/4)` bytes, maps unknown characters to 0 via its
+table, and reports `3*(len/4) - padding` as `outputSize` (the buffer may hold one extra
+decoded byte beyond that size). Code-export names come from `GetFileNameWithoutExt`
+sanitized (uppercase, `. - ? ! +` → `_`), and raylib appends `_DATA_SIZE`/`_DATA`, so a
+file named `test-data.h` yields `TEST_DATA_DATA_SIZE`/`TEST_DATA_DATA`; `ExportDataAsCode`
+rejects empty data (avoids raylib's `data[-1]` read). **Evidence:** host `test_core_gaps`
+hash vectors (empty/`abc`/64-byte block), Base64 RFC/roundtrip, DataAsCode golden text;
+hardware `crc32`, `md5`, `sha1`, `sha256`, `base64`, `export_data_code`,
+`export_data_code_readback` PASS. **Action:** `v2d_data_utils.c`.
+
+### LL-088 — File I/O callback hooks must bypass the other built-in hook
+
+`SetLoadFileDataCallback`/`SetSaveFileDataCallback`/`SetLoadFileTextCallback`/
+`SetSaveFileTextCallback` store main-thread function pointers; when `fileName != NULL` they
+are consulted before built-in I/O and `NULL` clears them (raylib order; callbacks bypass
+`app0:`/`ux0:` resolution and the virtual cwd). A subtlety found while splitting the
+platform file: built-in `LoadFileText` previously called public `LoadFileData` and
+`SaveFileText` called public `SaveFileData`, so setting only the binary callback would
+also hijack text I/O. Fix: keep static `load_file_data_builtin`/`save_file_data_builtin`
+helpers used by the public functions and have text built-ins call those directly, giving
+each callback independent precedence. Callback buffers freed by `UnloadFileData`/
+`UnloadFileText`/`MemFree` must be `MemAlloc`/malloc-compatible. Platform stubs are
+explicit: dropped files always false/empty, `OpenURL` rejects `'` and logs unsupported on
+PS Vita (no browser), `SwapScreenBuffer` is a logged no-op because `EndDrawing` flips.
+**Evidence:** host tests not applicable (Vita-only layer); hardware `callback_load_data`,
+`callback_save_data`, `callback_load_text`, `callback_save_text`, `callback_clear`,
+`callback_cleared_builtin`, `dropped_files`, `dropped_list`, `platform_stubs` PASS, and the
+example log shows the OpenURL warning and one SwapScreenBuffer INFO. **Action:**
+`v2d_vita_file.c`, `v2d_file_utils.c`.

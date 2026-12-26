@@ -14,6 +14,7 @@ is kept with each component.
 | dr_mp3 | `third_party/dr_mp3/dr_mp3.h` | 0.7.5, dr_libs commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | Public domain or MIT-0, at your option (text in header) |
 | QOA | `third_party/qoa/qoa.h` | phoboslab/qoa commit `e01e0657aa2759c920c13515b98aec67c712168a` | MIT (text in header) |
 | raylib 6.2 / 6.5-dev reference headers | `third_party/raylib_ref/raylib-*.h` | raylib 6.2 tag and 6.5-dev snapshot (sha256 in `third_party/raylib_ref/README.md`); reference only, not compiled | zlib/libpng — `third_party/raylib_ref/LICENSE` |
+| sdefl / sinfl | `third_party/sdefl/sdefl.h`, `third_party/sdefl/sinfl.h` | raylib external commit `ea2b90dcc8a7ff5d59a940c42d007791e75f3969`; sha256 `a239c851…` / `9d8911f1…` | Dual MIT or public domain, at your option (text in headers) |
 | raylib 6.2 example sources | `examples/raylib_*/src/main.c` | raylib 6.2 tag; copied verbatim with original zlib/libpng headers | zlib/libpng (text in each file); no raylib binary resources are included (assets are v2d fixtures/generated PNGs) |
 
 No Sony code, Sony modules (`libshacccg.suprx`), or generated GXP blobs are distributed

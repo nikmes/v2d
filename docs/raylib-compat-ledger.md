@@ -17,17 +17,17 @@
 | Metric | Count |
 |---|---:|
 | raylib 6.5-dev RLAPI functions | 630 |
-| Declared in v2d `include/raylib.h` | 460 |
-| Implemented with matching signature | 436 |
-| — exact signature including parameter names | 432 |
+| Declared in v2d `include/raylib.h` | 493 |
+| Implemented with matching signature | 469 |
+| — exact signature including parameter names | 465 |
 | — identical types, parameter names differ | 4 |
 | — type mismatch | 0 |
-| Absent | 194 |
+| Absent | 161 |
 | v2d superset helpers (not in raylib baseline) | 24 |
 | `include/v2d.h` extension functions | 23 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 483 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 516 |
 
-Coverage of all raylib 6.5-dev functions: **436/630 (69.2%)**.
+Coverage of all raylib 6.5-dev functions: **469/630 (74.4%)**.
 
 ## Coverage by category
 
@@ -36,7 +36,7 @@ Coverage of all raylib 6.5-dev functions: **436/630 (69.2%)**.
 | 2D drawing / shapes / camera | 89 | 89 | 0 | 100.0% |
 | 3D / shaders / VR / automation | 106 | 0 | 106 | 0.0% |
 | Audio | 67 | 67 | 0 | 100.0% |
-| Core / files / system | 72 | 39 | 33 | 54.2% |
+| Core / files / system | 72 | 72 | 0 | 100.0% |
 | PSP platform / renderer (6.5-dev) | 9 | 0 | 9 | 0.0% |
 | Text / fonts | 59 | 59 | 0 | 100.0% |
 | Textures / images / color | 125 | 125 | 0 | 100.0% |
@@ -53,10 +53,10 @@ Coverage of all raylib 6.5-dev functions: **436/630 (69.2%)**.
 
 ## Types (structs/typedefs)
 
-- Shared 2D types/typedefs with matching names: **29**
-- Baseline types absent in v2d (**27**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `FilePathList`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
+- Shared 2D types/typedefs with matching names: **30**
+- Baseline types absent in v2d (**26**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
 
-## Absent functions (194)
+## Absent functions (161)
 
 These are the implementation backlog; each row is one baseline function with its
 exact raylib signature. Moving one to "Implemented" means declaring and implementing
@@ -173,44 +173,6 @@ it with that signature and regenerating this ledger.
 | `UpdateModelAnimationEx` | `void UpdateModelAnimationEx(Model model, ModelAnimation animA, float frameA, ModelAnimation animB, float frameB, float blend);` |
 | `UploadMesh` | `void UploadMesh(Mesh *mesh, bool dynamic);` |
 
-### Core / files / system (33)
-
-| Function | raylib signature |
-|---|---|
-| `ChangeDirectory` | `int ChangeDirectory(const char *dirPath);` |
-| `CompressData` | `unsigned char *CompressData(const unsigned char *data, int dataSize, int *compDataSize);` |
-| `ComputeCRC32` | `unsigned int ComputeCRC32(const unsigned char *data, int dataSize);` |
-| `ComputeMD5` | `unsigned int *ComputeMD5(const unsigned char *data, int dataSize);` |
-| `ComputeSHA1` | `unsigned int *ComputeSHA1(const unsigned char *data, int dataSize);` |
-| `ComputeSHA256` | `unsigned int *ComputeSHA256(const unsigned char *data, int dataSize);` |
-| `DecodeDataBase64` | `unsigned char *DecodeDataBase64(const char *text, int *outputSize);` |
-| `DecompressData` | `unsigned char *DecompressData(const unsigned char *compData, int compDataSize, int *dataSize);` |
-| `EncodeDataBase64` | `char *EncodeDataBase64(const unsigned char *data, int dataSize, int *outputSize);` |
-| `ExportDataAsCode` | `bool ExportDataAsCode(const unsigned char *data, int dataSize, const char *fileName);` |
-| `FileTextFindIndex` | `int FileTextFindIndex(const char *fileName, const char *search);` |
-| `FileTextReplace` | `int FileTextReplace(const char *fileName, const char *search, const char *replacement);` |
-| `GetApplicationDirectory` | `const char *GetApplicationDirectory(void);` |
-| `GetDirectoryFileCount` | `unsigned int GetDirectoryFileCount(const char *dirPath);` |
-| `GetDirectoryFileCountEx` | `unsigned int GetDirectoryFileCountEx(const char *basePath, const char *filter, bool scanSubdirs);` |
-| `GetFileModTime` | `long GetFileModTime(const char *fileName);` |
-| `GetPrevDirectoryPath` | `const char *GetPrevDirectoryPath(const char *dirPath);` |
-| `GetWorkingDirectory` | `const char *GetWorkingDirectory(void);` |
-| `IsFileDropped` | `bool IsFileDropped(void);` |
-| `IsFileHidden` | `bool IsFileHidden(const char *filePath);` |
-| `IsFileNameValid` | `bool IsFileNameValid(const char *fileName);` |
-| `LoadDirectoryFiles` | `FilePathList LoadDirectoryFiles(const char *dirPath);` |
-| `LoadDirectoryFilesEx` | `FilePathList LoadDirectoryFilesEx(const char *basePath, const char *filter, bool scanSubdirs);` |
-| `LoadDroppedFiles` | `FilePathList LoadDroppedFiles(void);` |
-| `OpenURL` | `void OpenURL(const char *url);` |
-| `SetLoadFileDataCallback` | `void SetLoadFileDataCallback(LoadFileDataCallback callback);` |
-| `SetLoadFileTextCallback` | `void SetLoadFileTextCallback(LoadFileTextCallback callback);` |
-| `SetSaveFileDataCallback` | `void SetSaveFileDataCallback(SaveFileDataCallback callback);` |
-| `SetSaveFileTextCallback` | `void SetSaveFileTextCallback(SaveFileTextCallback callback);` |
-| `SwapScreenBuffer` | `void SwapScreenBuffer(void);` |
-| `UnloadDirectoryFiles` | `void UnloadDirectoryFiles(FilePathList files);` |
-| `UnloadDroppedFiles` | `void UnloadDroppedFiles(FilePathList files);` |
-| `UnloadFileText` | `void UnloadFileText(char *text);` |
-
 ### PSP platform / renderer (6.5-dev) (9)
 
 | Function | raylib signature |
@@ -276,7 +238,7 @@ it with that signature and regenerating this ledger.
 | `SetWindowSize` | `void SetWindowSize(int width, int height);` |
 | `ShowCursor` | `void ShowCursor(void);` |
 
-## Implemented functions (436)
+## Implemented functions (469)
 
 | Function | v2d signature | Match |
 |---|---|---|
@@ -287,6 +249,7 @@ it with that signature and regenerating this ledger.
 | `BeginMode2D` | `void BeginMode2D(Camera2D camera);` | exact |
 | `BeginScissorMode` | `void BeginScissorMode(int x, int y, int width, int height);` | exact |
 | `BeginTextureMode` | `void BeginTextureMode(RenderTexture2D target);` | exact |
+| `ChangeDirectory` | `int ChangeDirectory(const char *dirPath);` | exact |
 | `CheckCollisionCircleLine` | `bool CheckCollisionCircleLine(Vector2 center, float radius, Vector2 p1, Vector2 p2);` | exact |
 | `CheckCollisionCircleRec` | `bool CheckCollisionCircleRec(Vector2 center, float radius, Rectangle rec);` | exact |
 | `CheckCollisionCircles` | `bool CheckCollisionCircles(Vector2 center1, float radius1, Vector2 center2, float radius2);` | exact |
@@ -314,6 +277,13 @@ it with that signature and regenerating this ledger.
 | `ColorTint` | `Color ColorTint(Color color, Color tint);` | exact |
 | `ColorToHSV` | `Vector3 ColorToHSV(Color color);` | exact |
 | `ColorToInt` | `int ColorToInt(Color color);` | exact |
+| `CompressData` | `unsigned char *CompressData(const unsigned char *data, int dataSize, int *compDataSize);` | exact |
+| `ComputeCRC32` | `unsigned int ComputeCRC32(const unsigned char *data, int dataSize);` | exact |
+| `ComputeMD5` | `unsigned int *ComputeMD5(const unsigned char *data, int dataSize);` | exact |
+| `ComputeSHA1` | `unsigned int *ComputeSHA1(const unsigned char *data, int dataSize);` | exact |
+| `ComputeSHA256` | `unsigned int *ComputeSHA256(const unsigned char *data, int dataSize);` | exact |
+| `DecodeDataBase64` | `unsigned char *DecodeDataBase64(const char *text, int *outputSize);` | exact |
+| `DecompressData` | `unsigned char *DecompressData(const unsigned char *compData, int compDataSize, int *dataSize);` | exact |
 | `DetachAudioMixedProcessor` | `void DetachAudioMixedProcessor(AudioCallback processor);` | exact |
 | `DetachAudioStreamProcessor` | `void DetachAudioStreamProcessor(AudioStream stream, AudioCallback processor);` | exact |
 | `DirectoryExists` | `bool DirectoryExists(const char *dirPath);` | exact |
@@ -385,11 +355,13 @@ it with that signature and regenerating this ledger.
 | `DrawTriangleLines` | `void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` | exact |
 | `DrawTriangleLinesEx` | `void DrawTriangleLinesEx(Vector2 v1, Vector2 v2, Vector2 v3, float thick, Color color);` | exact |
 | `DrawTriangleStrip` | `void DrawTriangleStrip(const Vector2 *points, int pointCount, Color color);` | exact |
+| `EncodeDataBase64` | `char *EncodeDataBase64(const unsigned char *data, int dataSize, int *outputSize);` | exact |
 | `EndBlendMode` | `void EndBlendMode(void);` | exact |
 | `EndDrawing` | `void EndDrawing(void);` | exact |
 | `EndMode2D` | `void EndMode2D(void);` | exact |
 | `EndScissorMode` | `void EndScissorMode(void);` | exact |
 | `EndTextureMode` | `void EndTextureMode(void);` | exact |
+| `ExportDataAsCode` | `bool ExportDataAsCode(const unsigned char *data, int dataSize, const char *fileName);` | exact |
 | `ExportFontAsCode` | `bool ExportFontAsCode(Font font, const char *fileName);` | exact |
 | `ExportImage` | `bool ExportImage(Image image, const char *fileName);` | exact |
 | `ExportImageAsCode` | `bool ExportImageAsCode(Image image, const char *fileName);` | exact |
@@ -402,6 +374,8 @@ it with that signature and regenerating this ledger.
 | `FileMove` | `int FileMove(const char *srcPath, const char *dstPath);` | exact |
 | `FileRemove` | `int FileRemove(const char *fileName);` | exact |
 | `FileRename` | `int FileRename(const char *fileName, const char *fileRename);` | exact |
+| `FileTextFindIndex` | `int FileTextFindIndex(const char *fileName, const char *search);` | exact |
+| `FileTextReplace` | `int FileTextReplace(const char *fileName, const char *search, const char *replacement);` | exact |
 | `GenImageCellular` | `Image GenImageCellular(int width, int height, int tileSize);` | exact |
 | `GenImageChecked` | `Image GenImageChecked(int width, int height, int checksX, int checksY, Color col1, Color col2);` | exact |
 | `GenImageColor` | `Image GenImageColor(int width, int height, Color color);` | exact |
@@ -413,6 +387,7 @@ it with that signature and regenerating this ledger.
 | `GenImageText` | `Image GenImageText(int width, int height, const char *text);` | exact |
 | `GenImageWhiteNoise` | `Image GenImageWhiteNoise(int width, int height, float factor);` | exact |
 | `GenTextureMipmaps` | `void GenTextureMipmaps(Texture2D *texture);` | exact |
+| `GetApplicationDirectory` | `const char *GetApplicationDirectory(void);` | exact |
 | `GetCameraMatrix2D` | `Matrix GetCameraMatrix2D(Camera2D camera);` | exact |
 | `GetCodepoint` | `int GetCodepoint(const char *text, int *codepointSize);` | exact |
 | `GetCodepointCount` | `int GetCodepointCount(const char *text);` | exact |
@@ -421,10 +396,13 @@ it with that signature and regenerating this ledger.
 | `GetCollisionRec` | `Rectangle GetCollisionRec(Rectangle rec1, Rectangle rec2);` | exact |
 | `GetColor` | `Color GetColor(unsigned int hexValue);` | exact |
 | `GetCurrentMonitor` | `int GetCurrentMonitor(void);` | exact |
+| `GetDirectoryFileCount` | `unsigned int GetDirectoryFileCount(const char *dirPath);` | exact |
+| `GetDirectoryFileCountEx` | `unsigned int GetDirectoryFileCountEx(const char *basePath, const char *filter, bool scanSubdirs);` | exact |
 | `GetDirectoryPath` | `const char *GetDirectoryPath(const char *filePath);` | exact |
 | `GetFPS` | `int GetFPS(void);` | exact |
 | `GetFileExtension` | `const char *GetFileExtension(const char *fileName);` | exact |
 | `GetFileLength` | `int GetFileLength(const char *fileName);` | exact |
+| `GetFileModTime` | `long GetFileModTime(const char *fileName);` | exact |
 | `GetFileName` | `const char *GetFileName(const char *filePath);` | exact |
 | `GetFileNameWithoutExt` | `const char *GetFileNameWithoutExt(const char *filePath);` | exact |
 | `GetFontDefault` | `Font GetFontDefault(void);` | exact |
@@ -452,6 +430,7 @@ it with that signature and regenerating this ledger.
 | `GetMusicTimePlayed` | `float GetMusicTimePlayed(Music music);` | exact |
 | `GetPixelColor` | `Color GetPixelColor(const void *srcPtr, int format);` | exact |
 | `GetPixelDataSize` | `int GetPixelDataSize(int width, int height, int format);` | exact |
+| `GetPrevDirectoryPath` | `const char *GetPrevDirectoryPath(const char *dirPath);` | exact |
 | `GetRandomValue` | `int GetRandomValue(int min, int max);` | exact |
 | `GetRenderHeight` | `int GetRenderHeight(void);` | exact |
 | `GetRenderWidth` | `int GetRenderWidth(void);` | exact |
@@ -475,6 +454,7 @@ it with that signature and regenerating this ledger.
 | `GetWindowHandle` | `void *GetWindowHandle(void);` | exact |
 | `GetWindowPosition` | `Vector2 GetWindowPosition(void);` | exact |
 | `GetWindowScaleDPI` | `Vector2 GetWindowScaleDPI(void);` | exact |
+| `GetWorkingDirectory` | `const char *GetWorkingDirectory(void);` | exact |
 | `GetWorldToScreen2D` | `Vector2 GetWorldToScreen2D(Vector2 position, Camera2D camera);` | exact |
 | `ImageAlphaClear` | `void ImageAlphaClear(Image *image, Color color, float threshold);` | exact |
 | `ImageAlphaCrop` | `void ImageAlphaCrop(Image *image, float threshold);` | exact |
@@ -543,7 +523,10 @@ it with that signature and regenerating this ledger.
 | `IsAudioStreamPlaying` | `bool IsAudioStreamPlaying(AudioStream stream);` | exact |
 | `IsAudioStreamProcessed` | `bool IsAudioStreamProcessed(AudioStream stream);` | exact |
 | `IsAudioStreamValid` | `bool IsAudioStreamValid(AudioStream stream);` | exact |
+| `IsFileDropped` | `bool IsFileDropped(void);` | exact |
 | `IsFileExtension` | `bool IsFileExtension(const char *fileName, const char *ext);` | exact |
+| `IsFileHidden` | `bool IsFileHidden(const char *filePath);` | exact |
+| `IsFileNameValid` | `bool IsFileNameValid(const char *fileName);` | exact |
 | `IsFontValid` | `bool IsFontValid(Font font);` | exact |
 | `IsGamepadAvailable` | `bool IsGamepadAvailable(int gamepad);` | exact |
 | `IsGamepadButtonDown` | `bool IsGamepadButtonDown(int gamepad, int button);` | exact |
@@ -575,6 +558,9 @@ it with that signature and regenerating this ledger.
 | `IsWindowState` | `bool IsWindowState(unsigned int flag);` | exact |
 | `LoadAudioStream` | `AudioStream LoadAudioStream(unsigned int sampleRate, unsigned int sampleSize, unsigned int channels);` | exact |
 | `LoadCodepoints` | `int *LoadCodepoints(const char *text, int *count);` | exact |
+| `LoadDirectoryFiles` | `FilePathList LoadDirectoryFiles(const char *dirPath);` | exact |
+| `LoadDirectoryFilesEx` | `FilePathList LoadDirectoryFilesEx(const char *basePath, const char *filter, bool scanSubdirs);` | exact |
+| `LoadDroppedFiles` | `FilePathList LoadDroppedFiles(void);` | exact |
 | `LoadFileData` | `unsigned char *LoadFileData(const char *fileName, int *dataSize);` | exact |
 | `LoadFileText` | `char *LoadFileText(const char *fileName);` | exact |
 | `LoadFont` | `Font LoadFont(const char *fileName);` | exact |
@@ -616,6 +602,7 @@ it with that signature and regenerating this ledger.
 | `MemFree` | `void MemFree(void *ptr);` | exact |
 | `MemRealloc` | `void *MemRealloc(void *ptr, unsigned int size);` | exact |
 | `MinimizeWindow` | `void MinimizeWindow(void);` | exact |
+| `OpenURL` | `void OpenURL(const char *url);` | exact |
 | `PauseAudioStream` | `void PauseAudioStream(AudioStream stream);` | exact |
 | `PauseMusicStream` | `void PauseMusicStream(Music music);` | exact |
 | `PauseSound` | `void PauseSound(Sound sound);` | exact |
@@ -638,12 +625,16 @@ it with that signature and regenerating this ledger.
 | `SetAudioStreamVolume` | `void SetAudioStreamVolume(AudioStream stream, float volume);` | exact |
 | `SetConfigFlags` | `void SetConfigFlags(unsigned int flags);` | exact |
 | `SetExitKey` | `void SetExitKey(int key);` | exact |
+| `SetLoadFileDataCallback` | `void SetLoadFileDataCallback(LoadFileDataCallback callback);` | exact |
+| `SetLoadFileTextCallback` | `void SetLoadFileTextCallback(LoadFileTextCallback callback);` | exact |
 | `SetMasterVolume` | `void SetMasterVolume(float volume);` | exact |
 | `SetMusicPan` | `void SetMusicPan(Music music, float pan);` | exact |
 | `SetMusicPitch` | `void SetMusicPitch(Music music, float pitch);` | exact |
 | `SetMusicVolume` | `void SetMusicVolume(Music music, float volume);` | exact |
 | `SetPixelColor` | `void SetPixelColor(void *dstPtr, Color color, int format);` | exact |
 | `SetRandomSeed` | `void SetRandomSeed(unsigned int seed);` | exact |
+| `SetSaveFileDataCallback` | `void SetSaveFileDataCallback(SaveFileDataCallback callback);` | exact |
+| `SetSaveFileTextCallback` | `void SetSaveFileTextCallback(SaveFileTextCallback callback);` | exact |
 | `SetShapesTexture` | `void SetShapesTexture(Texture2D texture, Rectangle source);` | types equal; baseline params: `void SetShapesTexture(Texture2D texture, Rectangle rec);` |
 | `SetSoundPan` | `void SetSoundPan(Sound sound, float pan);` | exact |
 | `SetSoundPitch` | `void SetSoundPitch(Sound sound, float pitch);` | exact |
@@ -661,6 +652,7 @@ it with that signature and regenerating this ledger.
 | `StopAudioStream` | `void StopAudioStream(AudioStream stream);` | exact |
 | `StopMusicStream` | `void StopMusicStream(Music music);` | exact |
 | `StopSound` | `void StopSound(Sound sound);` | exact |
+| `SwapScreenBuffer` | `void SwapScreenBuffer(void);` | exact |
 | `TakeScreenshot` | `void TakeScreenshot(const char *fileName);` | exact |
 | `TextAppend` | `void TextAppend(char *text, const char *append, int *position);` | exact |
 | `TextCopy` | `int TextCopy(char *dst, const char *src);` | exact |
@@ -690,7 +682,10 @@ it with that signature and regenerating this ledger.
 | `TraceLog` | `void TraceLog(int logLevel, const char *text, ...);` | exact |
 | `UnloadAudioStream` | `void UnloadAudioStream(AudioStream stream);` | exact |
 | `UnloadCodepoints` | `void UnloadCodepoints(int *codepoints);` | exact |
+| `UnloadDirectoryFiles` | `void UnloadDirectoryFiles(FilePathList files);` | exact |
+| `UnloadDroppedFiles` | `void UnloadDroppedFiles(FilePathList files);` | exact |
 | `UnloadFileData` | `void UnloadFileData(unsigned char *data);` | exact |
+| `UnloadFileText` | `void UnloadFileText(char *text);` | exact |
 | `UnloadFont` | `void UnloadFont(Font font);` | exact |
 | `UnloadFontData` | `void UnloadFontData(GlyphInfo *glyphs, int glyphCount);` | exact |
 | `UnloadImage` | `void UnloadImage(Image image);` | exact |

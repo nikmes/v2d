@@ -102,3 +102,16 @@ the Sprint 11 notes in the contributing repository.
   main thread to USER_0 (`0x10000`) and keep mixer on USER_1 (`0x20000`), decode on
   USER_2 (`0x40000`). `sceKernelChangeThreadCpuAffinityMask` returns the previous
   mask (positive), not an error. `[measured: fw 3.70]`
+
+## File system on VitaSDK newlib (S13/S16)
+
+- Newlib POSIX `opendir`/`readdir`/`closedir`, `stat`, `fopen`, `access` work on `app0:`
+  and `ux0:` device paths; `struct dirent` exposes `d_name`. Use them for portable
+  directory scans; skip `.`/`..` and classify entries with the existing `FileExists`/
+  `stat` helpers. Directory order is filesystem order (not sorted). `[measured: fw 3.70]`
+- `sceIoGetstat` fills `SceIoStat.st_mtime` as `SceDateTime` (`year..second`), not an
+  epoch counter; convert with a civil-date algorithm (UTC) for raylib's
+  `GetFileModTime` `long` seconds. `[measured: fw 3.70]`
+- Host tests for the portable file core can supply weak `v2d_user_dir()` and local
+  stdio-backed `FileExists`/`DirectoryExists`/`LoadFileText`/`SaveFileText` symbols while
+  using absolute `/tmp/...` paths (which pass path resolution verbatim). `[measured: v2d S16]`
