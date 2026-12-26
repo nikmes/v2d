@@ -1,6 +1,6 @@
 # v2d plan
 
-> Status: v1.1.1 released — S00–S12 done (tags `v1.0`, `v1.1`, `v1.1.1`); S13 planned
+> Status: v1.2.0 released — S00–S13 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`)
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port.
@@ -40,7 +40,7 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M4 Input + audio | S07–S09 | Input snapshot; sounds; streaming music |
 | M5 Release | S10–S11 | Extensions, 6.2 2D helper completion, examples, docs, template, benchmark, v1.0 gate |
 | M6 Port validation | S12 | Galaga PSP port on v2d, raylib compat gaps closed, v1.1 |
-| M7 Audio streams + tracker port | S13 | AudioStream push API, METracker port at native 960×544, v1.2 |
+| M7 Audio streams + tracker port | S13 | AudioStream push API, double-buffered output fix, METracker port at native 960×544, v1.2 |
 
 ## 3. Sprint map
 
@@ -122,4 +122,4 @@ open and the reason is written down.
 | S10 | Done |
 | S11 | Done |
 | S12 | Done |
-| S13 | Planned |
+| S13 | Done |

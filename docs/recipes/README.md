@@ -34,6 +34,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-screenshot-readback.md](vita-screenshot-readback.md) | Screenshot/readback via display-queue finish and VMD sync |
 | [vita-benchmark-and-bottleneck-measurement.md](vita-benchmark-and-bottleneck-measurement.md) | Benchmark suite, clock/pacing probe and CPU-vs-fill attribution without a GPU timer |
 | [vita-release-and-skill-promotion.md](vita-release-and-skill-promotion.md) | Release gate, version/tag procedure, soaks and skill install/validation |
+| [vita-audio-stream-tracker-port.md](vita-audio-stream-tracker-port.md) | AudioStream push-ring API, tracker/generator-to-Vita port, native 960×544 re-layout and capture tour (LL-072..LL-074) |
 
 ## Recipe format
 

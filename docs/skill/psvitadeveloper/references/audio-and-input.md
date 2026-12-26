@@ -37,6 +37,11 @@
   sounds per shot; few aliases wrap faster than the clip). Use a short release-tail
   voice for the old waveform, clear tails on unload, and test that a constant tone
   restarted at steady state keeps its amplitude. `[measured: v2d S12]`
+- Screenshot/readback stalls: `TakeScreenshot` blocks the calling thread ~1.6 s
+  (display queue finish + VMD sync); a push stream fed from the main loop starves for
+  the whole stall (`stream_underruns` climbs, frame log shows low fps). Keep capture
+  behind debug switches and don't read capture-run underruns as playback faults.
+  `[measured: fw 3.70]`
 - Objective mix diagnostics: expose `clipped` (saturated samples) in audio stats and
   log `clipped/xruns/music_underruns/decode_errors/mix_us/mem` periodically; a 45 s
   autoplay soak with up to 9 voices showed clip=0, 0 drops. Audibility itself stays a
@@ -55,6 +60,13 @@
   dormant-thread `sceKernelChangeThreadCpuAffinityMask` is discarded at start — see
   hardware notes); mixer on USER_1 (0x20000), decode on USER_2 (0x40000); priority
   0x10000100, 64 KiB stack; log mask readback after start.
+- **AudioStream push API (raylib):** user supplies PCM chunks when
+  `IsAudioStreamProcessed(stream)` is true (`free >= chunk` where chunk is
+  `SetAudioStreamBufferSizeDefault`, default 1024 frames; ring
+  `next_pow2(max(4*chunk, 4096))` frames from the audio block). `UpdateAudioStream`
+  appends `min(frames, free)`; `StopAudioStream` kills the voice and resets positions so
+  restart plays from frame 0; a starved playing stream outputs silence and counts
+  underruns. Match generator rate to 48 kHz so the mixer step is 1.0. `[measured: v2d S13]`
 - Streaming music: decoders memory-only (WAV/OGG/MP3/QOA; copy file once, 32 MiB cap);
   64 KiB ring per stream (max 4), 64-bit monotonic write/read positions, lock-free
   `epoch`/`epoch_ack` seek handshake; decode thread fills 4096-frame chunks and loops via

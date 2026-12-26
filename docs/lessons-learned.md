@@ -1330,6 +1330,37 @@ VitaKotor2's `AUDIO_DOUBLE_BUFFER` use two buffers for this reason).
 **Evidence:** host `test_audio` stream pass-through / 26/26 green; device METracker log
 `under=0 vclip=0 xr=0 mixmax=1243` before and after (counters cannot detect the race);
 Galaga + METracker both affected; fix in `src/platform/vita/v2d_vita_audio.c` deployed
-to METracker for listening (user confirmation pending).
+to both ports (user listen test: "much better!!! perfect" — METracker and Galaga).
 **Action:** `src/platform/vita/v2d_vita_audio.c`, recipe
 `vita-audioout-device-and-mixer-thread.md`, skill audio notes.
+
+
+### LL-073 — Newlib POSIX file APIs work on `app0:` and `ux0:` for a game file browser
+
+METracker's file browser uses `opendir`/`readdir`/`closedir`, `stat`, `access` and
+`open`/`read`/`close`, and `jar_mod_load_file` uses `fopen(path, "rb")` with paths like
+`app0:/resources/mods/demo.mod` and `ux0:data/VMTR00001/mods/...`. All worked unchanged
+on hardware: boot log `root bundled app0:/resources/mods: 3 entries`, `root saves
+ux0:data/VMTR00001/mods: 1 entries`; bundled `demo.mod`, `axelf.mod`,
+`the_cure_for_sanity.mod` listed and loaded from `app0:`; a module copied over FTP to
+`ux0:data/VMTR00001/mods/` appeared in the Saves listing. No `sceIo*` shim was needed
+(v2d's relative-path policy keeps absolute device paths verbatim). Note the Saves mods
+directory must exist (`sceIoMkdir` in the PlayOS shim) and `install`/promote leaves
+`app0:/resources/mods/...` readable at runtime. **Evidence:** METracker port logs
+(build v2d-ccdfdb0, PCH-1000 fw 3.70); full 960×544 File captures `cap_file_bundled.png`
+(3 rows) and `cap_file_saves.png` (1 row). **Action:** `metracker-vita` PlayOS shim,
+recipe `vita-audio-stream-tracker-port.md`.
+
+### LL-074 — Blocking `TakeScreenshot` (~1.6 s) starves audio streams in capture builds
+
+`TakeScreenshot` waits for the display queue + VMD sync; on the test unit it blocks the
+main thread for ~1.6 s. With an AudioStream ring of 4096 frames (~85 ms) fed from the
+main loop, the buffer drains and the stream underruns for the rest of the stall
+(METracker capture tour logs showed `under=155` after one frame-90 capture, `under=317`
+after two, etc., and `window 14 fps`). Normal play is unaffected (`under=0`, `vclip=0`,
+`xr=0`, 60 fps). Keep screenshot capture behind debug build switches, expect underrun
+counters during capture runs, and do not treat those underruns as playback defects.
+**Evidence:** METracker tour logs `perf ... under=311/476/...` around each capture vs
+normal 20 s run `under=0`; frame-time log `window 14 fps` after capture. **Action:**
+METracker `METRACKER_CAPTURE_TOUR` build option, recipe
+`vita-audio-stream-tracker-port.md`.

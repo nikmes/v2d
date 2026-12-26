@@ -92,3 +92,20 @@
 - Custom lifecycle shims: call `SetExitKey(KEY_NULL)` after init when the platform
   default exit key is also a pause button (START=KEY_ESCAPE). `sceIoRename` does not
   overwrite an existing file: remove the target first in atomic-write helpers.
+
+
+## File IO on device paths (S13)
+
+- Newlib POSIX calls (`opendir`/`readdir`/`stat`/`access`/`open`/`read`/`fopen`) work on
+  both `app0:/...` (promoted VPK files) and `ux0:data/<TITLE>/...` without an `sceIo*`
+  shim; keep absolute device paths verbatim in the raylib-compat layer (relative reads
+  resolve to `app0:`). Create app-managed subdirectories (`<saves>/mods`) with
+  `sceIoMkdir` at startup. `[measured: fw 3.70]`
+- Native 960×544 layout for ports designed at 1920×1080: halve coordinates and fonts
+  (20/40, 2 px lines) and distribute the 4 extra rows vertically rather than rendering
+  a 1920×1080 RT; verify with 960×544 captures of every view and check the bright-pixel
+  bounding box stays inside the panel/screen. `[measured: v2d S13]`
+- Capture-tour trick: switch UI state at frame N and call `TakeScreenshot` after the
+  frame that was drawn with the new state; remember `frame_no` increments after
+  `EndDrawing`, so testing `frame_no == N` there captures frame N−1 (previous view).
+  `[practice]`

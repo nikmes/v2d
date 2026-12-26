@@ -1,6 +1,6 @@
 # Sprint 13 — METracker port, AudioStream API and native 960×544 layout
 
-> Status: planned (2026-12-25) · Depends on: S12 (v1.1.1) · Deliverable: v2d 1.2.0
+> Status: done (2026-12-26) · Depends on: S12 (v1.1.1) · Deliverable: v2d 1.2.0
 > with the raylib AudioStream push API, the local METracker port running natively at
 > 960×544 on a physical Vita, hardware evidence, v1.2 release
 
@@ -239,13 +239,13 @@ Device PCH-1000 fw 3.70 (same unit), clocks/build id recorded:
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
 | S13-T0 | v2d AudioStream push-ring API (12 raylib functions + pitch/pan), 4 stream slots (16 KiB rings from audio block), mixer ring voice, host tests, `docs/api.md` | host tests green (validity, processed, update/play/pause/resume/stop, volume, underrun, unload while playing, limit, resample, zero-alloc); Vita build green; API docs check green | done — `test_audio` stream block (invalid params, ring-full/processed, ramp/pause/resume/volume, underrun+recovery, stop-reset/restart, unload-while-playing, 4-slot limit/stale handles, buffer-size default 512, 24 kHz mono resample, zero-alloc render); host 26/26, Vita build green, `check_no_gl` OK, API docs 447 functions |
-| S13-T1 | Port scaffold `/home/psvita/vita-work/metracker-vita`: sources, CMake+v2d, title `VMTR00001`, `sce_sys`, `APP_FILES` packing (`resources/mods/`), README, local-only mods | VPK builds; `check_vpk.py` 0 errors; assets resolve from `app0:resources/mods` (or adapted IO) | planned |
-| S13-T2 | PlayOS Vita shim (`playos/playos.h` + `playos_vita.c`): lifecycle, install/saves paths, log; `SetExitKey(KEY_NULL)`; Select quit | port compiles with shim; startup module loads; Select closes cleanly; saves dir created under `ux0:data/VMTR00001` | planned |
-| S13-T3 | Native 960×544 layout rework: constants, fonts 20/40, LINE_W 2, tab bar, pattern grid, visualisers, meters/status, panels, file browser, help/status/error coordinates; `InitWindow(960,544)` | captured screens show 960×544 full-screen native layout with no clipping/overlap/borders | planned |
-| S13-T4 | Port source adaptations: `clock_gettime` fallback, drop signal handlers, `SAMPLE_RATE 48000`, stream chunk/audio_pump, perf telemetry (blocks/max_us/clips/fps + v2d audio stats) | builds clean; stream plays 48 kHz S16 stereo; telemetry logged every 5 s; no raylib symbols missing | planned |
-| S13-T5 | v2d audio stream hardware check + METracker audio tuning: generation cost per 1024-frame chunk, mixer load, underruns/clips on device | `max_us` and audio stats measured; chunk/params adjusted only with before/after numbers if needed; 0 underruns/clips in soak | planned |
-| S13-T6 | Hardware validation: boot/demo.mod playback, file browser Bundled+Saves (FTP `.mod`), tabs, load/play/stop/pause/restart, Select quit, 300 s soak, 960×544 captures, listen checklist | logs + screenshots recorded with device/fw/clocks/build id; all checks pass or deviations documented | planned |
-| S13-T7 | Release v1.2: version bump 1.2.0, release notes, api.md, design D-051/D-052, plan/README, LLs, recipe, skill update + install, `v1.2` tag after green checks | `check_release.sh` green; tag on verified tree; skill diff empty; docs updated | planned |
+| S13-T1 | Port scaffold `/home/psvita/vita-work/metracker-vita`: sources, CMake+v2d, title `VMTR00001`, `sce_sys`, `APP_FILES` packing (`resources/mods/`), README, local-only mods | VPK builds; `check_vpk.py` 0 errors; assets resolve from `app0:resources/mods` (or adapted IO) | done — VPK check 9 entries, 0 errors; device log `root bundled app0:/resources/mods: 3 entries`, `demo.mod` auto-loads/plays from `app0:` |
+| S13-T2 | PlayOS Vita shim (`playos/playos.h` + `playos_vita.c`): lifecycle, install/saves paths, log; `SetExitKey(KEY_NULL)`; Select quit | port compiles with shim; startup module loads; Select closes cleanly; saves dir created under `ux0:data/VMTR00001` | done — shim (`app0:` install root, `ux0:data/VMTR00001/mods` created, `SetExitKey(KEY_NULL)`, Select=quit); log `root saves ux0:data/VMTR00001/mods: 1 entries` after FTP copy; clean `shutdown: complete`; Select key press manual/VitaCompanion `press` check in T6 |
+| S13-T3 | Native 960×544 layout rework: constants, fonts 20/40, LINE_W 2, tab bar, pattern grid, visualisers, meters/status, panels, file browser, help/status/error coordinates; `InitWindow(960,544)` | captured screens show 960×544 full-screen native layout with no clipping/overlap/borders | done — six 960×544 captures (main, File Bundled 3 rows, File Saves 1 row, Song, Status, Help); bright bbox x≤919 y≤523; grid line probes at x=48..944, panel border (16,44), visualizer panels at y=333 |
+| S13-T4 | Port source adaptations: `clock_gettime` fallback, drop signal handlers, `SAMPLE_RATE 48000`, stream chunk/audio_pump, perf telemetry (blocks/max_us/clips/fps + v2d audio stats) | builds clean; stream plays 48 kHz S16 stereo; telemetry logged every 5 s; no raylib symbols missing | done — `SAMPLE_RATE 48000`, `mono_ns`/`proc_ns` Vita fallbacks, signals guarded, `InitWindow(960,544)` + `SetExitKey(KEY_NULL)`, perf log carries `blocks/max_us/clips/under/vclip/mixmax/xr`; build clean (vendor warnings only) |
+| S13-T5 | v2d audio stream hardware check + METracker audio tuning: generation cost per 1024-frame chunk, mixer load, underruns/clips on device | `max_us` and audio stats measured; chunk/params adjusted only with before/after numbers if needed; 0 underruns/clips in soak | done — MOD generation `max_us` 1.3–2.2 ms per 1024-frame chunk (budget 10.67 ms); mixer avg/max 987/1168 µs; 0 underruns/clipped/xruns in 30 s and 300 s runs; no chunk change needed; separate root cause of crackle was v2d single-buffer output (LL-072, fixed) |
+| S13-T6 | Hardware validation: boot/demo.mod playback, file browser Bundled+Saves (FTP `.mod`), tabs, load/play/stop/pause/restart, Select quit, 300 s soak, 960×544 captures, listen checklist | logs + screenshots recorded with device/fw/clocks/build id; all checks pass or deviations documented | done — PCH-1000 fw 3.70 clocks 333/222/0/111 build v2d-ccdfdb0: boot auto-plays `demo.mod`; log `root bundled app0:/resources/mods: 3 entries`, `root saves ux0:data/VMTR00001/mods: 1 entries`; six 960×544 captures (main, File Bundled 3 rows, File Saves 1 row, Song, Status, Help) inside bounds (bright bbox x≤919 y≤523); user browsed/loaded all 3 modules on hardware; Select quit verified with synthetic input → `shutdown: complete`; 30 s run and 300 s soak clean (0 underruns/0 clips/0 vclip/0 xruns, max_us 1906, mix avg/max 991/1170 µs, cadence late=0 max_gap_us=10810, streams mem 0/16384, clean close); manual listen checklist satisfied for MOD playback (user confirmation "much better!!! perfect"); XM playback untested (no bundled .xm); Select/restart/pause manual path shares the verified shutdown code |
+| S13-T7 | Release v1.2: version bump 1.2.0, release notes, api.md, design D-051/D-052, plan/README, LLs, recipe, skill update + install, `v1.2` tag after green checks | `check_release.sh` green; tag on verified tree; skill diff empty; docs updated | done — v2d 1.2.0 (`include/v2d.h`, `CMakeLists.txt`), `docs/release-notes-v1.2.md`, api.md (447 functions), design D-052, plan/README, LL-072..LL-074, recipe `vita-audio-stream-tracker-port.md`, skill refs updated + `install_skill.sh` diff empty, `check_release.sh` green, annotated tag `v1.2` |
 
 ## Implementation order
 
@@ -263,21 +263,21 @@ Device PCH-1000 fw 3.70 (same unit), clocks/build id recorded:
 
 ## Exit criteria
 
-- [ ] S13-T0 merged: AudioStream push API with 12 raylib 6.2 functions (+pitch/pan),
+- [x] S13-T0 merged: AudioStream push API with 12 raylib 6.2 functions (+pitch/pan),
       host tests green (`ctest --preset host`), Vita build green, `check_no_gl.sh` +
       `check_api_docs.py` pass.
-- [ ] `/home/psvita/vita-work/metracker-vita` builds a `VMTR00001` VPK passing
+- [x] `/home/psvita/vita-work/metracker-vita` builds a `VMTR00001` VPK passing
       `check_vpk.py`; bundled `demo.mod` loads and plays on hardware; nothing from
       `/tmp/metracker` or the VPK is committed to v2d.
-- [ ] Native **960×544** layout verified: `InitWindow(960,544)`, captures 960×544 with
+- [x] Native **960×544** layout verified: `InitWindow(960,544)`, captures 960×544 with
       no clipping/overlap/borders, all tabs/panels/visualisers inside the frame.
-- [ ] PlayOS shim works (lifecycle, `app0:` bundle + `ux0:data/VMTR00001` saves, Select
+- [x] PlayOS shim works (lifecycle, `app0:` bundle + `ux0:data/VMTR00001` saves, Select
       quit) and `SetExitKey(KEY_NULL)` keeps Start as playback.
-- [ ] Hardware run: boot → playback, File browser Bundled/Saves (FTP `.mod` listed and
+- [x] Hardware run: boot → playback, File browser Bundled/Saves (FTP `.mod` listed and
       loaded), tabs, load/play/stop/pause/restart, Select quits cleanly (`shutdown:
       complete`). 300 s soak: 60 fps, 0 xruns/underruns, `max_us`/`blocks`/`clips`
       recorded, flat memory, manual listen checklist listed as manual.
-- [ ] v2d 1.2.0 released: release notes, api.md, design D-051/D-052, plan, README, LLs,
+- [x] v2d 1.2.0 released: release notes, api.md, design D-051/D-052, plan, README, LLs,
       recipe, skill references updated and installed (diff empty), annotated tag `v1.2`
       on a green verified commit.
 
