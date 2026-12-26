@@ -10,7 +10,9 @@ fragment program to v2d's fixed shader family and want it verified on hardware.
 [LL-114](../lessons-learned.md#ll-114--v20-api-freeze-semver-and-abi-policy),
 [LL-115](../lessons-learned.md#ll-115--galaga-native-crt-mapping-and-hardware-style-verification),
 [LL-116](../lessons-learned.md#ll-116--2d-effect-fill-cost-record-vs-gpu-and-the-console-stall-workaround),
-[LL-117](../lessons-learned.md#ll-117--chained-2d-effects-verified-on-hardware).
+[LL-117](../lessons-learned.md#ll-117--chained-2d-effects-verified-on-hardware),
+[LL-118](../lessons-learned.md#ll-118--low-resolution-crt-target-keeps-3-tap-effect-at-60-fps),
+[LL-119](../lessons-learned.md#ll-119--digital-fire-must-be-immediate-edge-vs-hold-autofire-and-ready-gating).
 **Related recipes:** [shacccg-runtime-shader-cache.md](shacccg-runtime-shader-cache.md),
 [gxm-render-targets-and-blend-modes.md](gxm-render-targets-and-blend-modes.md),
 [vita-screenshot-readback.md](vita-screenshot-readback.md).
@@ -281,3 +283,29 @@ pass:
   screen, `EndTextureMode()`, then draw CRT from `rt2` to the screen. Expect double
   the effect draws/vertices of a single pass plus extra clears/texture switches
   (1,200 draws/4,200 vertices vs 600/2,100).
+
+## Low-resolution CRT target (S22 follow-up, Galaga)
+
+- A full-screen 960×544 `V2D_EFFECT_CRT` is GPU-fill bound (~24 ms, 39–41 fps at
+  default clocks) because its 3 texture taps run over 522k screen pixels. When the game
+  canvas is 480×272, render the effect at 480×272 into a second point-filtered RT and
+  upscale it 2× with a single-tap `DrawTexturePro` (`BeginTextureMode(crtTarget)`,
+  `ClearBackground`, `v2d_effect_draw(canvas.texture, src480, dst480, ...)`,
+  `EndTextureMode()`, then `DrawTexturePro(crtTarget.texture, src480, dst960, ...)`).
+  Keep the same screen-space power/shake `dstRect` on the final blit.
+- Measured on PCH-1000 fw 3.70, default clocks: live Galaga log with ARCADE style
+  switched from `draw=24.7 ms / 39.3 fps` to `fps=60.2/60.1/60.0`, `draw=16.46–16.58 ms`,
+  audio `xruns/underruns=0`; capture layout still has the warped bbox `(72,18)-(795,527)`
+  vs `(71,18)-(795,527)` direct, 734 vs 1,159 colours, mean diff 3.1 vs 8.7 from OFF.
+  SOFT stays direct single-tap scanlines; OFF stays plain blit.
+- This is a porting pattern (no new API): the public API already supports it with
+  `LoadRenderTexture` + `BeginTextureMode` + `v2d_effect_draw`. See LL-118.
+
+## Fire responsiveness in ports (LL-119)
+
+- Keep **digital press fire** and **analog hold autofire** separate: a fresh press edge
+  calls `fire()` immediately (do not consume the edge on a failed cooldown); only the
+  held R1/R2 path checks the pressure-based interval. Enable fire when the ship is
+  controllable (`allowPlaying()`), not only after READY, and clear a stale consumed
+  edge (`resetKeyConsumed(Key::FIRE)`) so a held button fires on the first playable
+  frame. See LL-119 and `sdl2-to-v2d-port.md`.

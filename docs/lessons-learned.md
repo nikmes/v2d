@@ -2221,3 +2221,42 @@ focused short build when long multi-screenshot examples hit the console stall wi
 keep both the focused and default example paths compiling. **Evidence:**
 `/tmp/s22-fx/log-chain-only.txt`, `/tmp/s22-fx/fx_chain.png`,
 `/tmp/s22-fx-chain-only.log`. **Action:** `raylib_effects`, recipe, skill.
+
+### LL-118 — Low-resolution CRT target keeps 3-tap effect at 60 fps
+
+Direct full-screen 960×544 `V2D_EFFECT_CRT` in Galaga ran at 39.3 fps (`draw=24.7 ms`,
+`pre=0.6 ms`, audio clean; matches S22's 24.28 ms/41.2 fps bench). Cause: the 3-tap
+fragment pass processed 522k screen pixels even though the game canvas is 480×272.
+Fix in the port: allocate a second 480×272 RT (`crtTarget`, point-filtered), render
+the ARCADE `V2D_EFFECT_CRT` at 480×272 (1/4 of the fragments), then 2× point-upscale
+`crtTarget` to the screen with a single-tap `DrawTexturePro`. Same source/dest
+transforms for power-scale/shake; SOFT stays direct scanlines and OFF plain blit.
+Hardware PCH-1000 fw 3.70, default clocks: live log `style=2 ... target=480x272-rt`,
+`FRAME frames=300/600/900/1200 fps=60.2/60.1/60.0/60.0 draw=16.46–16.58 ms`, audio
+`xruns/underruns=0`; capture layout keeps the warped bbox `(72,18)-(795,527)` vs old
+direct `(71,18)-(795,527)` with half-res quantization (734 vs 1,159 colours, mean diff
+3.1 vs 8.7 from OFF). **Lesson:** for multi-tap post effects on a scaled 2D canvas,
+run the effect at the canvas resolution into an RT and upscale with a cheap point blit;
+budget by screen pixels, not canvas size. **Evidence:** `/tmp/s23-galaga-arcade-release.log`,
+`/tmp/s23-galaga-capture-style2.png`, `/tmp/s22-bench-focused/`. **Action:** Galaga
+`Game.cpp`/README, recipe `gxm-2d-effect-shader.md`, skill `gxm-renderer.md`.
+
+### LL-119 — Digital fire must be immediate; edge vs hold autofire and READY gating
+
+Galaga's fire path had two responsiveness bugs. (1) `Fighter` called
+`isKeyPressedOnce(Key::FIRE)` and then checked `elapsed - fireLastTime_ >= interval`
+(`0.20 - 0.14*triggerPressure`) for **all** inputs, so a digital press inside 0.2 s of
+the last shot was consumed and dropped (the code comment already said every press
+fires with no cooldown). (2) `isFireEnabled_` stayed false for the whole 3 s READY
+window even though `allowPlaying()` had already made the ship controllable, and a
+press consumed by the title/START prompt left `keysDownConsumed[FIRE]` true so a held
+button did not fire when control began. Fix: fresh press edge always calls `fire()`
+immediately; only the analog R1/R2 hold branch checks the pressure-based interval;
+`allowPlaying()` enables fire and calls `resetKeyConsumed(Key::FIRE)`; rebuild/deploy
+log shows ARCADE 60 fps after the fix (`FRAME ... fps=60.2/60.1/60.0 draw=16.52–16.58`).
+**Lesson:** separate edge-triggered digital fire (immediate, never consume on a failed
+cooldown) from level-triggered analog hold autofire; enable gameplay actions when the
+entity becomes controllable and clear stale consumed edges at that transition.
+**Evidence:** `galaga-vita/src/entity/Fighter.cpp`, `src/infra/Keyboard.*`,
+`/tmp/s24-galaga-deploy.log`. **Action:** Galaga `Fighter.cpp`, `Keyboard.*`, README,
+recipe `sdl2-to-v2d-port.md`, skill `audio-and-input.md`.

@@ -188,3 +188,15 @@
   locate the player's bright-green pixel bounding box (port: center 464..495 native x;
   after 0.8 s left stick 203..234 = −130 logical px, matching 150 logical px/s).
   `[measured: fw 3.70]`
+
+## Digital fire edges vs hold autofire (Galaga follow-up)
+
+- Keep edge-triggered digital fire (CROSS/buttons) and level-triggered analog hold
+  autofire (R1/R2 pressure) separate. A fresh press edge must fire immediately and must
+  not be consumed when a cooldown rejects it (`isKeyPressedOnce` consumes before the
+  check, so quick taps get silently dropped if the interval test wraps both paths).
+  Only the analog hold branch checks `0.20 - 0.14*triggerPressure`.
+- Enable fire when the entity becomes controllable (READY/allowPlaying) and clear stale
+  consumed key edges (`resetKeyConsumed(Key::FIRE)`) at that transition so a button
+  held since the title/START prompt fires on the first playable frame. `[measured:
+  Galaga Vita, 60 fps ARCADE after fix]`

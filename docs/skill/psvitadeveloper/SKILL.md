@@ -595,3 +595,13 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   opt-in focused single-route mode when a console state stalls long multi-route loops
   mid-frame (~10–12 s) so measurements stay clean without changing the default VPKs.
   `[measured: v2d S22]`
+
+## Real-port follow-ups (Galaga CRT and fire)
+
+- 3-tap CRT at full 960×544 is fill-bound (24 ms, ~40 fps); for a 480×272 game canvas
+  render the effect at 480×272 into a second RT and 2× point-upscale with a single-tap
+  blit → 60 fps with the same warped layout. `[measured: Galaga Vita, LL-118]`
+- Digital fire presses must fire immediately: never apply the hold-autofire interval
+  to a fresh press edge (and never consume a rejected edge); enable fire when the ship
+  becomes controllable, reset stale consumed edges, and keep R1/R2 hold on the
+  pressure-based repeat interval. `[measured: Galaga Vita, LL-119]`

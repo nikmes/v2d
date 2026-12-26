@@ -158,3 +158,18 @@ SDL includes and link libraries; the Vita build needs no SDL.
   `eboot.bin`.
 - Scripts must not edit `bench_run.sh`/`deploy.sh` while a background run uses them;
   finish the run first.
+
+## 8. Fire responsiveness: digital edge vs R1 hold autofire
+
+- Separate the two fire sources in the game update: a fresh **digital press** edge
+  (`isKeyPressedOnce(FIRE)`) must call `fire()` immediately with **no cooldown** and
+  must not be consumed when rejected; **analog hold** (R1/R2 trigger pressure) is the
+  only path that checks the repeat interval (`0.20 - 0.14*pressure`, tied to the
+  AUTOFIRE option). The old Galaga code checked the interval for every press, so quick
+  taps within 0.2 s were silently dropped.
+- Make the ship's fire available when it becomes controllable (`allowPlaying()`), not
+  3 s later after READY, and clear `keysDownConsumed[FIRE]` at that transition so a
+  button held through the title/START prompt fires on the first playable frame.
+- Verify: rebuild/deploy log shows ARCADE CRT still 60 fps; manual/synthetic cross taps
+  each produce one immediate shot, R1 hold repeats at the configured rate.
+  See LL-119.

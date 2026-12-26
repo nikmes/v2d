@@ -154,3 +154,15 @@
   corner for pass 2, centre gray unchanged) and a screenshot; a focused chain-only
   compile switch keeps the hardware run short enough to avoid long-run stall windows.
   `[measured: v2d S22, red (39,39,39), corner (0,0,0), centre (128,128,128)]`
+
+## Low-resolution effect target for scaled 2D games
+
+- Full-screen 960×544 `V2D_EFFECT_CRT` is fill-bound (~24 ms, 39–41 fps at default
+  clocks) because its 3 texture taps run over 522k pixels. For a 480×272 game canvas,
+  render the effect at 480×272 into a second point-filtered RT, then 2× point-upscale
+  with a single-tap blit; keep the same screen-space power/shake dest rect on the final
+  blit. Galaga ARCADE went from 24.7 ms/39.3 fps to 16.46–16.58 ms/60.0–60.2 fps with
+  the same warped layout (bbox `(72,18)-(795,527)`), audio clean. `[measured: fw 3.70]`
+- This needs no new API (`LoadRenderTexture` + `BeginTextureMode` + `v2d_effect_draw`);
+  document it as the standard pattern for multi-tap effects on a fractional/small
+  canvas. `[practice]`

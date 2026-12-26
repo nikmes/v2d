@@ -5,7 +5,7 @@ on SceGxm (no OpenGL, no vitaGL, no SDL graphics) and exposes the 2D subset of r
 API, so 2D raylib examples and game code compile with the same function names. Textures,
 text, audio and input are first-class and built for the console.
 
-**Status:** v2.0.1 — sprints 00–22 complete; v2.x API frozen (native 2D effects + semver policy) — native SceGxm bring-up, runtime shader compilation
+**Status:** v2.0.1 — sprints 00–22 complete; S23 planned (v2.1 transitions + colour grading + low-res effect path); v2.x API frozen — native SceGxm bring-up, runtime shader compilation
 with GXP cache, frame fences, deferred frees, `TraceLog`, file helpers, the recorded 2D
 pipeline (packed 12-byte vertices, static quad IB, batcher/command ring, clear + solid
 quad submit), raylib 2D shapes, Camera2D, math/colour helpers, pixel-exact stencil
