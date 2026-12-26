@@ -45,7 +45,8 @@ uint32_t v2d_batch_color_word(uint32_t rgba)
 
 static int program_uses_texture(uint8_t program)
 {
-    return program == V2D_PROG_RGBA || program == V2D_PROG_MASK;
+    return program == V2D_PROG_RGBA || program == V2D_PROG_MASK ||
+           program == V2D_PROG_EFFECT;
 }
 
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
@@ -59,6 +60,9 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->effect = 0u;
+    b->effect_strength = 0.0f;
+    b->effect_time = 0.0f;
     b->cam_c = 1.0f;
     b->cam_s = 0.0f;
 }
@@ -71,6 +75,9 @@ void v2d_batch_new_scene(V2dBatch *b, int width, int height)
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->effect = 0u;
+    b->effect_strength = 0.0f;
+    b->effect_time = 0.0f;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -88,6 +95,9 @@ void v2d_batch_reset(V2dBatch *b)
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->effect = 0u;
+    b->effect_strength = 0.0f;
+    b->effect_time = 0.0f;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -131,6 +141,11 @@ static void batch_close_run(V2dBatch *b)
     cmd->vertex_count = b->run_quads * 4u;
     cmd->quad_count = b->run_quads;
     cmd->u.run.texture = program_uses_texture(b->program) ? b->texture : 0u;
+    if (b->program == V2D_PROG_EFFECT) {
+        cmd->u.run.effect = b->effect;
+        cmd->u.run.strength = b->effect_strength;
+        cmd->u.run.time = b->effect_time;
+    }
 
     b->run_open = 0;
     b->run_first_vertex = 0;
@@ -152,6 +167,11 @@ void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
     b->program = program;
     b->blend = blend;
     b->texture = texture;
+    if (program != V2D_PROG_EFFECT) {
+        b->effect = 0u;
+        b->effect_strength = 0.0f;
+        b->effect_time = 0.0f;
+    }
 }
 
 void v2d_batch_set_texture(V2dBatch *b, uint32_t texture)
@@ -161,6 +181,17 @@ void v2d_batch_set_texture(V2dBatch *b, uint32_t texture)
     batch_close_run(b);
     if (b->error) return;
     b->texture = texture;
+}
+
+void v2d_batch_set_effect(V2dBatch *b, uint32_t effect, float strength, float time)
+{
+    if (!b || b->error) return;
+    if (b->effect == effect && b->effect_strength == strength && b->effect_time == time) return;
+    batch_close_run(b);
+    if (b->error) return;
+    b->effect = effect;
+    b->effect_strength = strength;
+    b->effect_time = time;
 }
 
 static inline __attribute__((always_inline)) V2dVertex *batch_begin_quad(V2dBatch *b,

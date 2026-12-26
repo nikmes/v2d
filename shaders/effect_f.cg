@@ -1,0 +1,68 @@
+/* v2d effect fragment program: built-in 2D post-processing via uniform branches.
+ * uEffect = (kind, strength, time, unused); uTexSize = (width, height, 0, 0). */
+half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,
+           uniform sampler2D uTex : TEXUNIT0,
+           uniform float4 uEffect,
+           uniform float4 uTexSize) : COLOR
+{
+    float kind = uEffect.x;
+    float strength = uEffect.y;
+    float time = uEffect.z;
+    float2 uv = vUV;
+    half4 c = (half4)tex2D(uTex, uv);
+    float3 rgb = (float3)c.rgb;
+
+    if (kind > 0.5 && kind < 1.5) {
+        /* SCANLINES: darken every other source texel row. */
+        float srow = floor(uv.y * uTexSize.y);
+        float odd = step(0.5, frac(srow * 0.5));
+        rgb = rgb * (1.0 - strength * 0.35 * odd);
+    } else if (kind > 1.5 && kind < 2.5) {
+        /* VIGNETTE: radial darkening around the centred UV. */
+        float2 d = uv - float2(0.5, 0.5);
+        float vig = smoothstep(0.20, 0.95, dot(d, d) * 2.0);
+        rgb = rgb * (1.0 - strength * 0.80 * vig);
+    } else if (kind > 2.5 && kind < 3.5) {
+        /* CRT: barrel warp, scanlines, horizontal RGB split, rolling band, vignette. */
+        float2 cc = uv - float2(0.5, 0.5);
+        float warp = 1.0 + strength * 0.36 * dot(cc, cc);
+        float2 wuv = cc * warp + float2(0.5, 0.5);
+        float inside = step(0.0, wuv.x) * step(wuv.x, 1.0) *
+                       step(0.0, wuv.y) * step(wuv.y, 1.0);
+        float2 suv = clamp(wuv, float2(0.0, 0.0), float2(1.0, 1.0));
+        float split = strength * 1.5 / max(uTexSize.x, 1.0);
+        float2 duv = float2(split, 0.0);
+        half4 cr = (half4)tex2D(uTex, clamp(suv - duv, float2(0.0, 0.0), float2(1.0, 1.0)));
+        half4 cg = (half4)tex2D(uTex, suv);
+        half4 cb = (half4)tex2D(uTex, clamp(suv + duv, float2(0.0, 0.0), float2(1.0, 1.0)));
+        c = half4(cr.r, cg.g, cb.b, cg.a);
+        rgb = (float3)c.rgb;
+        float srow = floor(suv.y * uTexSize.y);
+        float odd = step(0.5, frac(srow * 0.5));
+        rgb = rgb * (1.0 - strength * 0.30 * odd);
+        float band = 1.0 + strength * 0.06 * sin((suv.y + time * 0.25) * 6.2831853);
+        rgb = rgb * band;
+        float2 d = uv - float2(0.5, 0.5);
+        float vig = smoothstep(0.20, 0.95, dot(d, d) * 2.0);
+        rgb = rgb * (1.0 - strength * 0.45 * vig) * inside;
+        c.a = c.a * inside;
+    } else if (kind > 3.5 && kind < 4.5) {
+        /* DESATURATE: blend toward luminance by strength. */
+        float luma = dot(rgb, float3(0.299, 0.587, 0.114));
+        rgb = lerp(rgb, float3(luma, luma, luma), strength);
+    } else if (kind > 4.5 && kind < 5.5) {
+        /* PIXELATE: quantize UV in source texel space, block 1..16. */
+        float block = 1.0 + floor(strength * 15.0);
+        float2 px = uv * uTexSize.xy;
+        float2 cell = floor(px / block);
+        float center = floor(block * 0.5) + 0.5;
+        float2 q = cell * block + float2(center, center);
+        q = min(q, uTexSize.xy - float2(0.5, 0.5));
+        float2 puv = q / uTexSize.xy;
+        c = (half4)tex2D(uTex, puv);
+        rgb = (float3)c.rgb;
+    }
+
+    c = half4((half3)rgb, c.a);
+    return c * vColor;
+}

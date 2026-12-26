@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "raylib.h"
+#include "v2d.h"
 #include "v2d_batch.h"
 #include "v2d_gfx.h"
 #include "v2d_gfx_rt.h"
@@ -27,6 +28,7 @@ static const uint32_t g_clear_v[4] = { 9, 10, 11, 12 };
 static const uint32_t g_clear_f[4] = { 13, 14, 15, 16 };
 static const uint32_t g_rgba_f[4] = { 17, 18, 19, 20 };
 static const uint32_t g_mask_f[4] = { 21, 22, 23, 24 };
+static const uint32_t g_effect_f[4] = { 25, 26, 27, 28 };
 
 static int s_free_hooks;
 static void texture_free_hook(void *ctx, void *data, int pool, uint32_t slot)
@@ -65,14 +67,15 @@ int main(void)
         .clear_f = (const SceGxmProgram *)(const void *)g_clear_f,
         .rgba_f = (const SceGxmProgram *)(const void *)g_rgba_f,
         .mask_f = (const SceGxmProgram *)(const void *)g_mask_f,
+        .effect_f = (const SceGxmProgram *)(const void *)g_effect_f,
     };
 
     CHECK(v2d__gfx_programs_init(patcher, &shaders) == 0);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(gxm_mock_vp_count() == 2);
-    CHECK(gxm_mock_fragment_programs_without_blend() == 4);
-    CHECK(gxm_mock_fragment_programs_with_blend() == 15);
-    CHECK(gxm_mock_fp_count() == 19);
+    CHECK(gxm_mock_fragment_programs_without_blend() == 5);
+    CHECK(gxm_mock_fragment_programs_with_blend() == 20);
+    CHECK(gxm_mock_fp_count() == 25);
 
     /* clear VP: stride 8, one F32x2 attribute at offset 0. */
     CHECK(gxm_mock_vp_stride(0) == 8);
@@ -99,12 +102,19 @@ int main(void)
     const V2dGfxProgram *rgba_none = v2d__gfx_program_get(V2D_PROG_RGBA, V2D_BLEND_NONE);
     const V2dGfxProgram *mask = v2d__gfx_program_get(V2D_PROG_MASK, V2D_BLEND_NORMAL);
     const V2dGfxProgram *mask_none = v2d__gfx_program_get(V2D_PROG_MASK, V2D_BLEND_NONE);
-    CHECK(solid && solid_none && clear && rgba && rgba_none && mask && mask_none);
+    const V2dGfxProgram *effect = v2d__gfx_program_get(V2D_PROG_EFFECT, V2D_BLEND_NORMAL);
+    const V2dGfxProgram *effect_none = v2d__gfx_program_get(V2D_PROG_EFFECT, V2D_BLEND_NONE);
+    CHECK(solid && solid_none && clear && rgba && rgba_none && mask && mask_none &&
+          effect && effect_none);
     CHECK(solid->u_screen != NULL);
     CHECK(clear->u_clear_color != NULL);
     CHECK(rgba->u_screen != NULL && rgba->u_tex != NULL);
     CHECK(mask->u_screen != NULL && mask->u_tex != NULL);
+    CHECK(effect->u_screen != NULL && effect->u_tex != NULL && effect->u_effect != NULL &&
+          effect->u_tex_size != NULL);
     CHECK(mask->fp != rgba->fp && mask->fp != solid->fp);
+    CHECK(effect->fp != rgba->fp && effect->fp != mask->fp && effect->fp != solid->fp);
+    CHECK(effect->u_effect->container == 14 && effect->u_tex_size->container == 14);
 
     /* Blend-info mapping per fragment program. */
     {
@@ -132,13 +142,16 @@ int main(void)
             const V2dGfxProgram *ps = v2d__gfx_program_get(V2D_PROG_SOLID, (uint8_t)expect[i].blend);
             const V2dGfxProgram *pr = v2d__gfx_program_get(V2D_PROG_RGBA, (uint8_t)expect[i].blend);
             const V2dGfxProgram *pm = v2d__gfx_program_get(V2D_PROG_MASK, (uint8_t)expect[i].blend);
-            CHECK(ps && pr && pm);
+            const V2dGfxProgram *pe = v2d__gfx_program_get(V2D_PROG_EFFECT, (uint8_t)expect[i].blend);
+            CHECK(ps && pr && pm && pe);
             CHECK(ps->fp != pr->fp);
             for (int j = 0; j < i; j++) CHECK(ps->fp != fps[j]);
             fps[i] = ps->fp;
-            for (int which = 0; which < 3; which++) {
+            for (int which = 0; which < 4; which++) {
                 const void *fp = which == 0 ? (const void *)ps->fp
-                                            : (which == 1 ? (const void *)pr->fp : (const void *)pm->fp);
+                                            : (which == 1 ? (const void *)pr->fp
+                                                          : (which == 2 ? (const void *)pm->fp
+                                                                        : (const void *)pe->fp));
                 int mask = 0, cfunc = 0, afunc = 0, csrc = 0, cdst = 0, asrc = 0, adst = 0;
                 CHECK(gxm_mock_fp_blend(fp, &mask, &cfunc, &afunc, &csrc, &cdst, &asrc, &adst) == 1);
                 CHECK(mask == SCE_GXM_COLOR_MASK_ALL);
@@ -408,6 +421,42 @@ int main(void)
     CHECK(mstats.draw_calls == 1u && mstats.vertices == 4u);
     CHECK(gxm_mock_texture_bind_calls() == binds + 1);
     CHECK(gxm_mock_current_fp() == (const void *)mask->fp);
+
+    /* Effect run: fragment uniforms (uEffect, uTexSize), texture bind and draw. */
+    {
+        V2dBatch ebatch;
+        v2d_batch_init(&ebatch, m_vmem, sizeof(m_vmem), m_cmem, sizeof(m_cmem), 960, 544);
+        v2d_batch_set_effect(&ebatch, V2D_EFFECT_SCANLINES, 0.5f, 1.25f);
+        v2d_batch_set_state(&ebatch, V2D_PROG_EFFECT, V2D_BLEND_NORMAL);
+        v2d_batch_set_texture(&ebatch, th);
+        CHECK(v2d_batch_add_quad(&ebatch, 10, 20, 40, 30, 0xFFFFFFFFu) == 0);
+        v2d_batch_flush(&ebatch);
+        CHECK(v2d_batch_command_count(&ebatch) == 1u);
+        const V2dDrawCmd *ecmd = v2d_batch_commands(&ebatch);
+        CHECK(ecmd[0].kind == V2D_CMD_RUN && ecmd[0].program == V2D_PROG_EFFECT);
+        CHECK(ecmd[0].u.run.texture == th);
+        CHECK(ecmd[0].u.run.effect == V2D_EFFECT_SCANLINES);
+        CHECK(ecmd[0].u.run.strength == 0.5f && ecmd[0].u.run.time == 1.25f);
+        int ebinds = gxm_mock_texture_bind_calls();
+        int edraws = gxm_mock_draw_count();
+        v2d__gfx_state_reset(&st);
+        v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+        V2dGfxStats estats;
+        memset(&estats, 0, sizeof(estats));
+        v2d__gfx_submit(ctx, &st, m_vmem, ecmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, &estats);
+        CHECK(gxm_mock_error_count() == 0);
+        CHECK(estats.draw_calls == 1u && estats.vertices == 4u);
+        CHECK(gxm_mock_draw_count() == edraws + 1);
+        CHECK(gxm_mock_texture_bind_calls() == ebinds + 1);
+        CHECK(gxm_mock_current_fp() == (const void *)effect->fp);
+        float eu[4];
+        CHECK(gxm_mock_last_effect_uniform(eu));
+        CHECK(eu[0] == 1.0f && eu[1] == 0.5f && eu[2] == 1.25f && eu[3] == 0.0f);
+        float es[4];
+        CHECK(gxm_mock_last_tex_size_uniform(es));
+        CHECK(es[0] == 32.0f && es[1] == 32.0f && es[2] == 0.0f && es[3] == 0.0f);
+    }
     /* Alternate A8 variant maps to U8_R000. */
     uint32_t a8b = v2d__gfx_texture_create(a8mem, 64, 64, 1, 0, 2, 0, sizeof(a8mem));
     CHECK(a8b != 0u);

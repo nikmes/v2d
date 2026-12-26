@@ -15,7 +15,8 @@ typedef enum V2dProgramKind {
     V2D_PROG_CLEAR = 1,
     V2D_PROG_RGBA = 2,
     V2D_PROG_MASK = 3,
-    V2D_PROG_COUNT = 4
+    V2D_PROG_EFFECT = 4,
+    V2D_PROG_COUNT = 5
 } V2dProgramKind;
 
 typedef enum V2dBlendMode {
@@ -58,7 +59,9 @@ typedef struct V2dDrawCmd {
         int32_t scissor[4];
         struct {
             uint32_t texture;
-            uint32_t reserved[3];
+            uint32_t effect;
+            float strength;
+            float time;
         } run;
     } u;
 } V2dDrawCmd;
@@ -71,6 +74,9 @@ typedef struct V2dBatch {
     uint8_t program;
     uint8_t blend;
     uint32_t texture;
+    uint32_t effect;
+    float effect_strength;
+    float effect_time;
     uint8_t run_open;
     uint32_t run_first_vertex;
     uint32_t run_quads;
@@ -91,6 +97,7 @@ void v2d_batch_reset(V2dBatch *b);
 void v2d_batch_new_scene(V2dBatch *b, int width, int height);
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend);
 void v2d_batch_set_texture(V2dBatch *b, uint32_t texture);
+void v2d_batch_set_effect(V2dBatch *b, uint32_t effect, float strength, float time);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);
 int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4]);
 int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3]);

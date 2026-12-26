@@ -3,7 +3,7 @@
 #include <string.h>
 
 static SceGxmShaderPatcher *s_patcher;
-static SceGxmShaderPatcherId s_ids[6]; /* quad_v, solid_f, clear_v, clear_f, rgba_f, mask_f */
+static SceGxmShaderPatcherId s_ids[7]; /* quad_v, solid_f, clear_v, clear_f, rgba_f, mask_f, effect_f */
 static V2dGfxProgram s_programs[V2D_PROG_COUNT][V2D_BLEND_COUNT];
 static SceGxmVertexProgram *s_clear_vp;
 static SceGxmVertexProgram *s_quad_vp;
@@ -124,7 +124,7 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     s_patcher = patcher;
 
     if (!shaders->quad_v || !shaders->solid_f || !shaders->clear_v || !shaders->clear_f ||
-        !shaders->rgba_f || !shaders->mask_f) {
+        !shaders->rgba_f || !shaders->mask_f || !shaders->effect_f) {
         v2d__gfx_log("gfx: incomplete shader set");
         return -1;
     }
@@ -135,6 +135,7 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     if (register_program(patcher, shaders->clear_f, &s_ids[3]) < 0) goto fail;
     if (register_program(patcher, shaders->rgba_f, &s_ids[4]) < 0) goto fail;
     if (register_program(patcher, shaders->mask_f, &s_ids[5]) < 0) goto fail;
+    if (register_program(patcher, shaders->effect_f, &s_ids[6]) < 0) goto fail;
 
     /* Clear vertex program: aPosition F32x2, stride 8. */
     const SceGxmProgramParameter *clear_pos = sceGxmProgramFindParameterByName(shaders->clear_v, "aPosition");
@@ -287,6 +288,45 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
         s_programs[V2D_PROG_MASK][blend].u_tex = u_tex_mask;
     }
 
+    const SceGxmProgramParameter *u_tex_effect =
+        sceGxmProgramFindParameterByName(shaders->effect_f, "uTex");
+    if (!u_tex_effect) {
+        v2d__gfx_log("gfx: effect_f has no uTex sampler");
+        goto fail;
+    }
+    if (sceGxmProgramParameterGetCategory(u_tex_effect) != SCE_GXM_PARAMETER_CATEGORY_SAMPLER ||
+        sceGxmProgramParameterGetResourceIndex(u_tex_effect) != 0u) {
+        v2d__gfx_log("gfx: effect_f uTex is not sampler index 0 (category %u index %u)",
+                     (unsigned int)sceGxmProgramParameterGetCategory(u_tex_effect),
+                     (unsigned int)sceGxmProgramParameterGetResourceIndex(u_tex_effect));
+        goto fail;
+    }
+    const SceGxmProgramParameter *u_effect =
+        find_default_uniform(shaders->effect_f, "uEffect");
+    if (!u_effect) goto fail;
+    const SceGxmProgramParameter *u_tex_size =
+        find_default_uniform(shaders->effect_f, "uTexSize");
+    if (!u_tex_size) goto fail;
+
+    for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
+        const SceGxmBlendInfo *bi = k_blend_infos[blend];
+        e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[6],
+                                                     SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                     SCE_GXM_MULTISAMPLE_NONE, bi,
+                                                     shaders->quad_v,
+                                                     &s_programs[V2D_PROG_EFFECT][blend].fp);
+        if (e < 0) {
+            v2d__gfx_log("gfx: effect CreateFragmentProgram (blend %u) failed 0x%08X",
+                         blend, (unsigned int)e);
+            goto fail;
+        }
+        s_programs[V2D_PROG_EFFECT][blend].vp = s_quad_vp;
+        s_programs[V2D_PROG_EFFECT][blend].u_screen = u_screen;
+        s_programs[V2D_PROG_EFFECT][blend].u_tex = u_tex_effect;
+        s_programs[V2D_PROG_EFFECT][blend].u_effect = u_effect;
+        s_programs[V2D_PROG_EFFECT][blend].u_tex_size = u_tex_size;
+    }
+
     s_ready = 1;
     return 0;
 
@@ -309,7 +349,7 @@ void v2d__gfx_programs_shutdown(SceGxmShaderPatcher *patcher)
     if (s_clear_vp) sceGxmShaderPatcherReleaseVertexProgram(patcher, s_clear_vp);
     if (s_quad_vp) sceGxmShaderPatcherReleaseVertexProgram(patcher, s_quad_vp);
 
-    for (unsigned int i = 0; i < 6; i++) {
+    for (unsigned int i = 0; i < sizeof(s_ids) / sizeof(s_ids[0]); i++) {
         if (s_ids[i]) sceGxmShaderPatcherUnregisterProgram(patcher, s_ids[i]);
     }
 

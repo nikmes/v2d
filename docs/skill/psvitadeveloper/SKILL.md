@@ -553,3 +553,29 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   (it reads the title ID from that cache); run `install` after asset changes. Fresh
   template copies must build a valid VPK via the getting-started commands.
   `[measured: v2d S20]`
+
+## Native 2D effects and API freeze (from v2d Sprint 21)
+
+- Built-in 2D post-processing is one fragment program with uniform branches (kind,
+  strength, time) and a `uTexSize` uniform, using the fragment default uniform buffer
+  alongside the vertex `uScreen`; NONE/unknown returns the plain texture×vertex colour.
+  Reserve the fragment default uniform buffer after binding the program, write both
+  uniforms, then draw the static quad. `[measured: v2d S21, 38/38 hardware probes]`
+- Cg keywords bite: `row` is reserved in SceShaccCg and produces a clean shader-compile
+  init failure (`compilation produced no program data`). Rename locals and test new
+  shader sources on hardware. `[measured: fw 3.70]`
+- Texel-space effects need real texel centres: `cell = floor(px/block); q = cell*block +
+  floor(block*0.5) + 0.5` for pixelate blocks (`block = 1 + floor(strength*15)`); a
+  continuous block centre lands on a texel boundary and bilinear filtering mixes pixels.
+  Prove strength-0 passthrough, an exact NONE-vs-plain-texture full-image hash, and
+  per-effect pixel probes at 0.5/1.0 + a time-varying CRT probe. `[measured: v2d S21]`
+- Hardware-probe hygiene: call `BeginTextureMode` inside `BeginDrawing`/`EndDrawing` (it
+  is ignored outside a frame), and avoid the top-left display region where console FPS
+  overlay plugins draw — probe the bottom-left corner and centred strips (CRT barrel
+  warp moves edge boundaries). See the effect-shader recipe and LL-111..LL-114.
+  `[measured: fw 3.70]`
+- API freeze practice: define the public surface (the two installed headers), semver
+  rules, static-library ABI note, deprecation window and out-of-scope list in a written
+  stability doc; machine-check documented function count, raylib ledger and native
+  extension count in the release gate (v2.0: 569 documented, 515/630 raylib, 30
+  extensions, 32 host tests, 47 VPKs). `[measured: v2d S21]`

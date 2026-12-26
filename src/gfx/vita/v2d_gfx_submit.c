@@ -26,6 +26,49 @@ static void submit_solid_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxP
     }
 }
 
+static void submit_effect_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxProgram *p,
+                               const float u_screen[4], const void *stream, const void *index_data,
+                               uint32_t index_count, uint32_t vertices, const V2dDrawCmd *c,
+                               const V2dGfxTexture *t, V2dGfxStats *stats)
+{
+    if (!p || !t) return;
+    if (v2d__gfx_state_set_program(st, ctx, p) < 0) return;
+
+    void *vub = NULL;
+    if (sceGxmReserveVertexDefaultUniformBuffer(ctx, &vub) >= 0 && vub && p->u_screen) {
+        sceGxmSetUniformDataF(vub, p->u_screen, 0, 4, u_screen);
+    }
+    void *fub = NULL;
+    if (sceGxmReserveFragmentDefaultUniformBuffer(ctx, &fub) >= 0 && fub) {
+        if (p->u_effect) {
+            const float u_effect[4] = {
+                (float)c->u.run.effect,
+                c->u.run.strength,
+                c->u.run.time,
+                0.0f,
+            };
+            sceGxmSetUniformDataF(fub, p->u_effect, 0, 4, u_effect);
+        }
+        if (p->u_tex_size) {
+            const float u_tex_size[4] = {
+                (float)t->width,
+                (float)t->height,
+                0.0f,
+                0.0f,
+            };
+            sceGxmSetUniformDataF(fub, p->u_tex_size, 0, 4, u_tex_size);
+        }
+    }
+    if (v2d__gfx_state_set_stream(st, ctx, stream) < 0) return;
+
+    int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
+                       index_data, index_count);
+    if (e >= 0 && stats) {
+        stats->draw_calls++;
+        stats->vertices += vertices;
+    }
+}
+
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
                      const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
                      const void *clear_verts, const void *clear_indices,
@@ -64,8 +107,10 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
                 stats->vertices += 3u;
             }
         } else if (c->kind == V2D_CMD_RUN) {
-            if (c->program == V2D_PROG_RGBA || c->program == V2D_PROG_MASK) {
-                const V2dGfxTexture *t = v2d__gfx_texture_lookup(c->u.run.texture);
+            const V2dGfxTexture *t = NULL;
+            if (c->program == V2D_PROG_RGBA || c->program == V2D_PROG_MASK ||
+                c->program == V2D_PROG_EFFECT) {
+                t = v2d__gfx_texture_lookup(c->u.run.texture);
                 if (!t) {
                     if (stats && stats->stale_texture_logged != c->u.run.texture) {
                         stats->stale_texture_logged = c->u.run.texture;
@@ -79,8 +124,13 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
             }
             const V2dGfxProgram *p = v2d__gfx_program_get(c->program, c->blend);
             const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
-            submit_solid_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
-                              c->vertex_count, stats);
+            if (c->program == V2D_PROG_EFFECT) {
+                submit_effect_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
+                                   c->vertex_count, c, t, stats);
+            } else {
+                submit_solid_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
+                                  c->vertex_count, stats);
+            }
         } else if (c->kind == V2D_CMD_SCISSOR_SET) {
             const V2dGfxProgram *solid = v2d__gfx_program_get(V2D_PROG_SOLID, V2D_BLEND_NORMAL);
             if (!solid) continue;

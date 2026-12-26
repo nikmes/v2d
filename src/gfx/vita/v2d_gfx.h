@@ -17,6 +17,7 @@ typedef struct V2dGfxShaderSet {
     const SceGxmProgram *clear_f;
     const SceGxmProgram *rgba_f;
     const SceGxmProgram *mask_f;
+    const SceGxmProgram *effect_f;
 } V2dGfxShaderSet;
 
 typedef struct V2dGfxProgram {
@@ -25,6 +26,8 @@ typedef struct V2dGfxProgram {
     const SceGxmProgramParameter *u_screen;
     const SceGxmProgramParameter *u_clear_color;
     const SceGxmProgramParameter *u_tex;
+    const SceGxmProgramParameter *u_effect;
+    const SceGxmProgramParameter *u_tex_size;
 } V2dGfxProgram;
 
 typedef struct V2dGfxStats {

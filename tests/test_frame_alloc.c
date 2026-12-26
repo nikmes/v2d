@@ -136,6 +136,9 @@ int main(void)
         DrawTriangle((Vector2){ 0, 0 }, (Vector2){ 40, 0 }, (Vector2){ 0, 40 }, YELLOW);
         DrawRectangleRounded((Rectangle){ 50, 50, 120, 80 }, 0.4f, 8, WHITE);
         v2d_draw_sprites(tex, sprites, 8);
+        V2dEffectParams fx = { 0.75f, 1.0f };
+        v2d_effect_draw(tex, (Rectangle){ 0, 0, 32, 32 }, (Rectangle){ 0, 0, 64, 64 },
+                        V2D_EFFECT_CRT, &fx);
         v2d_text_draw_data(&s_font, "AB", 10.0f, 10.0f, 16.0f, 1.0f, WHITE, V2D_BLEND_ALPHA);
         v2d_batch_set_scissor(&s_batch, 10, 10, 200, 200);
         v2d_batch_clear_scissor(&s_batch);

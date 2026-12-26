@@ -2061,3 +2061,86 @@ the template/getting-started docs. **Evidence:** `/tmp/si_install.log`,
 `/tmp/fresh-template-build.log`, `space-invaders-v2d/README.md`,
 `docs/getting-started.md`. **Action:** template README, getting-started, recipe,
 skill `toolchain-and-deploy.md`.
+
+### LL-111 — SceShaccCg reserved keywords and a uniform-branch effect shader
+
+`shaders/effect_f.cg` initially used `float row = floor(...)` twice for scanline row
+parity. On hardware the first compile logged `diagnostic level=2 line=17: expected an
+identifier but found keyword 'row'`, `ignoring invalid declaration`, `found unexpected
+'row'`, `compilation produced no program data`, then `shaders: failed to obtain
+effect_f` / `GXM: shader provider init failed` and the app shut down cleanly (no core
+dump). Renaming the local to `srow` compiled the shader on the next run: `shader
+effect_f: compiled 1844 bytes`, cached `ux0:data/VITD00001/shaders/effect_f_CF55D4F4.gxp`;
+later launches log `shader effect_f: cache hit ... (1844 bytes)`. One fragment program
+with `uniform float4 uEffect` (kind,strength,time) and `uniform float4 uTexSize`
+selecting five effects via uniform `if/else` works on the USSE and keeps the program
+count to one (7 embedded shaders total, 25 fragment programs across 5 program kinds ×
+6 blends). **Lesson:** treat Cg keywords (`row`, etc.) as compile-time landmines; test
+new shader sources on hardware before relying on them, and record the exact diagnostic.
+**Evidence:** `/tmp/s21-fx-run1.log`, `/tmp/s21-fx-run2.log` (compiled 1844 bytes),
+`/tmp/s21-fx-run3.log`/`run4.log` (cache hit). **Action:** shader, recipe
+`gxm-2d-effect-shader.md`, skill `gxm-renderer.md`.
+
+### LL-112 — Effect texel-space math: pixelate snapping and NONE parity
+
+PIXELATE originally sampled `q = (floor(px/block) + 0.5) * block`, which for even blocks
+(e.g. 16) lands on the continuous boundary between texel centers (104.0 between texels
+103 and 104) and bilinear sampling mixes neighbouring texels, so a block is not uniform.
+Snapping to a real texel centre inside each block,
+`cell = floor(px/block); q = cell*block + float2(floor(block*0.5) + 0.5)`, makes the
+16-texel block sample texel 104 cleanly: hardware probes `(98,196)`, `(110,196)` and
+`(104,196)` all read `(252,253,253)` at strength 1 (source white line) while the
+previous block `(90,196)` stays background `(64,96,128)`; at strength 0.5 (block 8) the
+2-px line disappears and all three read background. `block == 1` at strength 0
+reproduces the source exactly (`pix_s0_passthrough` and all `s0` probes pass), and
+`V2D_EFFECT_NONE` delegating to `DrawTexturePro` gives an identical 960×544 image:
+hardware full-image FNV-1a hash equal (`none_parity_hash`) plus exact probe equality.
+**Lesson:** in texel-space effects, distinguish continuous UV coordinates (`k+0.5` is a
+texel centre) from integer texel indices; verify effects with a strength-0 passthrough
+and an exact NONE parity hash. **Evidence:** `/tmp/s21-fx-run4.log` (38 PASS / 0 FAIL),
+`/tmp/s21-fx/fx_none.png`..`fx_pixelate.png`, `tests/test_effect.c`. **Action:**
+`effect_f.cg`, `test_effect.c`, recipe.
+
+### LL-113 — Effect example hardware verification gotchas
+
+Three environment/behavior traps cost a run each while validating S21. (1)
+`BeginTextureMode` must be called inside `BeginDrawing`/`EndDrawing` in v2d: calling it
+before `BeginDrawing` logged `RT: BeginTextureMode outside BeginDrawing/EndDrawing
+ignored`/`EndTextureMode without BeginTextureMode ignored`, `ClearBackground: record
+failed`, and readback returned mostly zeros; moving the RT pass inside the frame fixed
+the scene. (2) A console FPS overlay plugin writes white/black pixels at the top-left of
+the display buffer: a corner probe at `(8,8)` returned `(255,255,255)` in every case,
+while the bottom-left `(8,536)` followed the effect exactly (vignette 1.0
+`(13,19,26)`, CRT `(0,0,0)`, reference `(64,96,128)`). (3) CRT barrel warp moves the
+red/green bar boundary at x=160 to ~x=186 at strength 1, so a split probe there saw
+only warped source; probing a centered red|green strip at `(480,390)` (warp≈1) shows the
+channel split clearly: reference `(4,251,0)`, CRT 0.5 `(157,207,0)`, CRT 1.0
+`(240,236,0)`; CRT time 0 vs 3.0 shifts the gray patch 128→136. Final hardware run:
+PCH-1000 fw 3.70, default clocks, `FX SUMMARY pass=38 fail=0`, `draws=312
+vertices=19656 tex_live=2 tex_bytes=1048576 cdram=5226496/33554432 main=0/8388608`,
+record cost min/avg 5/5 µs over 17 single-call samples (CPU record only, grade D),
+`shutdown: complete`, no new core dumps, 7 screenshots 960×544. **Lesson:** build
+example scenes inside the frame contract, avoid overlay regions for probes, choose
+probe positions in the warped coordinate space, and always keep a strength-0/NONE
+reference. **Evidence:** `/tmp/s21-fx-run2.log` (RT ordering), `run3.log` (corner
+overlay), `run4.log` (all pass), `/tmp/s21-fx/`. **Action:** example probes,
+`docs/api.md` notes, recipe.
+
+### LL-114 — v2.0 API freeze, semver and ABI policy
+
+v2.0 freezes the public surface as `include/raylib.h` (539 functions: 515 shared with
+raylib 6.5-dev + 24 helpers) plus `include/v2d.h` (30 extensions: S21 adds
+`v2d_effect_draw` + `V2dEffect`/`V2dEffectParams`), documented in
+`docs/api-stability.md`: semver (major = breaking public change, minor = additive,
+patch = fixes), static-library/no-cross-toolchain-ABI note, deprecation (document +
+one-time warning for at least one minor before removal), and the explicit out-of-scope
+list (106 3D/shader/VR/automation + 9 PSP platform functions and raylib `Shader`
+APIs remain absent; arbitrary user shader uploads are out of scope). Post-S21 counts:
+raylib ledger 515/630 implemented / 115 absent (0 type mismatch), v2d extensions 30,
+documented public functions 569, host tests 32, default example VPKs 47. The check
+gate (`check_api_docs.py`, `gen_compat_ledger.py --check`, `check_no_gl.sh`,
+`check_release.sh`) enforces these counts. **Lesson:** freeze the API explicitly with a
+written policy and machine-checked ledger rather than implying stability from the
+version number. **Evidence:** `docs/api-stability.md`, `docs/raylib-compat-ledger.md`,
+`tools/check_api_docs.py` output (`569 public functions`), `scripts/check_release.sh`.
+**Action:** docs/skill release checklist.

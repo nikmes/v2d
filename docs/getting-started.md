@@ -3,7 +3,8 @@
 This guide goes from an empty machine to a running PS Vita homebrew VPK using
 `templates/v2d_game`, then explains the parts every v2d game needs: assets, writable
 paths, audio, input, exit behaviour, logging, profiling and common failures. The
-commands were checked against the v1.9 tree and a fresh template copy.
+commands were checked against the v1.9 tree and a fresh template copy (the API is
+frozen for v2.x in [`api-stability.md`](api-stability.md)).
 
 ## 1. Prerequisites
 
@@ -128,6 +129,35 @@ int main(void)
   game button; then drive `WindowShouldClose()` yourself with `v2d_request_close()`
   (for example on SELECT). `WindowShouldClose()` also reacts to lifecycle close
   requests.
+
+### 2D post-processing effects (`v2d_effect_draw`)
+
+For CRT/scanlines/vignette/desaturate/pixelate, render the scene to a
+`RenderTexture2D` (inside `BeginDrawing`/`EndDrawing`) and draw it through the built-in
+effect pass:
+
+```c
+RenderTexture2D rt = LoadRenderTexture(960, 544);
+/* inside the frame loop, after BeginDrawing(): */
+BeginTextureMode(rt);
+/* ... draw the game scene ... */
+EndTextureMode();
+
+V2dEffectParams p = { .strength = 0.8f, .time = GetTime() };
+v2d_effect_draw(rt.texture,
+                (Rectangle){ 0, 0, (float)rt.texture.width, (float)rt.texture.height },
+                (Rectangle){ 0, 0, 960, 544 }, V2D_EFFECT_CRT, &p);
+/* EndDrawing(); */
+```
+
+- Effects: `V2D_EFFECT_NONE` (plain quad, identical to `DrawTexturePro`),
+  `SCANLINES`, `VIGNETTE`, `CRT`, `DESATURATE`, `PIXELATE`.
+- `params == NULL` uses `{1.0f, 0.0f}`; `strength` clamps to `0..1` (0 = passthrough);
+  `time` animates CRT's rolling band. Uses the current blend mode and painter's order.
+- Keep `BeginTextureMode` inside the frame; do not chain more than one effect per draw
+  (draw to another RT if you need multiple passes). See `docs/api.md`,
+  `docs/recipes/gxm-2d-effect-shader.md` and `examples/raylib_effects` for hardware
+  pixel probes/screenshots.
 
 ## 5. Assets, writable data and paths
 
@@ -268,10 +298,10 @@ edges rather than assuming a hold injects key-repeat.
 # portable core tests on the host
 cmake --preset host && cmake --build --preset host && ctest --preset host
 
-# Vita library + all examples (46 VPKs)
+# Vita library + all examples (47 VPKs)
 cmake --preset vita && cmake --build --preset vita
 
-# release gate: host tests, no-GL, API docs, ledger, bench self-test, 46 VPKs, invariants
+# release gate: host tests, no-GL, API docs, ledger, bench self-test, 47 VPKs, invariants
 bash scripts/check_release.sh
 ```
 

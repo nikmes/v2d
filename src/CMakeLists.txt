@@ -95,13 +95,14 @@ if(VITA)
         ${V2D_SOURCE_DIR}/shaders/solid_f.cg
         ${V2D_SOURCE_DIR}/shaders/rgba_f.cg
         ${V2D_SOURCE_DIR}/shaders/mask_f.cg
+        ${V2D_SOURCE_DIR}/shaders/effect_f.cg
     )
     add_custom_command(
         OUTPUT ${V2D_SHADERS_C} ${V2D_SHADERS_H}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${V2D_GEN_DIR}
         COMMAND ${Python3_EXECUTABLE} ${V2D_SOURCE_DIR}/tools/embed_shaders.py
                 --out ${V2D_SHADERS_C} --header ${V2D_SHADERS_H}
-                --dir ${V2D_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg mask_f.cg
+                --dir ${V2D_SOURCE_DIR}/shaders clear_v.cg clear_f.cg quad_v.cg solid_f.cg rgba_f.cg mask_f.cg effect_f.cg
         DEPENDS ${V2D_SOURCE_DIR}/tools/embed_shaders.py ${V2D_CG_FILES}
         VERBATIM
     )

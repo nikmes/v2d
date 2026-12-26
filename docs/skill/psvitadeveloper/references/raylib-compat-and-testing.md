@@ -241,3 +241,28 @@
   score, lives, alive, fps, frame_ms, audio xruns/underruns/clipped, cdram/main,
   tex_live, build). 60 s run (shots on): score 510, wave 1, lives 1, 0 audio errors,
   high score saved, clean shutdown. `[measured: v2d S20]`
+
+## Native effects and the v2.0 API freeze (S21)
+
+- Effect API/type additions are native extensions in the second public header, not
+  raylib `Shader` compatibility: `V2dEffect` (NONE/SCANLINES/VIGNETTE/CRT/DESATURATE/
+  PIXELATE/COUNT), `V2dEffectParams {strength, time}` and
+  `v2d_effect_draw(texture, source, dest, effect, params)`. Validate handles with the
+  same one-time-warning policy as sprites (invalid size/id, cubemap), clamp strength to
+  `[0,1]` (NaN→0), default NULL params to `{1,0}`, warn once on unknown kinds and treat
+  them as NONE. NONE = normal textured quad (`DrawTexturePro`), current blend, painter
+  order, zero allocation/locks/logging on the valid path. `[measured: v2d S21]`
+- Host tests to add for a new batch state: exact command/vertex equality against the
+  existing path (NONE vs `DrawTexturePro`), fields/UVs/colour, NULL defaults, clamping
+  and NaN, negative source/dest flips, blend changes, painter order and run splitting on
+  effect/params/texture/blend, one-time warnings, tiny-ring/error paths, plus an effect
+  draw inside the zero-allocation frame test. Extend the GXM shadow mock for the new
+  fragment uniforms (`uEffect`, `uTexSize`) and expected program counts
+  (`without_blend=5`, `with_blend=20`, `fp_count=25`). `[measured: 32 host tests]`
+- Freeze the API with a written policy: public surface = both installed headers; semver
+  (major = breaking, minor = additive, patch = fixes); static-library ABI note (no
+  cross-toolchain binary promise); deprecation = document + one-time warning for at
+  least one minor before removal; explicit out-of-scope list (3D/shaders/VR/automation,
+  PSP platform calls, arbitrary user shader uploads, GL backends, dynamic resolution).
+  Keep counts machine-checked (raylib ledger 515/630, 115 absent; v2d extensions 30;
+  documented functions 569; default VPKs 47). `[measured: v2d S21]`

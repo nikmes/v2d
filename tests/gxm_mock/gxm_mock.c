@@ -52,6 +52,10 @@ static struct {
     int u_screen_set;
     float u_clear[4];
     int u_clear_set;
+    float u_effect[4];
+    int u_effect_set;
+    float u_tex_size[4];
+    int u_tex_size_set;
     MockVP vps[8];
     int vp_count;
     int program_count;
@@ -187,6 +191,20 @@ int gxm_mock_last_clear_uniform(float out[4])
     return 1;
 }
 
+int gxm_mock_last_effect_uniform(float out[4])
+{
+    if (!m.u_effect_set) return 0;
+    memcpy(out, m.u_effect, sizeof(m.u_effect));
+    return 1;
+}
+
+int gxm_mock_last_tex_size_uniform(float out[4])
+{
+    if (!m.u_tex_size_set) return 0;
+    memcpy(out, m.u_tex_size, sizeof(m.u_tex_size));
+    return 1;
+}
+
 /* ---- parameter lookup by name ---- */
 
 static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14, 0 };
@@ -195,6 +213,8 @@ static const SceGxmProgramParameter k_aUV = { "aUV", 1, 14, 0 };
 static const SceGxmProgramParameter k_aColor = { "aColor", 2, 14, 0 };
 static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14, 0 };
 static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14, 0 };
+static const SceGxmProgramParameter k_uEffect = { "uEffect", 1, 14, 0 };
+static const SceGxmProgramParameter k_uTexSize = { "uTexSize", 2, 14, 0 };
 static const SceGxmProgramParameter k_uTex = { "uTex", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
 
 const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgram *program,
@@ -208,6 +228,8 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
     if (strcmp(name, "aColor") == 0) return &k_aColor;
     if (strcmp(name, "uScreen") == 0) return &k_uScreen;
     if (strcmp(name, "uClearColor") == 0) return &k_uClearColor;
+    if (strcmp(name, "uEffect") == 0) return &k_uEffect;
+    if (strcmp(name, "uTexSize") == 0) return &k_uTexSize;
     if (strcmp(name, "uTex") == 0) return &k_uTex;
     return NULL;
 }
@@ -573,6 +595,14 @@ int sceGxmSetUniformDataF(void *uniformBuffer, const SceGxmProgramParameter *par
         if (uniformBuffer != m.fbuf) mock_error("uClearColor written to wrong buffer");
         for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_clear[i] = sourceData[i];
         m.u_clear_set = 1;
+    } else if (parameter->name && strcmp(parameter->name, "uEffect") == 0) {
+        if (uniformBuffer != m.fbuf) mock_error("uEffect written to wrong buffer");
+        for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_effect[i] = sourceData[i];
+        m.u_effect_set = 1;
+    } else if (parameter->name && strcmp(parameter->name, "uTexSize") == 0) {
+        if (uniformBuffer != m.fbuf) mock_error("uTexSize written to wrong buffer");
+        for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_tex_size[i] = sourceData[i];
+        m.u_tex_size_set = 1;
     } else {
         mock_error("SetUniformDataF unknown uniform");
     }

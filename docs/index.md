@@ -6,6 +6,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [design.md](design.md) — architecture, decisions, API surface, memory and conventions
 - [getting-started.md](getting-started.md) — end-to-end guide from an empty machine to a running VPK: template, deploy, assets/paths, audio, input, logging, debugging, profiling
 - [api.md](api.md) — complete public API reference, quick start, compatibility and absent list
+- [api-stability.md](api-stability.md) — v2.0 API freeze: public surface, semver/ABI/deprecation policy and out-of-scope list
 - [raylib-compat-ledger.md](raylib-compat-ledger.md) — generated per-function compatibility ledger against raylib 6.5-dev (implemented / absent backlog)
 - [release-notes-v1.0.md](release-notes-v1.0.md) — v1.0 highlights, measured performance, limitations
 - [release-notes-v1.1.md](release-notes-v1.1.md) — v1.1 compat fixes (font-page DrawTexturePro, sound aliases, 8 music streams, wall frame time) and Galaga port validation
@@ -17,6 +18,7 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [release-notes-v1.7.md](release-notes-v1.7.md) — v1.7 profiling/benchmarking infrastructure (spans, HUD, bench runner/report, tool detection)
 - [release-notes-v1.8.md](release-notes-v1.8.md) — v1.8 2D renderer CPU performance (direct packed-vertex emitter, fast shapes/sprites/text, primitive-split bench routes)
 - [release-notes-v1.9.md](release-notes-v1.9.md) — v1.9 real-world validation: `space-invaders` port on v2d, getting-started guide, SDL2→v2d recipe
+- [release-notes-v2.0.md](release-notes-v2.0.md) — v2.0 native 2D effects (scanlines/vignette/CRT/desaturate/pixelate), hardware pixel verification and API freeze
 - [plan.md](plan.md) — milestones, sprint map, verification, risks
 - [hardware.md](hardware.md) — Vita hardware facts and measured costs used by the design
 - [profiling-and-benchmarking.md](profiling-and-benchmarking.md) — measurement methodology, PS Vita profiling/benchmarking tool & plugin catalog, reporting template
@@ -25,5 +27,4 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
 - [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S21)
 
-Status: v1.9.0 released (Sprints 00–20 done, hardware-verified); S21 planned
-(v2.0 native 2D effects + API freeze).
+Status: v2.0.0 released (Sprints 00–21 done, hardware-verified); API frozen for v2.x.

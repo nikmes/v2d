@@ -7,7 +7,7 @@ extern "C" {
 
 #include "raylib.h"
 
-#define V2D_VERSION_STRING "1.9.0"
+#define V2D_VERSION_STRING "2.0.0"
 
 /* Library version string (e.g. "0.1.0"). */
 const char *v2d_version(void);
@@ -172,6 +172,28 @@ void v2d_atlas_free(V2dAtlas *atlas);
 
 const char *v2d_last_error(void);
 void v2d_screenshot(const char *fileName);
+
+/* S21 native 2D effects: draw a texture (typically a RenderTexture2D scene) through
+ * a built-in SceGxm effect pass. NONE draws the plain textured quad (same as
+ * DrawTexturePro with WHITE tint). params == NULL uses { strength = 1.0f, time = 0.0f };
+ * strength is clamped to [0,1]; uses the current blend mode and painter order. */
+typedef enum V2dEffect {
+    V2D_EFFECT_NONE = 0,
+    V2D_EFFECT_SCANLINES,
+    V2D_EFFECT_VIGNETTE,
+    V2D_EFFECT_CRT,
+    V2D_EFFECT_DESATURATE,
+    V2D_EFFECT_PIXELATE,
+    V2D_EFFECT_COUNT
+} V2dEffect;
+
+typedef struct V2dEffectParams {
+    float strength;
+    float time;
+} V2dEffectParams;
+
+void v2d_effect_draw(Texture2D texture, Rectangle source, Rectangle dest,
+                     V2dEffect effect, const V2dEffectParams *params);
 
 /* S18 profiling extensions: opt-in spans compiled in only with V2D_PROFILING=1.
  * Calls are safe in any build (zeroed stats / enabled=0 when built without spans). */

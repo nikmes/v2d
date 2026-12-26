@@ -17,7 +17,7 @@
 
 #define V2D_SHADER_CACHE_TAG 0x76326431u /* "v2d1" */
 #define V2D_GXP_MAX_SIZE (64u * 1024u)
-#define V2D_SHADER_COUNT 6u
+#define V2D_SHADER_COUNT 7u
 
 typedef struct V2dShaderDesc {
     const char *name;
@@ -34,6 +34,7 @@ static const V2dShaderDesc k_shaders[V2D_SHADER_COUNT] = {
     { "solid_f", "solid_f.cg", v2d_cg_solid_f, v2d_cg_solid_f_size, SCE_GXM_FRAGMENT_PROGRAM },
     { "rgba_f", "rgba_f.cg", v2d_cg_rgba_f, v2d_cg_rgba_f_size, SCE_GXM_FRAGMENT_PROGRAM },
     { "mask_f", "mask_f.cg", v2d_cg_mask_f, v2d_cg_mask_f_size, SCE_GXM_FRAGMENT_PROGRAM },
+    { "effect_f", "effect_f.cg", v2d_cg_effect_f, v2d_cg_effect_f_size, SCE_GXM_FRAGMENT_PROGRAM },
 };
 
 static SceUID s_shacccg_mod = -1;

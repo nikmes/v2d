@@ -78,6 +78,16 @@ char *text = LoadFileText(path);   /* absolute device path: read verbatim */
   `GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X)` (deadzone 0.2), touch via
   `GetTouchPointCount`/`GetTouchPosition`. See `docs/api.md` for the full table.
 
+## 2D effects (optional)
+
+For a CRT/scanline/vignette/desaturate/pixelate post-process over a
+`RenderTexture2D` scene, call `v2d_effect_draw(rt.texture, src, dst, V2D_EFFECT_CRT,
+&params)` between `BeginDrawing` and `EndDrawing` (the RT pass itself must also run
+inside the frame). `params` is optional (`{strength=1, time=0}`); strength 0 passes
+through and `V2D_EFFECT_NONE` equals `DrawTexturePro`. The v2.0 public API stability
+policy is in `docs/api-stability.md`; a worked hardware-verified example is
+`examples/raylib_effects`.
+
 ## Logging and profiling (optional)
 
 `TraceLog` writes to `ux0:data/<TITLE_ID>/log.txt` (visible via VitaCompanion or

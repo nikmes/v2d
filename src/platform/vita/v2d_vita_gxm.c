@@ -586,8 +586,9 @@ int v2d__gxm_init(void)
         shaders.clear_f = (const SceGxmProgram *)v2d__shader_blob("clear_f", &blob_size);
         shaders.rgba_f = (const SceGxmProgram *)v2d__shader_blob("rgba_f", &blob_size);
         shaders.mask_f = (const SceGxmProgram *)v2d__shader_blob("mask_f", &blob_size);
+        shaders.effect_f = (const SceGxmProgram *)v2d__shader_blob("effect_f", &blob_size);
         if (!shaders.quad_v || !shaders.solid_f || !shaders.clear_v || !shaders.clear_f ||
-            !shaders.rgba_f || !shaders.mask_f) {
+            !shaders.rgba_f || !shaders.mask_f || !shaders.effect_f) {
             v2d__log("GXM: missing shader blob");
             goto fail;
         }

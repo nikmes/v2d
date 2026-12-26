@@ -26,6 +26,8 @@ int gxm_mock_vp_attr(int vp, int index, uint16_t *offset, uint8_t *format, uint8
 
 int gxm_mock_last_screen_uniform(float out[4]);
 int gxm_mock_last_clear_uniform(float out[4]);
+int gxm_mock_last_effect_uniform(float out[4]);
+int gxm_mock_last_tex_size_uniform(float out[4]);
 
 int gxm_mock_stencil_event_count(void);
 int gxm_mock_stencil_event(int index, int *func, int *sfail, int *dfail, int *dpass);

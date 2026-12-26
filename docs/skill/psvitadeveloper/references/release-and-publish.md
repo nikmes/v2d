@@ -30,3 +30,13 @@
   part of the default VPK gate. the API reference documents 568 public functions and the
   generated ledger reports 29 v2d native extensions (raylib ledger unchanged 515/630,
   115 absent). `[measured: v2d S18]`
+
+## Release gate additions (S21, v2.0 freeze)
+
+- Host tests are 32 (new `test_effect`); the API reference documents 569 public
+  functions and the generated ledger reports 30 v2d native extensions (raylib ledger
+  unchanged 515/630, 115 absent). Default release builds now produce 47 example VPKs
+  (new `raylib_effects` example); profiling variants remain outside the default gate.
+  The v2.0 API stability policy lives in its own doc and is linked from the API
+  reference. Tag `v2.0` after the release commit is rebuilt so the build id reflects it,
+  and verify `git describe`/clean status. `[measured: v2d S21]`

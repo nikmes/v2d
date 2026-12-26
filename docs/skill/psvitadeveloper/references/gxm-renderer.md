@@ -86,3 +86,39 @@
   display-queue/GPU backpressure, not CPU record (`cpu_min_us` 15.1 ms ≈ draw + submit).
   Report draw_avg, cpu_avg, cpu_min, wall and fps together; 5k stays capped 59.9 fps
   with 7.3 ms draw headroom. `[measured: fw 3.70, default 333 MHz]`
+
+## Native 2D effect pass (S21, measured on PCH-1000 fw 3.70)
+
+- Add a single fragment program `effect_f` (reusing the quad vertex program) with
+  `uniform sampler2D uTex : TEXUNIT0`, `uniform float4 uEffect = (kind, strength, time,
+  unused)` and `uniform float4 uTexSize = (width, height, 0, 0)`. Both uniforms live in
+  the GXM **default uniform buffer** (container 14): reserve it with
+  `sceGxmReserveFragmentDefaultUniformBuffer` and write each with
+  `sceGxmSetUniformDataF` after binding the fragment program and before `sceGxmDraw`.
+- One uniform-branch program covers NONE/SCANLINES/VIGNETTE/CRT/DESATURATE/PIXELATE;
+  the NONE/unknown branch must return `(half4)tex2D(uTex, uv) * vColor` exactly like the
+  RGBA shader. Keep the fixed shader table in sync (6→7 blobs, GXP cache tag unchanged:
+  first run compiles/caches, later runs hit). `[measured: 1844-byte GXP, cache hit]`
+- **Cg keyword trap:** `row` is reserved in SceShaccCg (`expected an identifier but found
+  keyword 'row'`, no program data, clean init failure). Rename locals; test any new
+  shader source on hardware before assuming it compiles. `[measured: fw 3.70]`
+- Texel-space math: `uv * uTexSize` is in continuous texel coordinates where texel `k`
+  has its centre at `k + 0.5`. For pixelate blocks, snap to a real texel centre inside
+  the block: `cell = floor(px/block); q = cell*block + floor(block*0.5) + 0.5`
+  (block `1 + floor(strength*15)`; `block == 1` is exact passthrough). Sampling at
+  `cell*block + block*0.5` for even blocks lands on a texel boundary and bilinear mixes
+  neighbours. `[measured: block 16 probes uniform (252,253,253), block 8 drops 2-px line]`
+- Batch/command layout: keep the 32-byte `V2dDrawCmd` by naming the three former
+  reserved words `effect`, `strength`, `time`; close the run when any effect field
+  changes, zero effect fields for non-effect programs, and have `V2D_EFFECT_NONE`
+  delegate to the normal textured quad (`DrawTexturePro`) so disabling effects costs
+  nothing and is pixel-identical by construction. `[measured: full-image hash equal]`
+- Hardware verification: render the RT scene inside `BeginDrawing`/`EndDrawing` (the
+  texture-mode begin is ignored outside a frame), read back after `EndDrawing`, probe
+  fixed pixels and log PASS/FAIL. Avoid the top-left display region where console FPS
+  overlay plugins draw (use bottom-left corner probes); place CRT channel-split probes
+  on a centred colour strip because barrel warp moves edge boundaries. Test every effect
+  at strength 0 (passthrough), 0.5 and 1.0 plus CRT time change; 38/38 probes passed,
+  clean shutdown, 7 screenshots at 960×544. Record cost of one full-screen effect quad
+  measured 5 µs min/avg CPU call (grade D, process clock, record only).
+  `[measured: fw 3.70, build f801be9]`

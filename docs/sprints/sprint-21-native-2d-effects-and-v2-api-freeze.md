@@ -1,6 +1,6 @@
 # Sprint 21 — Native 2D post-processing effects and v2.0 API freeze
 
-> Status: planned (2026-12-26) · Depends on: S20 (v1.9.0) · Deliverable: a native
+> Status: done (2026-12-26) · Depends on: S20 (v1.9.0) · Deliverable: a native
 > SceGxm 2D effect pass with built-in effects (scanlines, vignette, CRT, desaturate,
 > pixelate) on render-target textures, host/GXM-mock/hardware verification, API stability
 > policy and v2.0.0 release
@@ -236,10 +236,10 @@ API for v2.0:
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S21-T0 | `v2d_effect_draw` API/types, `V2D_PROG_EFFECT`, 32-byte command effect fields, host `test_effect` | host tests 32 + batch/gxm mock green; no alloc; api docs updated | planned |
-| S21-T1 | `effect_f.cg` shader, embedding/cache/program/uniform plumbing, `quad_v` reuse, GXM mock | Vita builds; GXP cache first/hot run; `check_no_gl`; mock test green | planned |
-| S21-T2 | Effects example + hardware screenshots/pixel probes + NONE parity/visual tuning | all effects verified on PCH-1000; NONE equals `DrawTexturePro`; clean shutdown | planned |
-| S21-T3 | `docs/api-stability.md`, API/ledger counts, recipes/LL/skill, v2.0.0 release | docs/ledger checks green; `check_release.sh` green; tag `v2.0` | planned |
+| S21-T0 | `v2d_effect_draw` API/types, `V2D_PROG_EFFECT`, 32-byte command effect fields, host `test_effect` | host tests 32 + batch/gxm mock green; no alloc; api docs updated | done — `test_effect` + `test_frame_alloc` pass, `test_gxm_mock` green, `check_api_docs` 569 |
+| S21-T1 | `effect_f.cg` shader, embedding/cache/program/uniform plumbing, `quad_v` reuse, GXM mock | Vita builds; GXP cache first/hot run; `check_no_gl`; mock test green | done — compiled/cached 1844 B (`effect_f_CF55D4F4.gxp`), later cache hits; mock expects 7 shaders/25 FPs |
+| S21-T2 | Effects example + hardware screenshots/pixel probes + NONE parity/visual tuning | all effects verified on PCH-1000; NONE equals `DrawTexturePro`; clean shutdown | done — PCH-1000 fw 3.70 `FX SUMMARY pass=38 fail=0`, hash parity, 7 screenshots 960×544, record 5 µs (grade D), `shutdown: complete` |
+| S21-T3 | `docs/api-stability.md`, API/ledger counts, recipes/LL/skill, v2.0.0 release | docs/ledger checks green; `check_release.sh` green; tag `v2.0` | done — docs 569, ledger 515/630 + 30 extensions, 47 VPKs, LL-111..LL-114, recipe, skill installed, tag `v2.0` |
 
 ## Implementation order
 
@@ -250,19 +250,19 @@ API for v2.0:
 
 ## Exit criteria
 
-- [ ] `v2d_effect_draw` supports NONE, SCANLINES, VIGNETTE, CRT, DESATURATE, PIXELATE
+- [x] `v2d_effect_draw` supports NONE, SCANLINES, VIGNETTE, CRT, DESATURATE, PIXELATE
       with strength/time semantics, current blend, painter order, no frame-path
       allocation/locks/logging, and `V2D_EFFECT_NONE` matches `DrawTexturePro` at the
       pixel level on hardware.
-- [ ] New `effect_f.cg` compiles through `SceShaccCg` on hardware, caches GXP (first/hot
+- [x] New `effect_f.cg` compiles through `SceShaccCg` on hardware, caches GXP (first/hot
       run verified), links with no GL and keeps the 32-byte `V2dDrawCmd`; GXM mock tests
       cover the effect submit path.
-- [ ] Host tests (32) and GXM mock pass; `check_no_gl.sh` passes; `check_release.sh`
+- [x] Host tests (32) and GXM mock pass; `check_no_gl.sh` passes; `check_release.sh`
       green with updated VPK count (47 with the effects example) and docs counts (569
       documented functions, extensions 30, raylib 515/630, 115 absent).
-- [ ] Hardware screenshots/probes for every effect on PCH-1000 fw 3.70 recorded with
+- [x] Hardware screenshots/probes for every effect on PCH-1000 fw 3.70 recorded with
       device/firmware/clocks/build id; clean `shutdown: complete`; no core dumps.
-- [ ] `docs/api-stability.md` published, API docs/ledger regenerated and checked; recipe/
+- [x] `docs/api-stability.md` published, API docs/ledger regenerated and checked; recipe/
       LL/skill installed; v2.0.0 release notes, D-066/D-069, plan/README/index/sprints
       updated, annotated tag `v2.0`.
 
@@ -279,6 +279,36 @@ API for v2.0:
 - Skill: update `references/gxm-renderer.md`, `references/raylib-compat-and-testing.md`,
   `references/release-and-publish.md`; re-run `scripts/install_skill.sh`, verify diff
   empty.
+
+## Results (2026-12-26)
+
+- **Code:** `include/v2d.h` adds `V2dEffect`/`V2dEffectParams`/`v2d_effect_draw`;
+  `V2D_PROG_EFFECT` and 32-byte `V2dDrawCmd` effect fields in `src/core/v2d_batch.*`;
+  `v2d_effect_draw` in `src/core/v2d_draw.c` (NONE delegates to `DrawTexturePro`,
+  validation one-time warnings, clamping); `shaders/effect_f.cg`; shader table 6→7,
+  program registration for all blends with `u_effect`/`u_tex_size`, fragment default
+  uniform binding in submit; GXM mock `uEffect`/`uTexSize` support.
+- **Tests:** host 32/32 (`test_effect` new, `test_frame_alloc` includes an effect draw,
+  `test_gxm_mock` expects 5 without-blend / 20 with-blend / 25 fragment programs).
+- **Example/hardware:** `examples/raylib_effects` (`v2d_effects.vpk`, default VPKs 47);
+  PCH-1000 fw 3.70, default clocks 333/222/111/111, build
+  `v2d-f801be9-20261226T125321Z`: first run compiled/cached `effect_f` (1844 bytes,
+  `effect_f_CF55D4F4.gxp`), later runs cache hit; `FX SUMMARY pass=38 fail=0 draws=312
+  vertices=19656 tex_live=2 tex_bytes=1048576 cdram=5226496/33554432 main=0/8388608`;
+  NONE/DrawTexturePro full-image hash equal; all effect strength 0/0.5/1.0 probes pass;
+  CRT time 0 vs 3.0 center 128→136; record cost min/avg 5/5 µs over 17 samples (CPU
+  record only, grade D); `shutdown: complete`, no core dumps; screenshots
+  `fx_none/scanlines/vignette/crt/crt_anim/desaturate/pixelate.png` 960×544 saved in
+  `/tmp/s21-fx` and on device `ux0:/data/VITD00001/`.
+- **Known environment notes:** example `BeginTextureMode` must run inside
+  `BeginDrawing`/`EndDrawing`; FPS overlay plugin occupies top-left display pixels
+  (corner probes moved to bottom-left); CRT warp moves edge boundaries (split probe on a
+  centred strip). Captured in LL-111..LL-113 and the recipe.
+- **Docs/release:** `docs/api-stability.md`, `docs/api.md` (569 documented, 30
+  extensions), regenerated ledger (515/630, 115 absent), recipe
+  `docs/recipes/gxm-2d-effect-shader.md`, LL-111..LL-114, skill updated/installed,
+  release notes v2.0, design D-069, versions `2.0.0`, `check_release.sh` green, tag
+  `v2.0`.
 
 ## Notes
 

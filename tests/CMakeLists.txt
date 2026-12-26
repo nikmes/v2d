@@ -75,6 +75,7 @@ target_compile_definitions(test_2d_gaps PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DI
 v2d_add_test(test_core_gaps test_core_gaps.c)
 v2d_add_test(test_input_extras test_input_extras.c)
 v2d_add_test(test_profiling test_profiling.c)
+v2d_add_test(test_effect test_effect.c)
 
 v2d_add_test(test_frame_alloc test_frame_alloc.c)
 target_link_options(test_frame_alloc PRIVATE

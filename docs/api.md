@@ -2,7 +2,8 @@
 
 v2d is a native **SceGxm** 2D game library for PS Vita homebrew. It exposes the 2D subset
 of the **raylib 6.2** API (`include/raylib.h`) plus native extensions (`include/v2d.h`).
-No OpenGL, GLES, EGL, vitaGL or SDL graphics is used or linked.
+No OpenGL, GLES, EGL, vitaGL or SDL graphics is used or linked. The v2.0 public surface
+and compatibility policy are frozen in [`api-stability.md`](api-stability.md).
 
 ## Quick start
 
@@ -42,7 +43,9 @@ The first run compiles the fixed shader set and caches GXP files in
 ## Conventions and limits
 
 - Rendering is **SceGxm only**; the shader family is fixed (`clear`, `solid`, `rgba`,
-  `mask` with 6 blend variants). GLSL/shaders are absent.
+  `mask`, `effect` with 6 blend variants where applicable). Arbitrary user GLSL/Cg
+  shaders and raylib `Shader` APIs are absent; the built-in 2D effect pass is exposed
+  through `v2d_effect_draw`.
 - Screen is fixed **960×544** RGBA8 (stride 1024); `SetConfigFlags`/window-state calls
   track flags but resizing/hiding/fullscreen are no-ops logged once. `GetRenderWidth/
   Height` return the active render texture size inside `BeginTextureMode`, else 960×544.
@@ -251,7 +254,7 @@ Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-de
 removals or signature changes) lives in the generated
 [`raylib-compat-ledger.md`](raylib-compat-ledger.md): 515 shared (511 exact signatures,
 4 type-identical with only parameter-name differences), 115 absent, 24 superset helpers,
-29 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
+30 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
@@ -893,7 +896,7 @@ above. Sections follow the header order.
 | `TakeScreenshot` | `void TakeScreenshot(const char *fileName);` |
 | `LoadImageFromScreen` | `Image LoadImageFromScreen(void);` |
 )
-## Native extensions (`include/v2d.h`, 29 functions)
+## Native extensions (`include/v2d.h`, 30 functions)
 
 - `const char * v2d_version(void);`
 - `const char * v2d_build_id(void);`
@@ -924,9 +927,11 @@ above. Sections follow the header order.
 - `void v2d_prof_get_stats(V2dProfStats *out);`
 - `void v2d_prof_log(void);`
 - `void v2d_prof_draw_hud(int x, int y);`
+- `void v2d_effect_draw(Texture2D texture, Rectangle source, Rectangle dest, V2dEffect effect, const V2dEffectParams *params);`
 - Types: `V2dProfSpan` (FRAME, RECORD, SUBMIT, WAIT, AUDIO_MIX, AUDIO_DECODE, INPUT),
   `V2dProfSpanStats` (`samples`, `last_us`, `avg_us`, `min_us`, `max_us`), `V2dProfStats`
-  (`frame`, `enabled`, `span[]`).
+  (`frame`, `enabled`, `span[]`), `V2dEffect` (NONE, SCANLINES, VIGNETTE, CRT,
+  DESATURATE, PIXELATE, COUNT), `V2dEffectParams` (`strength`, `time`).
 
 ### Extension notes
 
@@ -965,6 +970,27 @@ above. Sections follow the header order.
   EndDrawing — a development/profiling aid that adds draw calls, not for timed Grade A
   windows. `V2D_VITAGPROF=ON` (Vita only) is an optional install-yourself vitagprof
   `-pg`/non-ASLR build path.
+- `v2d_effect_draw(texture, source, dest, effect, params)` (S21) — draws `texture`
+  (typically a `RenderTexture2D` scene) through one built-in SceGxm effect fragment
+  pass, with source/dest rectangle semantics matching `DrawTexturePro` (negative
+  source width flips U, negative heights follow `DrawTexturePro`), WHITE tint, current
+  blend mode and painter's order. `params == NULL` uses `{ strength = 1.0f, time = 0.0f }`;
+  `strength` is clamped to `[0,1]` (NaN → 0), `time` is seconds (NaN → 0). Effects at
+  `strength == 0` pass through; `V2D_EFFECT_NONE` is exactly the plain textured quad
+  (full-image identical to `DrawTexturePro` on the same source/dest). Built-ins default
+  look: **SCANLINES** darkens every other source-texel row by `strength*0.35`;
+  **VIGNETTE** radial darkening (`smoothstep(0.20,0.95,2*dot(uv-0.5,uv-0.5))`, up to
+  `strength*0.80`); **CRT** barrel warp + scanlines (`strength*0.30`) + horizontal RGB
+  split (`1.5*strength` source texels) + time-driven rolling brightness band
+  (`sin((y + time*0.25)*2π)`, `strength*0.06`) + edge darkening (`strength*0.45`,
+  outside warp black); **DESATURATE** luminance mix `(0.299,0.587,0.114)` by `strength`;
+  **PIXELATE** quantizes UV in source-texel space with block `1 + floor(strength*15)`
+  (1..16 texels, sampled at block texel centres). Invalid handles (`id == 0`, zero
+  size, cubemap) skip the draw with a one-time warning; out-of-range effect kinds warn
+  once and behave as `V2D_EFFECT_NONE`. No allocation, lock or logging on the valid
+  frame path; one recorded full-screen quad at 960×544 measured min/avg 5 µs CPU record
+  call (PCH-1000 fw 3.70, grade D). Single pass only — chain passes with your own
+  render targets if needed. See `docs/api-stability.md` for the frozen extension list.
 
 ## Example suite
 
@@ -978,7 +1004,9 @@ above. Sections follow the header order.
   stream/mixed processors, stats log) `raylib_core_gaps` (S16: hashes/DEFLATE/Base64,
   data-as-code, file text/path helpers, virtual cwd, callbacks, app0/ux0 directory scans,
   modtime, stubs) and `raylib_input_gaps` (S17: input helpers, virtual mouse/cursor,
-  clipboard, gestures, window stubs, live input HUD).
+  clipboard, gestures, window stubs, live input HUD). `raylib_effects` (S21) renders a
+  deterministic 960×544 RT scene and verifies every built-in effect with hardware pixel
+  probes, strength/time sweeps, NONE parity hash and 960×544 screenshots.
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).
