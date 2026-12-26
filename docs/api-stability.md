@@ -1,7 +1,8 @@
 # v2d API stability policy (v2.0)
 
-Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069). Patch releases
-such as v2.0.1 add no public API changes.
+Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069); v2.0.1 is a
+patch with no API changes; v2.1.0 is the first additive minor (transition/grade
+extensions).
 
 This document defines what "public API" means for v2d, how it is versioned, and what
 is intentionally outside the compatibility promise. The goal is that a game or library
@@ -14,9 +15,10 @@ The public surface is exactly the declarations in the two installed headers:
 - `include/raylib.h` — the raylib 6.2 2D subset (539 functions: 515 shared with the
   raylib 6.5-dev baseline + 24 superset helpers), plus raylib 2D types, enums, colours
   and constants it uses.
-- `include/v2d.h` — native extensions (30 functions in v2.0) and their types/enums:
+- `include/v2d.h` — native extensions (32 functions in v2.1) and their types/enums:
   `V2dStats`, `V2dTextureStats`, `V2dMemoryStats`, `V2dSprite`, `V2dAtlas`, `V2dEffect`,
-  `V2dEffectParams`, `V2dProf*`, `V2dInputState`, `V2dAudioStats`.
+  `V2dEffectParams`, `V2dTransition`, `V2dTransitionParams`, `V2dGradeParams`,
+  `V2dProf*`, `V2dInputState`, `V2dAudioStats`.
 
 Everything prefixed `v2d__` (double underscore), all headers under `src/`, internal
 structs, shader sources and CMake internals are **private** and may change in any
@@ -61,7 +63,7 @@ version `01.00`, `sce_sys` assets) is app-owned and unchanged by library updates
 - All 2D functions currently present in `include/raylib.h` (shapes, textures/images,
   render targets, text/fonts, colour/palette, audio sounds/music/streams, input, files,
   timing, core utilities, window stubs) and their documented raylib 6.2 semantics.
-- All 30 native extensions declared in `include/v2d.h`, including:
+- All 32 native extensions declared in `include/v2d.h`, including:
   - lifecycle/stats: `v2d_version`, `v2d_build_id`, `v2d_user_dir`, `v2d_request_close`,
     `v2d_set_vblank_interval`, `v2d_stats`, `v2d_texture_get_stats`,
     `v2d_memory_stats`, `v2d_last_error`, `v2d_screenshot`;
@@ -76,6 +78,11 @@ version `01.00`, `sce_sys` assets) is app-owned and unchanged by library updates
     order, `V2D_EFFECT_NONE` = plain textured quad) are stable. Exact pixel output of
     effect constants may improve in a patch/minor release only when the previous value
     was a defect; defaults are documented in `docs/api.md`.
+  - **S23 additive extensions (v2.1):** `v2d_transition_draw` + `V2dTransition` +
+    `V2dTransitionParams` (NONE, FADE, DISSOLVE, WIPE_LEFT/RIGHT/UP/DOWN) and
+    `v2d_grade_draw` + `V2dGradeParams` (brightness/contrast/saturation). Progress and
+    grade parameter clamping/defaults, WHITE tint, current blend and painter's order
+    are stable v2.x semantics.
 - Compile-out profiling macros (`V2D_PROF_BEGIN/END`) remain safe to call in builds with
   or without `V2D_PROFILING`.
 
@@ -107,7 +114,7 @@ If an API needs to be replaced during v2.x:
 4. Remove or break it only in the next major release, listed in the release notes and
    `docs/design.md` decisions.
 
-There are no deprecated public symbols in v2.0.0.
+There are no deprecated public symbols in v2.1.0.
 
 ## Release checklist for API changes
 

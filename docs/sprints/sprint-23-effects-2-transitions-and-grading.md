@@ -1,6 +1,6 @@
 # Sprint 23 — Effects 2.1: transitions, colour grading and low-res effect path
 
-> Status: planned (2026-12-26) · Depends on: S22 (v2.0.1) · Deliverable: additive
+> Status: done (2026-12-26) · Depends on: S22 (v2.0.1) · Deliverable: additive
 > transition and colour-grade APIs on the existing GXM pipeline, a benchmarked
 > low-resolution CRT path, hardware verification and v2.1.0
 
@@ -214,10 +214,10 @@ v2.0 API:
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S23-T0 | Transition types/API, `transition_f.cg`, `V2D_PROG_TRANSITION`, second texture unit/state/mock/host tests | host/GXM mock green; transitions verified in example/hardware | planned |
-| S23-T1 | Grade API/types, `grade_f.cg`, `V2D_PROG_GRADE`, shader table 7→9, host tests | host 34; GXM mock counts 7/30/37; grade probes pass | planned |
-| S23-T2 | Bench routes 18–22 (low-res CRT, grade, 3 transitions), effects-example transition/grade checks + focused mode, hardware runs | 3-repeat focused medians; PASS + screenshots; clean shutdown | planned |
-| S23-T3 | API docs/ledger/stability, recipe/LL/skill, release notes/D-072/D-073, v2.1.0 | `check_release.sh` green; tag `v2.1` | planned |
+| S23-T0 | Transition types/API, `transition_f.cg`, `V2D_PROG_TRANSITION`, second texture unit/state/mock/host tests | host/GXM mock green; transitions verified in example/hardware | done — 34/34 host, mock 7/30/37, hardware 16/16 V21 PASS (FADE/DISSOLVE/WIPE probes + screenshots) |
+| S23-T1 | Grade API/types, `grade_f.cg`, `V2D_PROG_GRADE`, shader table 7→9, host tests | host 34; GXM mock counts 7/30/37; grade probes pass | done — `grade_f` compiled 400 B; identity/sat0/brightness/contrast probes PASS |
+| S23-T2 | Bench routes 18–22 (low-res CRT, grade, 3 transitions), effects-example transition/grade checks + focused mode, hardware runs | 3-repeat focused medians; PASS + screenshots; clean shutdown | done — 27 default windows; 3-repeat medians low-res CRT 60.2 fps, grade 60.3, transitions 60.2; screenshots 960×544; clean shutdown |
+| S23-T3 | API docs/ledger/stability, recipe/LL/skill, release notes/D-072/D-073, v2.1.0 | `check_release.sh` green; tag `v2.1` | done — docs 571, ledger 515/630 + 32 extensions, 34 tests, 47 VPKs; skill installed; tag `v2.1` |
 
 ## Implementation order
 
@@ -228,19 +228,19 @@ v2.0 API:
 
 ## Exit criteria
 
-- [ ] `v2d_transition_draw` supports NONE/FADE/DISSOLVE/WIPE_LEFT/RIGHT/UP/DOWN with
+- [x] `v2d_transition_draw` supports NONE/FADE/DISSOLVE/WIPE_LEFT/RIGHT/UP/DOWN with
       progress/time, two textures on units 0/1, current blend, painter's order,
       validation/warnings and no frame-path allocation; host/GXM-mock/hardware verified.
-- [ ] `v2d_grade_draw` supports brightness/contrast/saturation with identity defaults,
+- [x] `v2d_grade_draw` supports brightness/contrast/saturation with identity defaults,
       clamping, validation and single-tap shader; host/GXM-mock/hardware verified.
-- [ ] Shader table 9 blobs, 7 program kinds, 37 fragment programs; GXP cache first/hot
+- [x] Shader table 9 blobs, 7 program kinds, 37 fragment programs; GXP cache first/hot
       run behavior unchanged; `check_no_gl.sh` passes.
-- [ ] Bench suite has 27 default route windows including `effect_crt_lowres`, `grade`,
+- [x] Bench suite has 27 default route windows including `effect_crt_lowres`, `grade`,
       and transitions; focused 3-repeat hardware medians recorded; `effect_crt_lowres`
       reaches ~60 fps at default clocks.
-- [ ] `raylib_effects` transition/grade checks + screenshots pass on PCH-1000; focused
+- [x] `raylib_effects` transition/grade checks + screenshots pass on PCH-1000; focused
       build used to stay within console stall window; clean shutdown/no core dumps.
-- [ ] Host 34 tests, docs 571, ledger 515/630 + 32 extensions, 47 VPKs,
+- [x] Host 34 tests, docs 571, ledger 515/630 + 32 extensions, 47 VPKs,
       `check_release.sh` green; API stability/docs/recipe/LL/skill updated; release
       notes v2.1, D-072/D-073, version 2.1.0, annotated tag `v2.1`.
 
@@ -252,6 +252,38 @@ v2.0 API:
   extension test/program count arithmetic.
 - Recipe `gxm-2d-transition-and-grade.md` (and cross-links from the effect recipe).
 - Skill refs updated + installed (diff empty).
+
+## Results (2026-12-26)
+
+- **Implementation detail vs D-072 pin:** the 32-byte `V2dDrawCmd` couldn't hold five
+  transition values; kind is stored in the existing `reserved` byte and `u.trans` holds
+  `{texture, texture2, progress, time}` (16 B). Grade uses `u.grade {texture,
+  brightness, contrast, saturation}`. `V2dDrawCmd` stays 32 bytes (static assert).
+- **Tests:** host 34/34 (`test_transition`, `test_grade`, `test_frame_alloc` includes
+  both with 0 allocations); GXM mock accepts texture index 1 (`texture2_binds`),
+  `uTex2` resource 1, `uTransition`/`uGrade`, fragment table 64; expected counts
+  `vp=2`, `without_blend=7`, `with_blend=30`, `fp=37`.
+  Shader table 9 blobs; first hardware compile `transition_f` 1868 B
+  (`transition_f_E3E6DA39.gxp`), `grade_f` 400 B (`grade_f_40C483F3.gxp`), cached.
+- **V21 example hardware (PCH-1000 fw 3.70, default clocks, build
+  `v2d-824309a-20261226T151304Z`):** focused `-DV2D_EFFECTS_V21_ONLY=ON`
+  `FX SUMMARY pass=16 fail=0`: FADE center `128→(164,104,84)→(200,80,40)`;
+  DISSOLVE mid `to=4050/8160`; WIPE_LEFT `(240,300)=to, (720,300)=from`, WIPE_RIGHT/UP/
+  DOWN correct; grade identity, sat0 red `76,76,76` yellow `226,226,226` bg `90,90,90`,
+  brightness 0.5 center 64/red 128, contrast 1.5 bg `32,80,128`; screenshots
+  `fx_transition_fade/dissolve/wipe.png`, `fx_grade.png` 960×544; clean shutdown, no
+  core dumps.
+- **Bench (focused single-route, routes 18–22 ×3, same build/VPK sha, clean):**
+  `effect_crt_lowres` draw 366 µs/cpu 16,584/wall 16.61/fps 60.2 (draws 1200/verts
+  4200/tex_sw 600); `grade` 7/16,577/16.59/60.3 (600/2100/300); `transition_fade`
+  8/16,577/16.60/60.2 (600/2100/600); `transition_dissolve` 8/16,593/16.61/60.2;
+  `transition_wipe` 8/16,597/16.61/60.2. Default suite now 27 route windows; focused
+  route file accepts 11–22.
+- **Docs/release:** api 571 functions / 32 extensions, ledger 515/630, api-stability
+  v2.1 additive minor, recipe `gxm-2d-transition-and-grade.md`, LL-120..LL-122,
+  hardware/profiling tables, skill installed, release notes v2.1, design D-073,
+  version 2.1.0, `check_release.sh` green, final 2.1.0 focused V21 smoke 16/16 with
+  shader cache hits (build `v2d-824309a-20261226T152010Z`), tag `v2.1`.
 
 ## Notes
 

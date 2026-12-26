@@ -2260,3 +2260,70 @@ entity becomes controllable and clear stale consumed edges at that transition.
 **Evidence:** `galaga-vita/src/entity/Fighter.cpp`, `src/infra/Keyboard.*`,
 `/tmp/s24-galaga-deploy.log`. **Action:** Galaga `Fighter.cpp`, `Keyboard.*`, README,
 recipe `sdl2-to-v2d-port.md`, skill `audio-and-input.md`.
+
+### LL-120 — GXM two-sampler transition pipeline and shader-table growth
+
+S23 adds `transition_f.cg` using two fragment samplers (`uTex : TEXUNIT0` from,
+`uTex2 : TEXUNIT1` to) plus `uTransition`/`uTexSize` default uniforms and
+`grade_f.cg` (single tap, `uGrade`). The GXM pipeline needed a second texture-unit
+state cache (`V2dGfxState.texture2/texture2_epoch`, `v2d__gfx_state_set_texture2`
+calling `sceGxmSetFragmentTexture(ctx, 1, ...)`, counting binds in
+`texture_switches`) and program registration validating `uTex` sampler resource 0 and
+`uTex2` resource 1. The GXM mock had rejected non-zero texture indices; it now accepts
+index 1 with separate bind counters/getters and knows `uTex2`/`uTransition`/`uGrade`,
+and its fragment-program table was enlarged from 32 to 64 entries for 37 programs.
+Shader table `V2D_SHADER_COUNT 7→9`, program kinds 5→7 (TRANSITION/GRADE), fragment
+programs 25→37 (1 clear + 6 texture kinds × 6 blends). The 32-byte `V2dDrawCmd` had
+no room for five transition fields, so the transition kind lives in the existing
+`reserved` byte while `u.trans` holds `{texture, texture2, progress, time}` (still 16
+bytes; static assert holds); grade uses `u.grade {texture, brightness, contrast,
+saturation}`. Host tests grew 32→34 (`test_transition`, `test_grade`) and GXM mock
+expects `without_blend=7`, `with_blend=30`, `fp_count=37`. On hardware the new shaders
+compiled first try: `transition_f` 1868 bytes
+(`transition_f_E3E6DA39.gxp`), `grade_f` 400 bytes (`grade_f_40C483F3.gxp`), cached
+and re-used. **Lesson:** count bytes before adding a command variant; reuse an unused
+header byte before growing the command; extend the mock's capacity alongside new
+programs; validate sampler resource indices 0/1 explicitly. **Evidence:**
+`/tmp/s23-fxv21-run.log`, host `ctest` 34/34, `test_gxm_mock`. **Action:**
+`src/core/v2d_batch.*`, `src/core/v2d_draw.c`, `src/gfx/vita/*`, mock/tests, recipe.
+
+### LL-121 — Transition/grade math and hardware pixel probes
+
+`examples/raylib_effects` focused `-DV2D_EFFECTS_V21_ONLY=ON` run (PCH-1000 fw 3.70,
+default clocks, build `v2d-824309a-20261226T151304Z`) passed **16/16** checks and saved
+4 screenshots (`fx_transition_fade/dissolve/wipe.png`, `fx_grade.png`):
+FADE start center `(128,128,128)`, mid `(164,104,84)` (expected half of 128→200/80/40),
+end `(200,80,40)`; DISSOLVE start/end exact and mid count `to=4050/8160` (~49.6% of
+sampled pixels); WIPE_LEFT mid `(240,300)=(200,80,40)` `(720,300)=(64,96,128)`,
+WIPE_RIGHT opposite, WIPE_UP/DOWN top/bottom swapped correctly; grade identity
+matches the scene, saturation 0 gives red `(76,76,76)`, yellow `(226,226,226)`,
+background `(90,90,90)`; brightness 0.5 gives center 64 and red 128; contrast 1.5
+gives background `(32,80,128)` and keeps center 128. Soft wipe edges (`±0.01` UV) and
+explicit `progress<=0/>=1` branches keep 0/1 exact; deterministic dissolve hashes
+source texels (`floor(uv*uTexSize)`) so the mask is repeatable. **Lesson:** verify
+transition math at 0, 0.5 and 1 with flat proxy textures and scan-count for
+dissolve; grade probes against known flat colours; keep a focused build for short
+hardware runs. **Evidence:** `/tmp/s23-fx/v21-run.log`, `/tmp/s23-fx/fx_*.png`.
+**Action:** `transition_f.cg`, `grade_f.cg`, `raylib_effects` V21 checks, recipe.
+
+### LL-122 — S23 fill cost: low-res CRT, grade and transitions fit 60 fps
+
+Focused single-route bench (`-DBENCH_EFFECT_ONLY=ON`, routes 18–22 via
+`bench_route.txt`, warm-up 0, 300 measured frames, capped 1 vblank, PCH-1000 fw 3.70,
+default clocks 333/222/111/111, same VPK sha256, build `v2d-824309a-20261226T151304Z`,
+3 clean repeats each; logs `/tmp/v2d-bench/s23-effects-focused/run-{1,2,3}.log`):
+- `effect_crt_lowres` (480×272 CRT target + 2× point blit): `draw_avg_us=366 µs`,
+  `cpu_avg_us=16,584`, `wall_avg_ms=16.61`, `fps=60.2`, draws 1,200/vertices 4,200/
+  `tex_sw=600`/`prog_sw=1,200` — restores the 60 fps CRT path in the standard benchmark
+  (vs full-screen `effect_crt` 24.28 ms/41.2 fps in S22), matching the Galaga port fix;
+- `grade`: `draw_avg_us=7`, `cpu_avg_us=16,577`, `wall=16.59`, `fps=60.3`;
+- `transition_fade/dissolve/wipe`: `draw_avg_us=8` each, `cpu_avg_us=16,577/16,593/
+  16,597`, `wall=16.60/16.61/16.61`, `fps=60.2`, draws 600/vertices 2,100,
+  `tex_sw=600` (2 texture-unit binds/frame), `prog_sw=600`.
+Default bench suite is now **27 route windows** (15 base + 7 effect + 5 S23); focused
+mode accepts routes 11–22. **Lesson:** measure a new full-screen shader route on its
+own (focused mode) and compare against the 16.67 ms budget; two-texture transitions
+cost one extra texture switch per frame but remain single-tap; low-res target is the
+right pattern for 3-tap effects on scaled canvases. **Evidence:**
+`/tmp/s23-focused-report.txt`, `/tmp/v2d-bench/s23-effects-focused/`. **Action:**
+`bench_suite`, `hardware.md`, `profiling-and-benchmarking.md`, recipe.

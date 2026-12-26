@@ -16,7 +16,9 @@ typedef enum V2dProgramKind {
     V2D_PROG_RGBA = 2,
     V2D_PROG_MASK = 3,
     V2D_PROG_EFFECT = 4,
-    V2D_PROG_COUNT = 5
+    V2D_PROG_TRANSITION = 5,
+    V2D_PROG_GRADE = 6,
+    V2D_PROG_COUNT = 7
 } V2dProgramKind;
 
 typedef enum V2dBlendMode {
@@ -63,6 +65,18 @@ typedef struct V2dDrawCmd {
             float strength;
             float time;
         } run;
+        struct {
+            uint32_t texture;
+            uint32_t texture2;
+            float progress;
+            float time;
+        } trans;
+        struct {
+            uint32_t texture;
+            float brightness;
+            float contrast;
+            float saturation;
+        } grade;
     } u;
 } V2dDrawCmd;
 
@@ -74,9 +88,16 @@ typedef struct V2dBatch {
     uint8_t program;
     uint8_t blend;
     uint32_t texture;
+    uint32_t texture2;
     uint32_t effect;
     float effect_strength;
     float effect_time;
+    uint32_t transition;
+    float transition_progress;
+    float transition_time;
+    float grade_brightness;
+    float grade_contrast;
+    float grade_saturation;
     uint8_t run_open;
     uint32_t run_first_vertex;
     uint32_t run_quads;
@@ -97,7 +118,10 @@ void v2d_batch_reset(V2dBatch *b);
 void v2d_batch_new_scene(V2dBatch *b, int width, int height);
 void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend);
 void v2d_batch_set_texture(V2dBatch *b, uint32_t texture);
+void v2d_batch_set_texture2(V2dBatch *b, uint32_t texture2);
 void v2d_batch_set_effect(V2dBatch *b, uint32_t effect, float strength, float time);
+void v2d_batch_set_transition(V2dBatch *b, uint32_t transition, float progress, float time);
+void v2d_batch_set_grade(V2dBatch *b, float brightness, float contrast, float saturation);
 int v2d_batch_add_quad(V2dBatch *b, float x, float y, float w, float h, uint32_t rgba);
 int v2d_batch_add_quad_verts(V2dBatch *b, const V2dBatchVert v[4]);
 int v2d_batch_add_triangle_verts(V2dBatch *b, const V2dBatchVert v[3]);

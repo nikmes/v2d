@@ -1,0 +1,20 @@
+/* v2d colour-grade fragment program: single-tap brightness/contrast/saturation.
+ * uGrade = (brightness, contrast, saturation, unused); identity = (1, 1, 1, 0). */
+half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,
+           uniform sampler2D uTex : TEXUNIT0,
+           uniform float4 uGrade) : COLOR
+{
+    half4 c = (half4)tex2D(uTex, vUV);
+    float3 rgb = (float3)c.rgb;
+    float brightness = uGrade.x;
+    float contrast = uGrade.y;
+    float saturation = uGrade.z;
+
+    rgb = (rgb - float3(0.5, 0.5, 0.5)) * contrast + float3(0.5, 0.5, 0.5);
+    rgb = rgb * brightness;
+    float luma = dot(rgb, float3(0.299, 0.587, 0.114));
+    rgb = lerp(float3(luma, luma, luma), rgb, saturation);
+
+    c = half4((half3)rgb, c.a);
+    return c * vColor;
+}

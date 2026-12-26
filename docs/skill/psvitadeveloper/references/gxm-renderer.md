@@ -166,3 +166,31 @@
 - This needs no new API (`LoadRenderTexture` + `BeginTextureMode` + `v2d_effect_draw`);
   document it as the standard pattern for multi-tap effects on a fractional/small
   canvas. `[practice]`
+
+## Two-sampler transitions and colour grading (S23, measured on PCH-1000 fw 3.70)
+
+- A second fragment sampler needs a second texture-unit state entry:
+  `V2dGfxState.texture2/texture2_epoch`, `sceGxmSetFragmentTexture(ctx, 1, texture)`,
+  counted in texture switches; validate `uTex` sampler resource 0 and `uTex2` resource
+  1 when registering the program, and extend the GXM mock to accept index 1 with its
+  own bind count. `uTex`/`uTex2`/`uTransition`/`uTexSize` compiled first try:
+  `transition_f` 1868 B and `grade_f` 400 B GXP, cached and re-used. `[measured: S23]`
+- The 32-byte `V2dDrawCmd` has room for 4 values per union member; transitions need
+  kind + 2 textures + progress + time, so keep the kind in the existing `reserved`
+  byte and put `{texture, texture2, progress, time}` in the union (grade uses
+  `{texture, brightness, contrast, saturation}`). Growing the command would break the
+  S21/S22 layout/invariants. `[practice]`
+- Transition shader formulas: FADE `lerp(from,to,progress)`; DISSOLVE deterministic
+  `hash(floor(uv*uTexSize))` threshold with exact 0/1 branches; WIPE directions with
+  `±0.01` soft edge and exact 0/1 clamping; mix premultiplied RGB/alpha and apply
+  `vColor` once. Grade: contrast around 0.5, brightness multiply, luma saturation
+  `(0.299,0.587,0.114)`; identity defaults `(1,1,1)`, clamp `[0,2]`, NaN→1. Hardware
+  V21 probes: FADE `(128,128,128)→(164,104,84)→(200,80,40)`; dissolve mid
+  `4050/8160`; WIPE_LEFT probes `(240,300)=to`, `(720,300)=from`; grade sat0 red
+  `(76,76,76)` yellow `(226,226,226)` bg `(90,90,90)`, brightness 0.5 center 64/red
+  128, contrast 1.5 bg `(32,80,128)`. `[measured: S23]`
+- Fill cost (focused routes 18–22, 300 frames, 3 repeats, default clocks): low-res
+  480×272 CRT target + 2× blit `60.2 fps` (`wall` 16.61 ms, `draw` 366 µs incl. RT
+  switch, 1,200 draws/4,200 verts); grade `60.3 fps`; transitions `60.2 fps` each
+  (`draw` 8 µs, `tex_sw` 600 = 2 unit binds/frame). Full-screen CRT remains ~24 ms;
+  use the low-res target pattern for scaled canvases. `[measured: S23]`

@@ -279,3 +279,18 @@
   hardware; a frame-time-only benchmark route does not prove composition. An opt-in
   chain-only compile switch runs this check alone when a full multi-screenshot sweep
   exceeds the console's stall window. `[measured: v2d S22 raylib_effects chain]`
+
+## Additive transition/grade tests and mock growth (S23)
+
+- Host tests now 34 (`test_transition`, `test_grade`; `test_frame_alloc` covers both
+  with 0 allocations). `test_gxm_mock` expects `vp_count=2`, `without_blend=7`,
+  `with_blend=30`, `fp_count=37` (1 clear + 6 program kinds × 6 blends) and checks
+  unit-1 texture binding caching, `uTransition {kind,progress,time,0}`, `uTexSize`,
+  `uGrade {b,c,s,0}` and the effect/chain/transition/grade submit paths. Enlarge the
+  mock fragment-program table (32→64) when adding programs or later programs fail
+  `gxm_mock_fp_blend` lookups. `[measured: v2d S23, 34/34]`
+- Focused `raylib_effects -DV2D_EFFECTS_V21_ONLY=ON` verifies transitions and grade in
+  a short hardware run: **16/16 PASS** (FADE/DISSOLVE/WIPE probes, grade identity/
+  saturation/brightness/contrast), 4 screenshots 960×544, clean shutdown, no core
+  dumps. Keep focused modes for the console stall state; the default example compiles
+  all sections. `[measured: S23]`

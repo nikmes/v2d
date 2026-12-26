@@ -3,7 +3,7 @@
 #include <string.h>
 
 static SceGxmShaderPatcher *s_patcher;
-static SceGxmShaderPatcherId s_ids[7]; /* quad_v, solid_f, clear_v, clear_f, rgba_f, mask_f, effect_f */
+static SceGxmShaderPatcherId s_ids[9]; /* quad_v, solid_f, clear_v, clear_f, rgba_f, mask_f, effect_f, transition_f, grade_f */
 static V2dGfxProgram s_programs[V2D_PROG_COUNT][V2D_BLEND_COUNT];
 static SceGxmVertexProgram *s_clear_vp;
 static SceGxmVertexProgram *s_quad_vp;
@@ -124,7 +124,8 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     s_patcher = patcher;
 
     if (!shaders->quad_v || !shaders->solid_f || !shaders->clear_v || !shaders->clear_f ||
-        !shaders->rgba_f || !shaders->mask_f || !shaders->effect_f) {
+        !shaders->rgba_f || !shaders->mask_f || !shaders->effect_f ||
+        !shaders->transition_f || !shaders->grade_f) {
         v2d__gfx_log("gfx: incomplete shader set");
         return -1;
     }
@@ -136,6 +137,8 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
     if (register_program(patcher, shaders->rgba_f, &s_ids[4]) < 0) goto fail;
     if (register_program(patcher, shaders->mask_f, &s_ids[5]) < 0) goto fail;
     if (register_program(patcher, shaders->effect_f, &s_ids[6]) < 0) goto fail;
+    if (register_program(patcher, shaders->transition_f, &s_ids[7]) < 0) goto fail;
+    if (register_program(patcher, shaders->grade_f, &s_ids[8]) < 0) goto fail;
 
     /* Clear vertex program: aPosition F32x2, stride 8. */
     const SceGxmProgramParameter *clear_pos = sceGxmProgramFindParameterByName(shaders->clear_v, "aPosition");
@@ -325,6 +328,94 @@ int v2d__gfx_programs_init(SceGxmShaderPatcher *patcher, const V2dGfxShaderSet *
         s_programs[V2D_PROG_EFFECT][blend].u_tex = u_tex_effect;
         s_programs[V2D_PROG_EFFECT][blend].u_effect = u_effect;
         s_programs[V2D_PROG_EFFECT][blend].u_tex_size = u_tex_size;
+    }
+
+    const SceGxmProgramParameter *u_tex_trans =
+        sceGxmProgramFindParameterByName(shaders->transition_f, "uTex");
+    if (!u_tex_trans) {
+        v2d__gfx_log("gfx: transition_f has no uTex sampler");
+        goto fail;
+    }
+    if (sceGxmProgramParameterGetCategory(u_tex_trans) != SCE_GXM_PARAMETER_CATEGORY_SAMPLER ||
+        sceGxmProgramParameterGetResourceIndex(u_tex_trans) != 0u) {
+        v2d__gfx_log("gfx: transition_f uTex is not sampler index 0 (category %u index %u)",
+                     (unsigned int)sceGxmProgramParameterGetCategory(u_tex_trans),
+                     (unsigned int)sceGxmProgramParameterGetResourceIndex(u_tex_trans));
+        goto fail;
+    }
+    const SceGxmProgramParameter *u_tex2_trans =
+        sceGxmProgramFindParameterByName(shaders->transition_f, "uTex2");
+    if (!u_tex2_trans) {
+        v2d__gfx_log("gfx: transition_f has no uTex2 sampler");
+        goto fail;
+    }
+    if (sceGxmProgramParameterGetCategory(u_tex2_trans) != SCE_GXM_PARAMETER_CATEGORY_SAMPLER ||
+        sceGxmProgramParameterGetResourceIndex(u_tex2_trans) != 1u) {
+        v2d__gfx_log("gfx: transition_f uTex2 is not sampler index 1 (category %u index %u)",
+                     (unsigned int)sceGxmProgramParameterGetCategory(u_tex2_trans),
+                     (unsigned int)sceGxmProgramParameterGetResourceIndex(u_tex2_trans));
+        goto fail;
+    }
+    const SceGxmProgramParameter *u_transition =
+        find_default_uniform(shaders->transition_f, "uTransition");
+    if (!u_transition) goto fail;
+    const SceGxmProgramParameter *u_tex_size_trans =
+        find_default_uniform(shaders->transition_f, "uTexSize");
+    if (!u_tex_size_trans) goto fail;
+
+    for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
+        const SceGxmBlendInfo *bi = k_blend_infos[blend];
+        e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[7],
+                                                     SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                     SCE_GXM_MULTISAMPLE_NONE, bi,
+                                                     shaders->quad_v,
+                                                     &s_programs[V2D_PROG_TRANSITION][blend].fp);
+        if (e < 0) {
+            v2d__gfx_log("gfx: transition CreateFragmentProgram (blend %u) failed 0x%08X",
+                         blend, (unsigned int)e);
+            goto fail;
+        }
+        s_programs[V2D_PROG_TRANSITION][blend].vp = s_quad_vp;
+        s_programs[V2D_PROG_TRANSITION][blend].u_screen = u_screen;
+        s_programs[V2D_PROG_TRANSITION][blend].u_tex = u_tex_trans;
+        s_programs[V2D_PROG_TRANSITION][blend].u_tex2 = u_tex2_trans;
+        s_programs[V2D_PROG_TRANSITION][blend].u_transition = u_transition;
+        s_programs[V2D_PROG_TRANSITION][blend].u_tex_size = u_tex_size_trans;
+    }
+
+    const SceGxmProgramParameter *u_tex_grade =
+        sceGxmProgramFindParameterByName(shaders->grade_f, "uTex");
+    if (!u_tex_grade) {
+        v2d__gfx_log("gfx: grade_f has no uTex sampler");
+        goto fail;
+    }
+    if (sceGxmProgramParameterGetCategory(u_tex_grade) != SCE_GXM_PARAMETER_CATEGORY_SAMPLER ||
+        sceGxmProgramParameterGetResourceIndex(u_tex_grade) != 0u) {
+        v2d__gfx_log("gfx: grade_f uTex is not sampler index 0 (category %u index %u)",
+                     (unsigned int)sceGxmProgramParameterGetCategory(u_tex_grade),
+                     (unsigned int)sceGxmProgramParameterGetResourceIndex(u_tex_grade));
+        goto fail;
+    }
+    const SceGxmProgramParameter *u_grade =
+        find_default_uniform(shaders->grade_f, "uGrade");
+    if (!u_grade) goto fail;
+
+    for (unsigned int blend = 0; blend < V2D_BLEND_COUNT; blend++) {
+        const SceGxmBlendInfo *bi = k_blend_infos[blend];
+        e = sceGxmShaderPatcherCreateFragmentProgram(patcher, s_ids[8],
+                                                     SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                     SCE_GXM_MULTISAMPLE_NONE, bi,
+                                                     shaders->quad_v,
+                                                     &s_programs[V2D_PROG_GRADE][blend].fp);
+        if (e < 0) {
+            v2d__gfx_log("gfx: grade CreateFragmentProgram (blend %u) failed 0x%08X",
+                         blend, (unsigned int)e);
+            goto fail;
+        }
+        s_programs[V2D_PROG_GRADE][blend].vp = s_quad_vp;
+        s_programs[V2D_PROG_GRADE][blend].u_screen = u_screen;
+        s_programs[V2D_PROG_GRADE][blend].u_tex = u_tex_grade;
+        s_programs[V2D_PROG_GRADE][blend].u_grade = u_grade;
     }
 
     s_ready = 1;

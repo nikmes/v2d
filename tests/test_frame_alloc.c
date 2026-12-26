@@ -114,6 +114,10 @@ int main(void)
     tex.id = 0x10001u;
     tex.width = 32;
     tex.height = 32;
+    Texture2D tex2 = { 0 };
+    tex2.id = 0x10002u;
+    tex2.width = 32;
+    tex2.height = 32;
     V2dSprite sprites[8];
     for (int i = 0; i < 8; i++) {
         sprites[i].source = (Rectangle){ 0, 0, 32, 32 };
@@ -139,6 +143,11 @@ int main(void)
         V2dEffectParams fx = { 0.75f, 1.0f };
         v2d_effect_draw(tex, (Rectangle){ 0, 0, 32, 32 }, (Rectangle){ 0, 0, 64, 64 },
                         V2D_EFFECT_CRT, &fx);
+        V2dTransitionParams tp = { 0.5f, 1.0f };
+        v2d_transition_draw(tex, tex2, (Rectangle){ 0, 0, 32, 32 },
+                            (Rectangle){ 0, 0, 64, 64 }, V2D_TRANSITION_FADE, &tp);
+        V2dGradeParams gp = { 1.1f, 1.0f, 0.8f };
+        v2d_grade_draw(tex, (Rectangle){ 0, 0, 32, 32 }, (Rectangle){ 0, 0, 64, 64 }, &gp);
         v2d_text_draw_data(&s_font, "AB", 10.0f, 10.0f, 16.0f, 1.0f, WHITE, V2D_BLEND_ALPHA);
         v2d_batch_set_scissor(&s_batch, 10, 10, 200, 200);
         v2d_batch_clear_scissor(&s_batch);

@@ -111,26 +111,28 @@ timed loop and probe outside the FPS overlay. For audio confirm `xruns=0`, under
 
 ### Step 3 — Collect baseline (Grade A)
 
-`examples/bench_suite` runs clock/pacing probes and 22 routes: bunnymark 1k/5k/10k/20k,
-bunnymark 5k rot=0, shapes 900, primitive-split `shapes_circle` 500 / `shapes_line` 200 /
-`shapes_rrect` 100 / `shapes_tri` 100 (same geometry as `shapes`), text 20 lines, blit
-opaque, blit alpha, full-screen 960×544 effect routes `effect_none` / `effect_scanlines`
-/ `effect_vignette` / `effect_crt` / `effect_desaturate` / `effect_pixelate` and
-`effect_chain` (DESATURATE into a second RT, then CRT to the screen; S22), `audio_mix`
-and `input_queries`. Each window is 60 warm-up + 300 measured frames under
-`SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot `core_load`
-`BENCH load` lines run outside the windows. Suite run time is longer with the effect
-routes (see the S22 sprint log); `bench_run.sh` defaults to a 180 s log poll, so pass
-`--log-wait 240` for the full route set. The runner's Ninja targets are
+`examples/bench_suite` runs clock/pacing probes and 27 route windows: bunnymark
+1k/5k/10k/20k, bunnymark 5k rot=0, shapes 900, primitive-split `shapes_circle` 500 /
+`shapes_line` 200 / `shapes_rrect` 100 / `shapes_tri` 100 (same geometry as `shapes`),
+text 20 lines, blit opaque, blit alpha, full-screen 960×544 effect routes
+`effect_none` / `effect_scanlines` / `effect_vignette` / `effect_crt` /
+`effect_desaturate` / `effect_pixelate`, `effect_chain` (DESATURATE into a second RT,
+then CRT), `effect_crt_lowres` (480×272 CRT target + 2× point blit), `grade`,
+`transition_fade`, `transition_dissolve`, `transition_wipe`, `audio_mix` and
+`input_queries`. Each window is 60 warm-up + 300 measured frames under
+`SetTargetFPS(60)` and logs one `BENCH route=...` line; one-shot `core_load` `BENCH
+load` lines run outside the windows. Suite run time is longer with the effect routes
+(see the S22/S23 sprint logs); `bench_run.sh` defaults to a 180 s log poll, so pass
+`--log-wait 240` (or higher) for the full route set. The runner's Ninja targets are
 `examples/bench_suite/v2d_bench.vpk` and `examples/bench_suite/v2d_bench333.vpk`.
 For focused diagnostics or when the console enters the documented mid-frame
 display/GPU stall state (LL-055), configure a separate build with
-`-DBENCH_EFFECT_ONLY=ON`: the focused binary runs exactly one effect route per launch
-(selected by an optional integer 11–17 in `ux0:data/<TITLE>/bench_route.txt`,
+`-DBENCH_EFFECT_ONLY=ON`: the focused binary runs exactly one route per launch
+(selected by an optional integer 11–22 in `ux0:data/<TITLE>/bench_route.txt`,
 defaulting to 11/effect_none), skips the pacing/load probes, and still uses the same
-60 warm-up + 300 measured frames, route name/count and `BENCH` log format, so the
+300 measured frames (warm-up 0 in focused mode) and `BENCH` log format, so the
 resulting logs can be concatenated into 3-run summaries and parsed by
-`tools/bench_report.py`. The default build keeps all 22 routes.
+`tools/bench_report.py`. The default build keeps all 27 route windows.
 
 1. Install `v2d_bench333.vpk` (default clocks) or `v2d_bench.vpk` (opt-in 444/222/222/166)
    once (`deploy.sh install`, or reuse the already-installed title prefix if the app list
@@ -350,3 +352,14 @@ pixelate` hold 60.2–60.3 fps (`wall` 16.59–16.61 ms, `draw_avg` 7–9 µs); 
 (`cpu_avg` 30,964 µs, `draw_avg` 359 µs, 1,200 draws/4,200 vertices). Report fill
 with `cpu_avg_us`/`wall_avg_ms`/`fps` alongside `draw_avg_us`; a shader pass that
 records in microseconds can still consume several milliseconds of GPU time.
+
+### Measured S23 transition/grade/low-res fill cost (PCH-1000 fw 3.70, default clocks)
+
+Focused single-route route-file runs (18–22, 300 frames, 3 clean repeats, same VPK sha,
+build `v2d-824309a-20261226T151304Z`; details in `docs/hardware.md`, LL-122):
+`effect_crt_lowres` **60.2 fps** (`wall` 16.61 ms, `draw_avg` 366 µs including RT
+switch, draws 1,200/vertices 4,200/tex_sw 600); `grade` **60.3 fps** (`draw` 7 µs,
+draws 600/vertices 2,100/tex_sw 300); `transition_fade/dissolve/wipe`
+**60.2 fps** (`draw` 8 µs, `tex_sw` 600 = two texture-unit binds/frame, draws
+600/vertices 2,100). Low-res CRT restores 60 fps vs S22 full-screen CRT 24.28 ms/41.2
+fps; transitions and grade stay single-tap and fit the 16.67 ms budget.

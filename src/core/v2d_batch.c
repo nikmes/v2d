@@ -46,7 +46,8 @@ uint32_t v2d_batch_color_word(uint32_t rgba)
 static int program_uses_texture(uint8_t program)
 {
     return program == V2D_PROG_RGBA || program == V2D_PROG_MASK ||
-           program == V2D_PROG_EFFECT;
+           program == V2D_PROG_EFFECT || program == V2D_PROG_TRANSITION ||
+           program == V2D_PROG_GRADE;
 }
 
 void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
@@ -60,9 +61,16 @@ void v2d_batch_init(V2dBatch *b, void *vertex_mem, uint32_t vertex_bytes,
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->texture2 = 0u;
     b->effect = 0u;
     b->effect_strength = 0.0f;
     b->effect_time = 0.0f;
+    b->transition = 0u;
+    b->transition_progress = 0.0f;
+    b->transition_time = 0.0f;
+    b->grade_brightness = 0.0f;
+    b->grade_contrast = 0.0f;
+    b->grade_saturation = 0.0f;
     b->cam_c = 1.0f;
     b->cam_s = 0.0f;
 }
@@ -75,9 +83,16 @@ void v2d_batch_new_scene(V2dBatch *b, int width, int height)
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->texture2 = 0u;
     b->effect = 0u;
     b->effect_strength = 0.0f;
     b->effect_time = 0.0f;
+    b->transition = 0u;
+    b->transition_progress = 0.0f;
+    b->transition_time = 0.0f;
+    b->grade_brightness = 0.0f;
+    b->grade_contrast = 0.0f;
+    b->grade_saturation = 0.0f;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -95,9 +110,16 @@ void v2d_batch_reset(V2dBatch *b)
     b->program = V2D_PROG_SOLID;
     b->blend = V2D_BLEND_ALPHA;
     b->texture = 0u;
+    b->texture2 = 0u;
     b->effect = 0u;
     b->effect_strength = 0.0f;
     b->effect_time = 0.0f;
+    b->transition = 0u;
+    b->transition_progress = 0.0f;
+    b->transition_time = 0.0f;
+    b->grade_brightness = 0.0f;
+    b->grade_contrast = 0.0f;
+    b->grade_saturation = 0.0f;
     b->run_open = 0;
     b->run_first_vertex = 0;
     b->run_quads = 0;
@@ -145,6 +167,17 @@ static void batch_close_run(V2dBatch *b)
         cmd->u.run.effect = b->effect;
         cmd->u.run.strength = b->effect_strength;
         cmd->u.run.time = b->effect_time;
+    } else if (b->program == V2D_PROG_TRANSITION) {
+        cmd->reserved = (uint8_t)b->transition;
+        cmd->u.trans.texture = b->texture;
+        cmd->u.trans.texture2 = b->texture2;
+        cmd->u.trans.progress = b->transition_progress;
+        cmd->u.trans.time = b->transition_time;
+    } else if (b->program == V2D_PROG_GRADE) {
+        cmd->u.grade.texture = b->texture;
+        cmd->u.grade.brightness = b->grade_brightness;
+        cmd->u.grade.contrast = b->grade_contrast;
+        cmd->u.grade.saturation = b->grade_saturation;
     }
 
     b->run_open = 0;
@@ -161,16 +194,28 @@ void v2d_batch_set_state(V2dBatch *b, uint8_t program, uint8_t blend)
 {
     if (b->error) return;
     uint32_t texture = program_uses_texture(program) ? b->texture : 0u;
+    uint32_t texture2 = (program == V2D_PROG_TRANSITION) ? b->texture2 : 0u;
     if (b->run_open && b->program == program && b->blend == blend) return;
     batch_close_run(b);
     if (b->error) return;
     b->program = program;
     b->blend = blend;
     b->texture = texture;
+    b->texture2 = texture2;
     if (program != V2D_PROG_EFFECT) {
         b->effect = 0u;
         b->effect_strength = 0.0f;
         b->effect_time = 0.0f;
+    }
+    if (program != V2D_PROG_TRANSITION) {
+        b->transition = 0u;
+        b->transition_progress = 0.0f;
+        b->transition_time = 0.0f;
+    }
+    if (program != V2D_PROG_GRADE) {
+        b->grade_brightness = 0.0f;
+        b->grade_contrast = 0.0f;
+        b->grade_saturation = 0.0f;
     }
 }
 
@@ -192,6 +237,43 @@ void v2d_batch_set_effect(V2dBatch *b, uint32_t effect, float strength, float ti
     b->effect = effect;
     b->effect_strength = strength;
     b->effect_time = time;
+}
+
+void v2d_batch_set_texture2(V2dBatch *b, uint32_t texture2)
+{
+    if (!b || b->error) return;
+    if (b->texture2 == texture2) return;
+    batch_close_run(b);
+    if (b->error) return;
+    b->texture2 = texture2;
+}
+
+void v2d_batch_set_transition(V2dBatch *b, uint32_t transition, float progress, float time)
+{
+    if (!b || b->error) return;
+    if (b->transition == transition && b->transition_progress == progress &&
+        b->transition_time == time) {
+        return;
+    }
+    batch_close_run(b);
+    if (b->error) return;
+    b->transition = transition;
+    b->transition_progress = progress;
+    b->transition_time = time;
+}
+
+void v2d_batch_set_grade(V2dBatch *b, float brightness, float contrast, float saturation)
+{
+    if (!b || b->error) return;
+    if (b->grade_brightness == brightness && b->grade_contrast == contrast &&
+        b->grade_saturation == saturation) {
+        return;
+    }
+    batch_close_run(b);
+    if (b->error) return;
+    b->grade_brightness = brightness;
+    b->grade_contrast = contrast;
+    b->grade_saturation = saturation;
 }
 
 static inline __attribute__((always_inline)) V2dVertex *batch_begin_quad(V2dBatch *b,

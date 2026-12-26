@@ -150,3 +150,22 @@ pass misses vblank (41.2 fps; ~7.6 ms over the 16.67 ms budget). Record cost is
 CRT/chain routes. The same screen-pixel fill cost applies when a 480×272 game RT is
 scaled 2× to 960×544. Full-suite attempts hit the LL-055 display/GPU stall on the test
 console, hence the focused single-route mode (default bench VPK keeps all 22 routes).
+
+## S23 transition/grade/low-res CRT fill cost (PCH-1000 fw 3.70)
+
+Focused `-DBENCH_EFFECT_ONLY=ON` single-route launches (route file 18–22, warm-up 0,
+300 measured frames, capped 1 vblank), default clocks 333/222/111/111, build
+`v2d-824309a-20261226T151304Z`, 3 clean repeats, same VPK sha, clean shutdown:
+
+| Route | draw_avg_us | cpu_avg_us | wall_avg_ms | fps | draws / vertices / tex_sw |
+|---|---:|---:|---:|---:|---|
+| effect_crt_lowres (480×272 RT + 2× blit) | 366 | 16,584 | 16.61 | 60.2 | 1,200 / 4,200 / 600 |
+| grade | 7 | 16,577 | 16.59 | 60.3 | 600 / 2,100 / 300 |
+| transition_fade | 8 | 16,577 | 16.60 | 60.2 | 600 / 2,100 / 600 |
+| transition_dissolve | 8 | 16,593 | 16.61 | 60.2 | 600 / 2,100 / 600 |
+| transition_wipe | 8 | 16,597 | 16.61 | 60.2 | 600 / 2,100 / 600 |
+
+The 480×272 CRT target restores 60 fps vs the S22 full-screen `effect_crt`
+(24.28 ms/41.2 fps). Transitions bind two texture units per frame (tex_sw 600 = 2 per
+frame) but remain single-tap; grade is single-tap. Bench 18 `effect_crt_lowres` records
+366 µs because it includes the RT switch overhead in the record window.

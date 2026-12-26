@@ -15,6 +15,11 @@ extern int v2d__gfx_texture_is_cube(uint32_t handle) __attribute__((weak));
 static int s_effect_cube_warned;
 static int s_effect_invalid_warned;
 static int s_effect_kind_warned;
+static int s_transition_cube_warned;
+static int s_transition_invalid_warned;
+static int s_transition_kind_warned;
+static int s_grade_cube_warned;
+static int s_grade_invalid_warned;
 
 void v2d__draw_set_blend(uint8_t blend)
 {
@@ -163,6 +168,154 @@ void v2d_effect_draw(Texture2D texture, Rectangle source, Rectangle dest,
 
     v2d_batch_set_effect(b, kind, strength, time);
     v2d_batch_set_state(b, V2D_PROG_EFFECT, v2d__blend_state);
+    v2d_batch_set_texture(b, texture.id);
+    v2d_batch_add_quad_fast(b, x, y, x1, y, x, y1, x1, y1, u0, v0, u1, v1, 0xFFFFFFFFu);
+}
+
+static float transition_clamp_progress(float v)
+{
+    if (!(v >= 0.0f)) return 0.0f;
+    if (v > 1.0f) return 1.0f;
+    return v;
+}
+
+static float grade_clamp_value(float v)
+{
+    if (!(v == v)) return 1.0f;
+    if (v < 0.0f) return 0.0f;
+    if (v > 2.0f) return 2.0f;
+    return v;
+}
+
+void v2d_transition_draw(Texture2D from, Texture2D to, Rectangle source, Rectangle dest,
+                         V2dTransition transition, const V2dTransitionParams *params)
+{
+    V2dBatch *b = s_batch;
+    if (!b) return;
+
+    if (v2d__gfx_texture_is_cube &&
+        (v2d__gfx_texture_is_cube(from.id) || v2d__gfx_texture_is_cube(to.id))) {
+        if (!s_transition_cube_warned && TraceLog) {
+            s_transition_cube_warned = 1;
+            TraceLog(LOG_WARNING, "TRANSITION: cubemap textures cannot be used as transition source");
+        }
+        return;
+    }
+    if (from.id == 0u || to.id == 0u || from.width <= 0 || from.height <= 0 ||
+        to.width <= 0 || to.height <= 0) {
+        if (!s_transition_invalid_warned && TraceLog) {
+            s_transition_invalid_warned = 1;
+            TraceLog(LOG_WARNING, "TRANSITION: invalid texture skipped");
+        }
+        return;
+    }
+
+    uint32_t kind = (uint32_t)transition;
+    if (kind >= (uint32_t)V2D_TRANSITION_COUNT) {
+        if (!s_transition_kind_warned && TraceLog) {
+            s_transition_kind_warned = 1;
+            TraceLog(LOG_WARNING, "TRANSITION: unknown transition %u, using V2D_TRANSITION_NONE",
+                     (unsigned int)kind);
+        }
+        kind = V2D_TRANSITION_NONE;
+    }
+    if (kind == V2D_TRANSITION_NONE) {
+        DrawTexturePro(to, source, dest, (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        return;
+    }
+
+    float progress = params ? params->progress : 1.0f;
+    float time = params ? params->time : 0.0f;
+    progress = transition_clamp_progress(progress);
+    if (!(time == time)) time = 0.0f;
+
+    float width = (float)from.width;
+    float height = (float)from.height;
+    int flipX = 0;
+    if (source.width < 0.0f) {
+        flipX = 1;
+        source.width = -source.width;
+    }
+    if (source.height < 0.0f) source.y -= source.height;
+    if (dest.width < 0.0f) dest.width = -dest.width;
+    if (dest.height < 0.0f) dest.height = -dest.height;
+
+    float x = dest.x;
+    float y = dest.y;
+    float x1 = x + dest.width;
+    float y1 = y + dest.height;
+    float u0 = source.x / width;
+    float v0 = source.y / height;
+    float u1 = (source.x + source.width) / width;
+    float v1 = (source.y + source.height) / height;
+    if (flipX) {
+        float tmp = u0;
+        u0 = u1;
+        u1 = tmp;
+    }
+
+    v2d_batch_set_transition(b, kind, progress, time);
+    v2d_batch_set_state(b, V2D_PROG_TRANSITION, v2d__blend_state);
+    v2d_batch_set_texture(b, from.id);
+    v2d_batch_set_texture2(b, to.id);
+    v2d_batch_add_quad_fast(b, x, y, x1, y, x, y1, x1, y1, u0, v0, u1, v1, 0xFFFFFFFFu);
+}
+
+void v2d_grade_draw(Texture2D texture, Rectangle source, Rectangle dest,
+                    const V2dGradeParams *params)
+{
+    V2dBatch *b = s_batch;
+    if (!b) return;
+
+    if (v2d__gfx_texture_is_cube && v2d__gfx_texture_is_cube(texture.id)) {
+        if (!s_grade_cube_warned && TraceLog) {
+            s_grade_cube_warned = 1;
+            TraceLog(LOG_WARNING, "GRADE: cubemap textures cannot be drawn with v2d_grade_draw");
+        }
+        return;
+    }
+    if (texture.id == 0u || texture.width <= 0 || texture.height <= 0) {
+        if (!s_grade_invalid_warned && TraceLog) {
+            s_grade_invalid_warned = 1;
+            TraceLog(LOG_WARNING, "GRADE: invalid texture skipped");
+        }
+        return;
+    }
+
+    float brightness = params ? params->brightness : 1.0f;
+    float contrast = params ? params->contrast : 1.0f;
+    float saturation = params ? params->saturation : 1.0f;
+    brightness = grade_clamp_value(brightness);
+    contrast = grade_clamp_value(contrast);
+    saturation = grade_clamp_value(saturation);
+
+    float width = (float)texture.width;
+    float height = (float)texture.height;
+    int flipX = 0;
+    if (source.width < 0.0f) {
+        flipX = 1;
+        source.width = -source.width;
+    }
+    if (source.height < 0.0f) source.y -= source.height;
+    if (dest.width < 0.0f) dest.width = -dest.width;
+    if (dest.height < 0.0f) dest.height = -dest.height;
+
+    float x = dest.x;
+    float y = dest.y;
+    float x1 = x + dest.width;
+    float y1 = y + dest.height;
+    float u0 = source.x / width;
+    float v0 = source.y / height;
+    float u1 = (source.x + source.width) / width;
+    float v1 = (source.y + source.height) / height;
+    if (flipX) {
+        float tmp = u0;
+        u0 = u1;
+        u1 = tmp;
+    }
+
+    v2d_batch_set_grade(b, brightness, contrast, saturation);
+    v2d_batch_set_state(b, V2D_PROG_GRADE, v2d__blend_state);
     v2d_batch_set_texture(b, texture.id);
     v2d_batch_add_quad_fast(b, x, y, x1, y, x, y1, x1, y1, u0, v0, u1, v1, 0xFFFFFFFFu);
 }

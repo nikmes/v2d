@@ -18,6 +18,8 @@ typedef struct V2dGfxShaderSet {
     const SceGxmProgram *rgba_f;
     const SceGxmProgram *mask_f;
     const SceGxmProgram *effect_f;
+    const SceGxmProgram *transition_f;
+    const SceGxmProgram *grade_f;
 } V2dGfxShaderSet;
 
 typedef struct V2dGfxProgram {
@@ -26,7 +28,10 @@ typedef struct V2dGfxProgram {
     const SceGxmProgramParameter *u_screen;
     const SceGxmProgramParameter *u_clear_color;
     const SceGxmProgramParameter *u_tex;
+    const SceGxmProgramParameter *u_tex2;
     const SceGxmProgramParameter *u_effect;
+    const SceGxmProgramParameter *u_transition;
+    const SceGxmProgramParameter *u_grade;
     const SceGxmProgramParameter *u_tex_size;
 } V2dGfxProgram;
 
@@ -43,6 +48,8 @@ typedef struct V2dGfxState {
     const void *vertex_stream;
     const SceGxmTexture *texture;
     uint32_t texture_epoch;
+    const SceGxmTexture *texture2;
+    uint32_t texture2_epoch;
     int viewport_set;
     int viewport_w;
     int viewport_h;
@@ -82,6 +89,8 @@ int v2d__gfx_state_set_viewport(V2dGfxState *st, SceGxmContext *ctx, int width, 
 int v2d__gfx_state_set_scissor(V2dGfxState *st, int x, int y, int w, int h);
 int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture,
                                uint32_t epoch);
+int v2d__gfx_state_set_texture2(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture,
+                                uint32_t epoch);
 
 /* Submit (v2d_gfx_submit.c) */
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,

@@ -43,9 +43,10 @@ The first run compiles the fixed shader set and caches GXP files in
 ## Conventions and limits
 
 - Rendering is **SceGxm only**; the shader family is fixed (`clear`, `solid`, `rgba`,
-  `mask`, `effect` with 6 blend variants where applicable). Arbitrary user GLSL/Cg
-  shaders and raylib `Shader` APIs are absent; the built-in 2D effect pass is exposed
-  through `v2d_effect_draw`.
+  `mask`, `effect`, `transition`, `grade` with 6 blend variants where applicable).
+  Arbitrary user GLSL/Cg shaders and raylib `Shader` APIs are absent; the built-in 2D
+  effects/transitions/grading are exposed through `v2d_effect_draw`,
+  `v2d_transition_draw` and `v2d_grade_draw`.
 - Screen is fixed **960×544** RGBA8 (stride 1024); `SetConfigFlags`/window-state calls
   track flags but resizing/hiding/fullscreen are no-ops logged once. `GetRenderWidth/
   Height` return the active render texture size inside `BeginTextureMode`, else 960×544.
@@ -254,7 +255,7 @@ Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-de
 removals or signature changes) lives in the generated
 [`raylib-compat-ledger.md`](raylib-compat-ledger.md): 515 shared (511 exact signatures,
 4 type-identical with only parameter-name differences), 115 absent, 24 superset helpers,
-30 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
+32 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
@@ -896,7 +897,7 @@ above. Sections follow the header order.
 | `TakeScreenshot` | `void TakeScreenshot(const char *fileName);` |
 | `LoadImageFromScreen` | `Image LoadImageFromScreen(void);` |
 )
-## Native extensions (`include/v2d.h`, 30 functions)
+## Native extensions (`include/v2d.h`, 32 functions)
 
 - `const char * v2d_version(void);`
 - `const char * v2d_build_id(void);`
@@ -928,10 +929,15 @@ above. Sections follow the header order.
 - `void v2d_prof_log(void);`
 - `void v2d_prof_draw_hud(int x, int y);`
 - `void v2d_effect_draw(Texture2D texture, Rectangle source, Rectangle dest, V2dEffect effect, const V2dEffectParams *params);`
+- `void v2d_transition_draw(Texture2D from, Texture2D to, Rectangle source, Rectangle dest, V2dTransition transition, const V2dTransitionParams *params);`
+- `void v2d_grade_draw(Texture2D texture, Rectangle source, Rectangle dest, const V2dGradeParams *params);`
 - Types: `V2dProfSpan` (FRAME, RECORD, SUBMIT, WAIT, AUDIO_MIX, AUDIO_DECODE, INPUT),
   `V2dProfSpanStats` (`samples`, `last_us`, `avg_us`, `min_us`, `max_us`), `V2dProfStats`
   (`frame`, `enabled`, `span[]`), `V2dEffect` (NONE, SCANLINES, VIGNETTE, CRT,
-  DESATURATE, PIXELATE, COUNT), `V2dEffectParams` (`strength`, `time`).
+  DESATURATE, PIXELATE, COUNT), `V2dEffectParams` (`strength`, `time`), `V2dTransition`
+  (NONE, FADE, DISSOLVE, WIPE_LEFT, WIPE_RIGHT, WIPE_UP, WIPE_DOWN, COUNT),
+  `V2dTransitionParams` (`progress`, `time`), `V2dGradeParams` (`brightness`, `contrast`,
+  `saturation`).
 
 ### Extension notes
 
@@ -970,6 +976,24 @@ above. Sections follow the header order.
   EndDrawing — a development/profiling aid that adds draw calls, not for timed Grade A
   windows. `V2D_VITAGPROF=ON` (Vita only) is an optional install-yourself vitagprof
   `-pg`/non-ASLR build path.
+- `v2d_transition_draw(from, to, source, dest, transition, params)` (S23) — draws a
+  two-texture transition between `from` (unit 0) and `to` (unit 1) using the same
+  source/dest flip rules and WHITE tint/current blend/painter order as
+  `v2d_effect_draw`. `params == NULL` → `{ progress = 1.0f, time = 0.0f }`; progress
+  clamped `[0,1]` (NaN → 0), time NaN → 0. `V2D_TRANSITION_NONE` draws the plain `to`
+  image; unknown kinds warn once and act as NONE. FADE cross-fades; DISSOLVE uses a
+  deterministic per-source-texel hash threshold; WIPE_LEFT/RIGHT/UP/DOWN reveal `to`
+  left/right/above/below the progress edge with a 0.01 UV soft edge (progress 0 = all
+  `from`, 1 = all `to`). Both handles must be valid (invalid/zero-size/cubemap skips
+  with one-time warning). Single pass; no frame-path alloc/lock/log.
+- `v2d_grade_draw(texture, source, dest, params)` (S23) — single-tap colour grading:
+  `params == NULL` → identity `{1,1,1}`; brightness/contrast/saturation each clamped
+  `[0,2]` (NaN → 1); contrast pivots around 0.5, brightness multiplies, saturation
+  mixes against luma `(0.299,0.587,0.114)`; alpha preserved, result multiplied by
+  WHITE tint; current blend/painter order; invalid/cube skip with one-time warning; no
+  frame-path alloc/lock/log. The low-resolution CRT pattern (render 3-tap effect to a
+  480×272 RT then 2× point blit) remains a porting pattern using existing APIs; see
+  `docs/recipes/gxm-2d-effect-shader.md` and the `effect_crt_lowres` bench route.
 - `v2d_effect_draw(texture, source, dest, effect, params)` (S21) — draws `texture`
   (typically a `RenderTexture2D` scene) through one built-in SceGxm effect fragment
   pass, with source/dest rectangle semantics matching `DrawTexturePro` (negative
@@ -1004,9 +1028,11 @@ above. Sections follow the header order.
   stream/mixed processors, stats log) `raylib_core_gaps` (S16: hashes/DEFLATE/Base64,
   data-as-code, file text/path helpers, virtual cwd, callbacks, app0/ux0 directory scans,
   modtime, stubs) and `raylib_input_gaps` (S17: input helpers, virtual mouse/cursor,
-  clipboard, gestures, window stubs, live input HUD). `raylib_effects` (S21) renders a
-  deterministic 960×544 RT scene and verifies every built-in effect with hardware pixel
-  probes, strength/time sweeps, NONE parity hash and 960×544 screenshots.
+  clipboard, gestures, window stubs, live input HUD). `raylib_effects` (S21/S23) renders
+  deterministic 960×544 RT scenes and verifies every built-in effect with hardware pixel
+  probes, strength/time sweeps, NONE parity hash, chained passes, transitions
+  (FADE/DISSOLVE/WIPE_*), colour grading and 960×544 screenshots; focused compile-time
+  options (`V2D_EFFECTS_CHAIN_ONLY`, `V2D_EFFECTS_V21_ONLY`) isolate short hardware runs.
 - Earlier examples cover shapes, camera, scissor, textures/sprites, render targets,
   blend modes, text/fonts, input and audio (WAV sounds, OGG/MP3/QOA/WAV music, 300 s
   soak).

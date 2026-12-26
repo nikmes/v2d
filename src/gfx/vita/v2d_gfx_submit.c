@@ -69,6 +69,82 @@ static void submit_effect_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfx
     }
 }
 
+static void submit_transition_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxProgram *p,
+                                   const float u_screen[4], const void *stream,
+                                   const void *index_data, uint32_t index_count, uint32_t vertices,
+                                   const V2dDrawCmd *c, const V2dGfxTexture *t,
+                                   const V2dGfxTexture *t2, V2dGfxStats *stats)
+{
+    if (!p || !t || !t2) return;
+    if (v2d__gfx_state_set_program(st, ctx, p) < 0) return;
+
+    void *vub = NULL;
+    if (sceGxmReserveVertexDefaultUniformBuffer(ctx, &vub) >= 0 && vub && p->u_screen) {
+        sceGxmSetUniformDataF(vub, p->u_screen, 0, 4, u_screen);
+    }
+    void *fub = NULL;
+    if (sceGxmReserveFragmentDefaultUniformBuffer(ctx, &fub) >= 0 && fub) {
+        if (p->u_transition) {
+            const float u_transition[4] = {
+                (float)c->reserved,
+                c->u.trans.progress,
+                c->u.trans.time,
+                0.0f,
+            };
+            sceGxmSetUniformDataF(fub, p->u_transition, 0, 4, u_transition);
+        }
+        if (p->u_tex_size) {
+            const float u_tex_size[4] = {
+                (float)t->width,
+                (float)t->height,
+                0.0f,
+                0.0f,
+            };
+            sceGxmSetUniformDataF(fub, p->u_tex_size, 0, 4, u_tex_size);
+        }
+    }
+    if (v2d__gfx_state_set_stream(st, ctx, stream) < 0) return;
+
+    int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
+                       index_data, index_count);
+    if (e >= 0 && stats) {
+        stats->draw_calls++;
+        stats->vertices += vertices;
+    }
+}
+
+static void submit_grade_draw(SceGxmContext *ctx, V2dGfxState *st, const V2dGfxProgram *p,
+                              const float u_screen[4], const void *stream, const void *index_data,
+                              uint32_t index_count, uint32_t vertices, const V2dDrawCmd *c,
+                              V2dGfxStats *stats)
+{
+    if (!p) return;
+    if (v2d__gfx_state_set_program(st, ctx, p) < 0) return;
+
+    void *vub = NULL;
+    if (sceGxmReserveVertexDefaultUniformBuffer(ctx, &vub) >= 0 && vub && p->u_screen) {
+        sceGxmSetUniformDataF(vub, p->u_screen, 0, 4, u_screen);
+    }
+    void *fub = NULL;
+    if (sceGxmReserveFragmentDefaultUniformBuffer(ctx, &fub) >= 0 && fub && p->u_grade) {
+        const float u_grade[4] = {
+            c->u.grade.brightness,
+            c->u.grade.contrast,
+            c->u.grade.saturation,
+            0.0f,
+        };
+        sceGxmSetUniformDataF(fub, p->u_grade, 0, 4, u_grade);
+    }
+    if (v2d__gfx_state_set_stream(st, ctx, stream) < 0) return;
+
+    int e = sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16,
+                       index_data, index_count);
+    if (e >= 0 && stats) {
+        stats->draw_calls++;
+        stats->vertices += vertices;
+    }
+}
+
 void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_base,
                      const V2dDrawCmd *cmds, uint32_t cmd_count, const void *static_ib,
                      const void *clear_verts, const void *clear_indices,
@@ -108,25 +184,52 @@ void v2d__gfx_submit(SceGxmContext *ctx, V2dGfxState *st, const void *vertex_bas
             }
         } else if (c->kind == V2D_CMD_RUN) {
             const V2dGfxTexture *t = NULL;
+            const V2dGfxTexture *t2 = NULL;
+            uint32_t primary = 0u;
             if (c->program == V2D_PROG_RGBA || c->program == V2D_PROG_MASK ||
-                c->program == V2D_PROG_EFFECT) {
-                t = v2d__gfx_texture_lookup(c->u.run.texture);
+                c->program == V2D_PROG_EFFECT || c->program == V2D_PROG_GRADE ||
+                c->program == V2D_PROG_TRANSITION) {
+                if (c->program == V2D_PROG_TRANSITION) primary = c->u.trans.texture;
+                else if (c->program == V2D_PROG_GRADE) primary = c->u.grade.texture;
+                else primary = c->u.run.texture;
+                t = v2d__gfx_texture_lookup(primary);
                 if (!t) {
-                    if (stats && stats->stale_texture_logged != c->u.run.texture) {
-                        stats->stale_texture_logged = c->u.run.texture;
+                    if (stats && stats->stale_texture_logged != primary) {
+                        stats->stale_texture_logged = primary;
                         v2d__gfx_log("gfx: draw with stale texture handle 0x%08X skipped",
-                                     (unsigned int)c->u.run.texture);
+                                     (unsigned int)primary);
                     }
                     continue;
                 }
+                if (c->program == V2D_PROG_TRANSITION) {
+                    t2 = v2d__gfx_texture_lookup(c->u.trans.texture2);
+                    if (!t2) {
+                        if (stats && stats->stale_texture_logged != c->u.trans.texture2) {
+                            stats->stale_texture_logged = c->u.trans.texture2;
+                            v2d__gfx_log("gfx: draw with stale texture handle 0x%08X skipped",
+                                         (unsigned int)c->u.trans.texture2);
+                        }
+                        continue;
+                    }
+                }
                 int te = v2d__gfx_state_set_texture(st, ctx, &t->tex, t->epoch);
                 if (te < 0) continue;
+                if (t2) {
+                    int te2 = v2d__gfx_state_set_texture2(st, ctx, &t2->tex, t2->epoch);
+                    if (te2 < 0) continue;
+                }
             }
             const V2dGfxProgram *p = v2d__gfx_program_get(c->program, c->blend);
             const V2dVertex *v = (const V2dVertex *)vertex_base + c->first_vertex;
             if (c->program == V2D_PROG_EFFECT) {
                 submit_effect_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
                                    c->vertex_count, c, t, stats);
+            } else if (c->program == V2D_PROG_TRANSITION) {
+                submit_transition_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
+                                       c->vertex_count, c, t, t2, stats);
+            } else if (c->program == V2D_PROG_GRADE) {
+                submit_grade_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
+                                  c->vertex_count, c, stats);
             } else {
                 submit_solid_draw(ctx, st, p, u_screen, v, static_ib, c->quad_count * 6u,
                                   c->vertex_count, stats);

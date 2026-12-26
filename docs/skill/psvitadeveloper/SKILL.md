@@ -605,3 +605,22 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   to a fresh press edge (and never consume a rejected edge); enable fire when the ship
   becomes controllable, reset stale consumed edges, and keep R1/R2 hold on the
   pressure-based repeat interval. `[measured: Galaga Vita, LL-119]`
+
+## Effects 2.1: transitions, grading and low-res CRT bench (from v2d Sprint 23)
+
+- Two-sampler transitions: `uTex : TEXUNIT0`, `uTex2 : TEXUNIT1`, validate sampler
+  resource indices 0/1, add a unit-1 texture state cache (`sceGxmSetFragmentTexture(ctx,
+  1, ...)`) + mock support/counters, and use the command `reserved` byte for the
+  transition kind to keep the 32-byte `V2dDrawCmd` (union holds texture, texture2,
+  progress, time). Grade reuses a single tap with `{brightness, contrast, saturation}`.
+  `transition_f` compiled 1868 B, `grade_f` 400 B first try. `[measured: v2d S23]`
+- Transition math: FADE lerp; DISSOLVE deterministic source-texel hash with exact 0/1;
+  WIPE directions with ±0.01 soft edge clamped at 0/1; grade contrast around 0.5,
+  brightness multiply, luma saturation. Verify at 0/0.5/1 with flat proxy textures and
+  known-colour probes; V21 focused hardware run passed 16/16 with 4 screenshots.
+  `[measured: fw 3.70]`
+- Low-res CRT target benchmark: 480×272 CRT pass + 2× point blit holds 60.2 fps
+  (`wall` 16.61 ms, `draw` 366 µs incl. RT switch) vs full-screen CRT 24.28 ms/41.2
+  fps; grade 60.3 fps; transitions 60.2 fps with two texture binds/frame. Default
+  bench suite is 27 route windows; focused single-route mode accepts 11–22.
+  `[measured: v2d S23]`

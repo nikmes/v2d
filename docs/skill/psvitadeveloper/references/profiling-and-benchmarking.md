@@ -140,3 +140,13 @@
   concatenate per-route logs into run-1/2/3 logs for the existing report tool; the
   report conditions (frames/capped/clocks/hud/profiling) remain identical.
   `[measured: v2d S22, 21 single-route launches clean]`
+
+## S23 effect routes: low-res CRT, grade and transitions
+
+- Default `bench_suite` now has 27 route windows; focused `-DBENCH_EFFECT_ONLY=ON`
+  accepts routes 11–22 via `bench_route.txt` (300 frames, warm-up 0). PCH-1000 fw 3.70,
+  default clocks, 3 repeats: `effect_crt_lowres` (480×272 CRT RT + 2× point blit)
+  `60.2 fps`, `wall=16.61 ms`, `draw=366 µs` (includes RT switch), 1,200 draws/4,200
+  vertices; `grade` `60.3 fps`, `draw=7 µs`; `transition_fade/dissolve/wipe` `60.2 fps`,
+  `draw=8 µs`, `tex_sw=600` (2 binds/frame). The low-res target restores 60 fps vs the
+  S22 full-screen CRT 24.28 ms/41.2 fps. `[measured: v2d S23]`

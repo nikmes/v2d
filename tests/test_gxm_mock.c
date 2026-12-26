@@ -29,6 +29,8 @@ static const uint32_t g_clear_f[4] = { 13, 14, 15, 16 };
 static const uint32_t g_rgba_f[4] = { 17, 18, 19, 20 };
 static const uint32_t g_mask_f[4] = { 21, 22, 23, 24 };
 static const uint32_t g_effect_f[4] = { 25, 26, 27, 28 };
+static const uint32_t g_transition_f[4] = { 29, 30, 31, 32 };
+static const uint32_t g_grade_f[4] = { 33, 34, 35, 36 };
 
 static int s_free_hooks;
 static void texture_free_hook(void *ctx, void *data, int pool, uint32_t slot)
@@ -68,14 +70,16 @@ int main(void)
         .rgba_f = (const SceGxmProgram *)(const void *)g_rgba_f,
         .mask_f = (const SceGxmProgram *)(const void *)g_mask_f,
         .effect_f = (const SceGxmProgram *)(const void *)g_effect_f,
+        .transition_f = (const SceGxmProgram *)(const void *)g_transition_f,
+        .grade_f = (const SceGxmProgram *)(const void *)g_grade_f,
     };
 
     CHECK(v2d__gfx_programs_init(patcher, &shaders) == 0);
     CHECK(gxm_mock_error_count() == 0);
     CHECK(gxm_mock_vp_count() == 2);
-    CHECK(gxm_mock_fragment_programs_without_blend() == 5);
-    CHECK(gxm_mock_fragment_programs_with_blend() == 20);
-    CHECK(gxm_mock_fp_count() == 25);
+    CHECK(gxm_mock_fragment_programs_without_blend() == 7);
+    CHECK(gxm_mock_fragment_programs_with_blend() == 30);
+    CHECK(gxm_mock_fp_count() == 37);
 
     /* clear VP: stride 8, one F32x2 attribute at offset 0. */
     CHECK(gxm_mock_vp_stride(0) == 8);
@@ -104,8 +108,12 @@ int main(void)
     const V2dGfxProgram *mask_none = v2d__gfx_program_get(V2D_PROG_MASK, V2D_BLEND_NONE);
     const V2dGfxProgram *effect = v2d__gfx_program_get(V2D_PROG_EFFECT, V2D_BLEND_NORMAL);
     const V2dGfxProgram *effect_none = v2d__gfx_program_get(V2D_PROG_EFFECT, V2D_BLEND_NONE);
+    const V2dGfxProgram *trans = v2d__gfx_program_get(V2D_PROG_TRANSITION, V2D_BLEND_NORMAL);
+    const V2dGfxProgram *trans_none = v2d__gfx_program_get(V2D_PROG_TRANSITION, V2D_BLEND_NONE);
+    const V2dGfxProgram *grade = v2d__gfx_program_get(V2D_PROG_GRADE, V2D_BLEND_NORMAL);
+    const V2dGfxProgram *grade_none = v2d__gfx_program_get(V2D_PROG_GRADE, V2D_BLEND_NONE);
     CHECK(solid && solid_none && clear && rgba && rgba_none && mask && mask_none &&
-          effect && effect_none);
+          effect && effect_none && trans && trans_none && grade && grade_none);
     CHECK(solid->u_screen != NULL);
     CHECK(clear->u_clear_color != NULL);
     CHECK(rgba->u_screen != NULL && rgba->u_tex != NULL);
@@ -115,6 +123,13 @@ int main(void)
     CHECK(mask->fp != rgba->fp && mask->fp != solid->fp);
     CHECK(effect->fp != rgba->fp && effect->fp != mask->fp && effect->fp != solid->fp);
     CHECK(effect->u_effect->container == 14 && effect->u_tex_size->container == 14);
+    CHECK(trans->u_screen != NULL && trans->u_tex != NULL && trans->u_tex2 != NULL &&
+          trans->u_transition != NULL && trans->u_tex_size != NULL);
+    CHECK(trans->u_tex->resource == 0 && trans->u_tex2->resource == 1);
+    CHECK(trans->u_transition->container == 14 && trans->u_tex_size->container == 14);
+    CHECK(grade->u_screen != NULL && grade->u_tex != NULL && grade->u_grade != NULL);
+    CHECK(grade->u_grade->container == 14);
+    CHECK(trans->fp != effect->fp && grade->fp != effect->fp && grade->fp != trans->fp);
 
     /* Blend-info mapping per fragment program. */
     {
@@ -143,15 +158,19 @@ int main(void)
             const V2dGfxProgram *pr = v2d__gfx_program_get(V2D_PROG_RGBA, (uint8_t)expect[i].blend);
             const V2dGfxProgram *pm = v2d__gfx_program_get(V2D_PROG_MASK, (uint8_t)expect[i].blend);
             const V2dGfxProgram *pe = v2d__gfx_program_get(V2D_PROG_EFFECT, (uint8_t)expect[i].blend);
-            CHECK(ps && pr && pm && pe);
+            const V2dGfxProgram *pt = v2d__gfx_program_get(V2D_PROG_TRANSITION, (uint8_t)expect[i].blend);
+            const V2dGfxProgram *pg = v2d__gfx_program_get(V2D_PROG_GRADE, (uint8_t)expect[i].blend);
+            CHECK(ps && pr && pm && pe && pt && pg);
             CHECK(ps->fp != pr->fp);
             for (int j = 0; j < i; j++) CHECK(ps->fp != fps[j]);
             fps[i] = ps->fp;
-            for (int which = 0; which < 4; which++) {
+            for (int which = 0; which < 6; which++) {
                 const void *fp = which == 0 ? (const void *)ps->fp
                                             : (which == 1 ? (const void *)pr->fp
                                                           : (which == 2 ? (const void *)pm->fp
-                                                                        : (const void *)pe->fp));
+                                                                        : (which == 3 ? (const void *)pe->fp
+                                                                                      : (which == 4 ? (const void *)pt->fp
+                                                                                                    : (const void *)pg->fp))));
                 int mask = 0, cfunc = 0, afunc = 0, csrc = 0, cdst = 0, asrc = 0, adst = 0;
                 CHECK(gxm_mock_fp_blend(fp, &mask, &cfunc, &afunc, &csrc, &cdst, &asrc, &adst) == 1);
                 CHECK(mask == SCE_GXM_COLOR_MASK_ALL);
@@ -456,6 +475,81 @@ int main(void)
         float es[4];
         CHECK(gxm_mock_last_tex_size_uniform(es));
         CHECK(es[0] == 32.0f && es[1] == 32.0f && es[2] == 0.0f && es[3] == 0.0f);
+    }
+    /* Transition run: two texture units, uTransition/uTexSize, kind in reserved. */
+    {
+        V2dBatch xbatch;
+        v2d_batch_init(&xbatch, m_vmem, sizeof(m_vmem), m_cmem, sizeof(m_cmem), 960, 544);
+        v2d_batch_set_transition(&xbatch, V2D_TRANSITION_FADE, 0.5f, 1.25f);
+        v2d_batch_set_state(&xbatch, V2D_PROG_TRANSITION, V2D_BLEND_NORMAL);
+        v2d_batch_set_texture(&xbatch, th);
+        v2d_batch_set_texture2(&xbatch, a8);
+        CHECK(v2d_batch_add_quad(&xbatch, 10, 20, 40, 30, 0xFFFFFFFFu) == 0);
+        v2d_batch_flush(&xbatch);
+        CHECK(v2d_batch_command_count(&xbatch) == 1u);
+        const V2dDrawCmd *xcmd = v2d_batch_commands(&xbatch);
+        CHECK(xcmd[0].kind == V2D_CMD_RUN && xcmd[0].program == V2D_PROG_TRANSITION);
+        CHECK(xcmd[0].reserved == V2D_TRANSITION_FADE);
+        CHECK(xcmd[0].u.trans.texture == th && xcmd[0].u.trans.texture2 == a8);
+        CHECK(xcmd[0].u.trans.progress == 0.5f && xcmd[0].u.trans.time == 1.25f);
+        int xbinds = gxm_mock_texture_bind_calls();
+        int xbinds2 = gxm_mock_texture2_bind_calls();
+        int xdraws = gxm_mock_draw_count();
+        v2d__gfx_state_reset(&st);
+        v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+        V2dGfxStats xstats;
+        memset(&xstats, 0, sizeof(xstats));
+        v2d__gfx_submit(ctx, &st, m_vmem, xcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, &xstats);
+        CHECK(gxm_mock_error_count() == 0);
+        CHECK(xstats.draw_calls == 1u && xstats.vertices == 4u);
+        CHECK(gxm_mock_draw_count() == xdraws + 1);
+        CHECK(gxm_mock_texture_bind_calls() == xbinds + 1);
+        CHECK(gxm_mock_texture2_bind_calls() == xbinds2 + 1);
+        CHECK(gxm_mock_current_fp() == (const void *)trans->fp);
+        float xu[4];
+        CHECK(gxm_mock_last_transition_uniform(xu));
+        CHECK(xu[0] == 1.0f && xu[1] == 0.5f && xu[2] == 1.25f && xu[3] == 0.0f);
+        float xs[4];
+        CHECK(gxm_mock_last_tex_size_uniform(xs));
+        CHECK(xs[0] == 32.0f && xs[1] == 32.0f && xs[2] == 0.0f && xs[3] == 0.0f);
+        /* Same state re-submit: both texture units stay cached. */
+        v2d__gfx_submit(ctx, &st, m_vmem, xcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, &xstats);
+        CHECK(gxm_mock_texture_bind_calls() == xbinds + 1);
+        CHECK(gxm_mock_texture2_bind_calls() == xbinds2 + 1);
+    }
+    /* Grade run: single texture, uGrade uniform and draw. */
+    {
+        V2dBatch gbatch;
+        v2d_batch_init(&gbatch, m_vmem, sizeof(m_vmem), m_cmem, sizeof(m_cmem), 960, 544);
+        v2d_batch_set_grade(&gbatch, 1.5f, 0.8f, 0.5f);
+        v2d_batch_set_state(&gbatch, V2D_PROG_GRADE, V2D_BLEND_NORMAL);
+        v2d_batch_set_texture(&gbatch, th);
+        CHECK(v2d_batch_add_quad(&gbatch, 10, 20, 40, 30, 0xFFFFFFFFu) == 0);
+        v2d_batch_flush(&gbatch);
+        CHECK(v2d_batch_command_count(&gbatch) == 1u);
+        const V2dDrawCmd *gcmd = v2d_batch_commands(&gbatch);
+        CHECK(gcmd[0].kind == V2D_CMD_RUN && gcmd[0].program == V2D_PROG_GRADE);
+        CHECK(gcmd[0].u.grade.texture == th);
+        CHECK(gcmd[0].u.grade.brightness == 1.5f && gcmd[0].u.grade.contrast == 0.8f &&
+              gcmd[0].u.grade.saturation == 0.5f);
+        int gbinds = gxm_mock_texture_bind_calls();
+        int gdraws = gxm_mock_draw_count();
+        v2d__gfx_state_reset(&st);
+        v2d__gfx_state_apply_scene(&st, ctx, 960, 544);
+        V2dGfxStats gstats;
+        memset(&gstats, 0, sizeof(gstats));
+        v2d__gfx_submit(ctx, &st, m_vmem, gcmd, 1, g_ib, g_clear_geom, g_clear_geom + 64,
+                        960, 544, &gstats);
+        CHECK(gxm_mock_error_count() == 0);
+        CHECK(gstats.draw_calls == 1u && gstats.vertices == 4u);
+        CHECK(gxm_mock_draw_count() == gdraws + 1);
+        CHECK(gxm_mock_texture_bind_calls() == gbinds + 1);
+        CHECK(gxm_mock_current_fp() == (const void *)grade->fp);
+        float gu[4];
+        CHECK(gxm_mock_last_grade_uniform(gu));
+        CHECK(gu[0] == 1.5f && gu[1] == 0.8f && gu[2] == 0.5f && gu[3] == 0.0f);
     }
     /* Alternate A8 variant maps to U8_R000. */
     uint32_t a8b = v2d__gfx_texture_create(a8mem, 64, 64, 1, 0, 2, 0, sizeof(a8mem));

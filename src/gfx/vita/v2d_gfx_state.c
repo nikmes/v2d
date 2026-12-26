@@ -136,3 +136,17 @@ int v2d__gfx_state_set_texture(V2dGfxState *st, SceGxmContext *ctx, const SceGxm
     st->texture_epoch = epoch;
     return 1;
 }
+
+int v2d__gfx_state_set_texture2(V2dGfxState *st, SceGxmContext *ctx, const SceGxmTexture *texture,
+                                uint32_t epoch)
+{
+    if (st->texture2 == texture && st->texture2_epoch == epoch) return 0;
+    if (texture) {
+        int e = sceGxmSetFragmentTexture(ctx, 1, texture);
+        if (e < 0) return e;
+        s_texture_switches++;
+    }
+    st->texture2 = texture;
+    st->texture2_epoch = epoch;
+    return 1;
+}

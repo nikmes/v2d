@@ -7,7 +7,7 @@ extern "C" {
 
 #include "raylib.h"
 
-#define V2D_VERSION_STRING "2.0.1"
+#define V2D_VERSION_STRING "2.1.0"
 
 /* Library version string (e.g. "0.1.0"). */
 const char *v2d_version(void);
@@ -194,6 +194,40 @@ typedef struct V2dEffectParams {
 
 void v2d_effect_draw(Texture2D texture, Rectangle source, Rectangle dest,
                      V2dEffect effect, const V2dEffectParams *params);
+
+/* S23 additive 2D transitions: draw `from` -> `to` through a built-in transition
+ * pass. NONE draws the plain `to` image; params == NULL uses { progress = 1.0f,
+ * time = 0.0f }; progress is clamped to [0,1] (NaN -> 0); current blend and painter
+ * order; both textures must be valid (invalid/cube skips with one-time warning). */
+typedef enum V2dTransition {
+    V2D_TRANSITION_NONE = 0,
+    V2D_TRANSITION_FADE,
+    V2D_TRANSITION_DISSOLVE,
+    V2D_TRANSITION_WIPE_LEFT,   /* `to` left of the progress edge */
+    V2D_TRANSITION_WIPE_RIGHT,  /* `to` right of the progress edge */
+    V2D_TRANSITION_WIPE_UP,     /* `to` above the progress edge (uv.y < progress) */
+    V2D_TRANSITION_WIPE_DOWN,   /* `to` below the progress edge (uv.y > progress) */
+    V2D_TRANSITION_COUNT
+} V2dTransition;
+
+typedef struct V2dTransitionParams {
+    float progress;
+    float time;
+} V2dTransitionParams;
+
+void v2d_transition_draw(Texture2D from, Texture2D to, Rectangle source, Rectangle dest,
+                         V2dTransition transition, const V2dTransitionParams *params);
+
+/* S23 additive colour grading: brightness/contrast/saturation on a texture quad.
+ * params == NULL uses identity {1,1,1}; each value is clamped to [0,2] (NaN -> 1). */
+typedef struct V2dGradeParams {
+    float brightness;
+    float contrast;
+    float saturation;
+} V2dGradeParams;
+
+void v2d_grade_draw(Texture2D texture, Rectangle source, Rectangle dest,
+                    const V2dGradeParams *params);
 
 /* S18 profiling extensions: opt-in spans compiled in only with V2D_PROFILING=1.
  * Calls are safe in any build (zeroed stats / enabled=0 when built without spans). */

@@ -28,6 +28,8 @@ int gxm_mock_last_screen_uniform(float out[4]);
 int gxm_mock_last_clear_uniform(float out[4]);
 int gxm_mock_last_effect_uniform(float out[4]);
 int gxm_mock_last_tex_size_uniform(float out[4]);
+int gxm_mock_last_transition_uniform(float out[4]);
+int gxm_mock_last_grade_uniform(float out[4]);
 
 int gxm_mock_stencil_event_count(void);
 int gxm_mock_stencil_event(int index, int *func, int *sfail, int *dfail, int *dpass);
@@ -37,6 +39,7 @@ int gxm_mock_texture_swizzled_count(void);
 int gxm_mock_texture_linear_count(void);
 unsigned gxm_mock_last_texture_format(void);
 int gxm_mock_texture_bind_calls(void);
+int gxm_mock_texture2_bind_calls(void);
 int gxm_mock_texture_validate_calls(void);
 int gxm_mock_texture_min_filter(void);
 int gxm_mock_texture_mag_filter(void);

@@ -53,10 +53,15 @@ static char s_text_lines[20][128];
 /* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha, 5 audio, 6 input,
  * 7 shapes_circle, 8 shapes_line, 9 shapes_rrect, 10 shapes_tri,
  * 11 effect_none, 12 effect_scanlines, 13 effect_vignette, 14 effect_crt,
- * 15 effect_desaturate, 16 effect_pixelate, 17 effect_chain (desat -> CRT). */
+ * 15 effect_desaturate, 16 effect_pixelate, 17 effect_chain (desat -> CRT),
+ * 18 effect_crt_lowres (480x272 CRT target + 2x blit), 19 grade,
+ * 20 transition_fade, 21 transition_dissolve, 22 transition_wipe. */
 static int s_route;
 static RenderTexture2D s_effect_rt;
 static RenderTexture2D s_effect_rt2;
+static RenderTexture2D s_effect_rt_to;
+static RenderTexture2D s_effect_rt_lo;
+static RenderTexture2D s_effect_rt_lo2;
 static int s_effect_ready;
 static int s_hud_enabled = BENCH_HUD;
 
@@ -368,6 +373,37 @@ static void route_draw(double t)
                             (Rectangle){ 0, 0, 960, 544 },
                             (Rectangle){ 0, 0, 960, 544 }, V2D_EFFECT_CRT, &pc);
         }
+    } else if (s_route == 18) {
+        if (s_effect_ready) {
+            V2dEffectParams p = { 1.0f, (float)t };
+            BeginTextureMode(s_effect_rt_lo2);
+            ClearBackground((Color){ 0, 0, 0, 255 });
+            v2d_effect_draw(s_effect_rt_lo.texture,
+                            (Rectangle){ 0, 0, 480, 272 },
+                            (Rectangle){ 0, 0, 480, 272 }, V2D_EFFECT_CRT, &p);
+            EndTextureMode();
+            DrawTexturePro(s_effect_rt_lo2.texture,
+                           (Rectangle){ 0, 0, 480, 272 },
+                           (Rectangle){ 0, 0, 960, 544 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        }
+    } else if (s_route == 19) {
+        if (s_effect_ready) {
+            V2dGradeParams gp = { 1.1f, 1.05f, 0.8f };
+            v2d_grade_draw(s_effect_rt.texture,
+                           (Rectangle){ 0, 0, 960, 544 },
+                           (Rectangle){ 0, 0, 960, 544 }, &gp);
+        }
+    } else if (s_route >= 20 && s_route <= 22) {
+        if (s_effect_ready) {
+            static const V2dTransition k_trans[3] = {
+                V2D_TRANSITION_FADE, V2D_TRANSITION_DISSOLVE, V2D_TRANSITION_WIPE_LEFT,
+            };
+            V2dTransitionParams tp = { 0.5f + 0.4f * sinf((float)t), 0.0f };
+            v2d_transition_draw(s_effect_rt.texture, s_effect_rt_to.texture,
+                                (Rectangle){ 0, 0, 960, 544 },
+                                (Rectangle){ 0, 0, 960, 544 },
+                                k_trans[s_route - 20], &tp);
+        }
     }
     (void)t;
 }
@@ -498,13 +534,22 @@ static void init_effect_bench(void)
 {
     memset(&s_effect_rt, 0, sizeof(s_effect_rt));
     memset(&s_effect_rt2, 0, sizeof(s_effect_rt2));
+    memset(&s_effect_rt_to, 0, sizeof(s_effect_rt_to));
+    memset(&s_effect_rt_lo, 0, sizeof(s_effect_rt_lo));
+    memset(&s_effect_rt_lo2, 0, sizeof(s_effect_rt_lo2));
     s_effect_ready = 0;
     s_effect_rt = LoadRenderTexture(960, 544);
     s_effect_rt2 = LoadRenderTexture(960, 544);
-    if (!IsRenderTextureValid(s_effect_rt) || !IsRenderTextureValid(s_effect_rt2)) {
+    s_effect_rt_to = LoadRenderTexture(960, 544);
+    s_effect_rt_lo = LoadRenderTexture(480, 272);
+    s_effect_rt_lo2 = LoadRenderTexture(480, 272);
+    if (!IsRenderTextureValid(s_effect_rt) || !IsRenderTextureValid(s_effect_rt2) ||
+        !IsRenderTextureValid(s_effect_rt_to) || !IsRenderTextureValid(s_effect_rt_lo) ||
+        !IsRenderTextureValid(s_effect_rt_lo2)) {
         TraceLog(LOG_WARNING, "effect bench: render target init failed");
         return;
     }
+    SetTextureFilter(s_effect_rt_lo2.texture, TEXTURE_FILTER_POINT);
     static const Color bars[6] = {
         { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 },
         { 255, 255, 0, 255 }, { 0, 255, 255, 255 }, { 255, 0, 255, 255 },
@@ -519,6 +564,19 @@ static void init_effect_bench(void)
     for (int y = 0; y < 544; y += 64) DrawRectangle(0, y, 960, 2, (Color){ 200, 200, 200, 255 });
     DrawRectangle(440, 220, 80, 64, (Color){ 128, 128, 128, 255 });
     DrawText("V2D EFFECT BENCH", 40, 180, 36, WHITE);
+    EndTextureMode();
+    BeginTextureMode(s_effect_rt_to);
+    ClearBackground((Color){ 200, 80, 40, 255 });
+    EndTextureMode();
+    BeginTextureMode(s_effect_rt_lo);
+    ClearBackground((Color){ 18, 20, 30, 255 });
+    DrawRectangleGradientH(0, 150, 480, 122, (Color){ 40, 60, 120, 255 },
+                           (Color){ 160, 60, 40, 255 });
+    for (int i = 0; i < 6; i++) DrawRectangle(i * 80, 0, 80, 70, bars[i]);
+    for (int x = 0; x < 480; x += 32) DrawRectangle(x, 0, 1, 272, (Color){ 200, 200, 200, 255 });
+    for (int y = 0; y < 272; y += 32) DrawRectangle(0, y, 480, 1, (Color){ 200, 200, 200, 255 });
+    DrawRectangle(220, 110, 40, 32, (Color){ 128, 128, 128, 255 });
+    DrawText("FX BENCH", 20, 90, 24, WHITE);
     EndTextureMode();
     EndDrawing();
     s_effect_ready = 1;
@@ -742,7 +800,7 @@ static int effect_only_route(void)
     char *txt = LoadFileText(path);
     if (txt) {
         int v = atoi(txt);
-        if (v >= 11 && v <= 17) route = v;
+        if (v >= 11 && v <= 22) route = v;
         UnloadFileText(txt);
     }
     return route;
@@ -769,9 +827,11 @@ int main(void)
      * and shows headroom when the route is faster than 60 fps. */
 #if BENCH_EFFECT_ONLY
     {
-        static const char *k_effect_routes[7] = {
+        static const char *k_effect_routes[12] = {
             "effect_none", "effect_scanlines", "effect_vignette", "effect_crt",
             "effect_desaturate", "effect_pixelate", "effect_chain",
+            "effect_crt_lowres", "grade", "transition_fade", "transition_dissolve",
+            "transition_wipe",
         };
         init_effect_bench();
         int route = effect_only_route();
@@ -820,6 +880,16 @@ int main(void)
     run_window("effect_pixelate", 960 * 544, 0, MEASURE_FRAMES, 1);
     s_route = 17;
     run_window("effect_chain", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 18;
+    run_window("effect_crt_lowres", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 19;
+    run_window("grade", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 20;
+    run_window("transition_fade", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 21;
+    run_window("transition_dissolve", 960 * 544, 0, MEASURE_FRAMES, 1);
+    s_route = 22;
+    run_window("transition_wipe", 960 * 544, 0, MEASURE_FRAMES, 1);
 
     s_route = 5;
     init_audio_bench();
@@ -843,6 +913,9 @@ int main(void)
              v2d_build_id());
     if (IsRenderTextureValid(s_effect_rt)) UnloadRenderTexture(s_effect_rt);
     if (IsRenderTextureValid(s_effect_rt2)) UnloadRenderTexture(s_effect_rt2);
+    if (IsRenderTextureValid(s_effect_rt_to)) UnloadRenderTexture(s_effect_rt_to);
+    if (IsRenderTextureValid(s_effect_rt_lo)) UnloadRenderTexture(s_effect_rt_lo);
+    if (IsRenderTextureValid(s_effect_rt_lo2)) UnloadRenderTexture(s_effect_rt_lo2);
     UnloadTexture(s_bunny_tex);
     UnloadTexture(s_blit_tex);
     if (s_blit_alpha_tex.id) UnloadTexture(s_blit_alpha_tex);

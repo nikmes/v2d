@@ -1,0 +1,87 @@
+/* v2d transition fragment program: two-texture 2D transitions.
+ * uTransition = (kind, progress, time, unused); uTexSize = (from w,h,0,0). */
+half4 main(half4 vColor : COLOR0, float2 vUV : TEXCOORD0,
+           uniform sampler2D uTex : TEXUNIT0,
+           uniform sampler2D uTex2 : TEXUNIT1,
+           uniform float4 uTransition,
+           uniform float4 uTexSize) : COLOR
+{
+    float kind = uTransition.x;
+    float progress = uTransition.y;
+    half4 c0 = (half4)tex2D(uTex, vUV);
+    half4 c1 = (half4)tex2D(uTex2, vUV);
+    float3 a = (float3)c0.rgb;
+    float3 b = (float3)c1.rgb;
+    float3 rgb = b;
+    float alpha = (float)c1.a;
+
+    if (kind > 0.5 && kind < 1.5) {
+        /* FADE: cross-fade from -> to. */
+        rgb = lerp(a, b, progress);
+        alpha = lerp((float)c0.a, (float)c1.a, progress);
+    } else if (kind > 1.5 && kind < 2.5) {
+        /* DISSOLVE: deterministic per-source-texel hash threshold. */
+        float m = 0.0;
+        if (progress <= 0.0) {
+            m = 0.0;
+        } else if (progress >= 1.0) {
+            m = 1.0;
+        } else {
+            float2 cell = floor(vUV * uTexSize.xy);
+            float h = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+            m = step(h, progress);
+        }
+        rgb = lerp(a, b, m);
+        alpha = lerp((float)c0.a, (float)c1.a, m);
+    } else if (kind > 2.5 && kind < 3.5) {
+        /* WIPE_LEFT: `to` left of the progress edge. */
+        float m = 0.0;
+        if (progress <= 0.0) {
+            m = 0.0;
+        } else if (progress >= 1.0) {
+            m = 1.0;
+        } else {
+            m = 1.0 - smoothstep(progress - 0.01, progress + 0.01, vUV.x);
+        }
+        rgb = lerp(a, b, m);
+        alpha = lerp((float)c0.a, (float)c1.a, m);
+    } else if (kind > 3.5 && kind < 4.5) {
+        /* WIPE_RIGHT: `to` right of the progress edge. */
+        float m = 0.0;
+        if (progress <= 0.0) {
+            m = 0.0;
+        } else if (progress >= 1.0) {
+            m = 1.0;
+        } else {
+            m = smoothstep(progress - 0.01, progress + 0.01, vUV.x);
+        }
+        rgb = lerp(a, b, m);
+        alpha = lerp((float)c0.a, (float)c1.a, m);
+    } else if (kind > 4.5 && kind < 5.5) {
+        /* WIPE_UP: `to` above the progress edge (uv.y < progress). */
+        float m = 0.0;
+        if (progress <= 0.0) {
+            m = 0.0;
+        } else if (progress >= 1.0) {
+            m = 1.0;
+        } else {
+            m = 1.0 - smoothstep(progress - 0.01, progress + 0.01, vUV.y);
+        }
+        rgb = lerp(a, b, m);
+        alpha = lerp((float)c0.a, (float)c1.a, m);
+    } else if (kind > 5.5 && kind < 6.5) {
+        /* WIPE_DOWN: `to` below the progress edge (uv.y > progress). */
+        float m = 0.0;
+        if (progress <= 0.0) {
+            m = 0.0;
+        } else if (progress >= 1.0) {
+            m = 1.0;
+        } else {
+            m = smoothstep(progress - 0.01, progress + 0.01, vUV.y);
+        }
+        rgb = lerp(a, b, m);
+        alpha = lerp((float)c0.a, (float)c1.a, m);
+    }
+
+    return half4((half3)rgb, (half)alpha) * vColor;
+}

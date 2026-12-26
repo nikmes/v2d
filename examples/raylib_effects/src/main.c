@@ -18,6 +18,9 @@ const unsigned int sceUserMainThreadStackSize = 1u * 1024u * 1024u;
 #ifndef FX_CHAIN_ONLY
 #define FX_CHAIN_ONLY 0
 #endif
+#ifndef FX_V21_ONLY
+#define FX_V21_ONLY 0
+#endif
 
 static int g_pass;
 static int g_fail;
@@ -124,6 +127,177 @@ static void draw_scene_rt(RenderTexture2D rt, int marker_x)
     EndTextureMode();
 }
 
+static void draw_scene_rt_to(RenderTexture2D rt)
+{
+    BeginTextureMode(rt);
+    ClearBackground((Color){ 200, 80, 40, 255 });
+    EndTextureMode();
+}
+
+static Image v21_transition_frame(RenderTexture2D rt, RenderTexture2D rt_to, Rectangle src,
+                                  Rectangle dst, V2dTransition kind, float progress,
+                                  const char *shot_name)
+{
+    BeginDrawing();
+    draw_scene_rt(rt, 200);
+    draw_scene_rt_to(rt_to);
+    ClearBackground(BLACK);
+    V2dTransitionParams tp = { progress, 0.0f };
+    v2d_transition_draw(rt.texture, rt_to.texture, src, dst, kind, &tp);
+    EndDrawing();
+    if (shot_name) TakeScreenshot(shot_name);
+    return LoadImageFromScreen();
+}
+
+static Image v21_grade_frame(RenderTexture2D rt, Rectangle src, Rectangle dst,
+                             const V2dGradeParams *gp, const char *shot_name)
+{
+    BeginDrawing();
+    draw_scene_rt(rt, 200);
+    ClearBackground(BLACK);
+    v2d_grade_draw(rt.texture, src, dst, gp);
+    EndDrawing();
+    if (shot_name) TakeScreenshot(shot_name);
+    return LoadImageFromScreen();
+}
+
+static void run_v21_checks(RenderTexture2D rt, RenderTexture2D rt_to, Rectangle src, Rectangle dst)
+{
+    const Color C_TO = { 200, 80, 40, 255 };
+    const int lx = 240, rx = 720;
+    const int ty = 150, by = 500;
+
+    /* FADE 0 -> 1 with midpoint blend. */
+    Image im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_FADE, 0.0f, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("transition_fade_start", near_color(c, C_GRAY, 3));
+        UnloadImage(im);
+    } else check("transition_fade_start", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_FADE, 0.5f,
+                              "fx_transition_fade.png");
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("transition_fade_mid", abs((int)c.r - 164) <= 6 && abs((int)c.g - 104) <= 6 &&
+                                         abs((int)c.b - 84) <= 6);
+        UnloadImage(im);
+    } else check("transition_fade_mid", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_FADE, 1.0f, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("transition_fade_end", near_color(c, C_TO, 3));
+        UnloadImage(im);
+    } else check("transition_fade_end", 0);
+
+    /* DISSOLVE deterministic start/mid/end. */
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_DISSOLVE, 0.0f, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("transition_dissolve_start", near_color(c, C_GRAY, 3));
+        UnloadImage(im);
+    } else check("transition_dissolve_start", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_DISSOLVE, 0.5f,
+                              "fx_transition_dissolve.png");
+    if (im.data) {
+        int to_count = 0, total = 0;
+        for (int y = 0; y < FX_H; y += 8) {
+            for (int x = 0; x < FX_W; x += 8) {
+                Color c = GetImageColor(im, x, y);
+                total++;
+                if (near_color(c, C_TO, 12)) to_count++;
+            }
+        }
+        TraceLog(LOG_INFO, "FX v21 dissolve mid to=%d total=%d", to_count, total);
+        check("transition_dissolve_mid", to_count > total / 10 && to_count < total * 9 / 10);
+        UnloadImage(im);
+    } else check("transition_dissolve_mid", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_DISSOLVE, 1.0f, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("transition_dissolve_end", near_color(c, C_TO, 3));
+        UnloadImage(im);
+    } else check("transition_dissolve_end", 0);
+
+    /* Directional wipes at progress 0.5 (settled frame, no edge probes). */
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_WIPE_LEFT, 0.5f,
+                              "fx_transition_wipe.png");
+    if (im.data) {
+        Color cl = GetImageColor(im, lx, 300);
+        Color cr = GetImageColor(im, rx, 300);
+        check("transition_wipe_left_mid", near_color(cl, C_TO, 5) && near_color(cr, C_BG, 5));
+        UnloadImage(im);
+    } else check("transition_wipe_left_mid", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_WIPE_RIGHT, 0.5f, NULL);
+    if (im.data) {
+        Color cl = GetImageColor(im, lx, 300);
+        Color cr = GetImageColor(im, rx, 300);
+        check("transition_wipe_right_mid", near_color(cl, C_BG, 5) && near_color(cr, C_TO, 5));
+        UnloadImage(im);
+    } else check("transition_wipe_right_mid", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_WIPE_UP, 0.5f, NULL);
+    if (im.data) {
+        Color ct = GetImageColor(im, rx, ty);
+        Color cb = GetImageColor(im, rx, by);
+        check("transition_wipe_up_mid", near_color(ct, C_TO, 5) && near_color(cb, C_BG, 5));
+        UnloadImage(im);
+    } else check("transition_wipe_up_mid", 0);
+    im = v21_transition_frame(rt, rt_to, src, dst, V2D_TRANSITION_WIPE_DOWN, 0.5f, NULL);
+    if (im.data) {
+        Color ct = GetImageColor(im, rx, ty);
+        Color cb = GetImageColor(im, rx, by);
+        check("transition_wipe_down_mid", near_color(ct, C_BG, 5) && near_color(cb, C_TO, 5));
+        UnloadImage(im);
+    } else check("transition_wipe_down_mid", 0);
+
+    /* Grade checks against known scene colours. */
+    V2dGradeParams gid = { 1.0f, 1.0f, 1.0f };
+    im = v21_grade_frame(rt, src, dst, &gid, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        Color r = GetImageColor(im, k_probe_x[P_REDBAR], k_probe_y[P_REDBAR]);
+        Color g = GetImageColor(im, rx, 300);
+        check("grade_identity", near_color(c, C_GRAY, 3) && near_color(r, C_RED, 3) &&
+                                    near_color(g, C_BG, 3));
+        UnloadImage(im);
+    } else check("grade_identity", 0);
+
+    V2dGradeParams gsat = { 1.0f, 1.0f, 0.0f };
+    im = v21_grade_frame(rt, src, dst, &gsat, "fx_grade.png");
+    if (im.data) {
+        Color r = GetImageColor(im, k_probe_x[P_REDBAR], k_probe_y[P_REDBAR]);
+        Color y = GetImageColor(im, 560, 60);
+        Color g = GetImageColor(im, rx, 300);
+        int dmax = abs((int)r.r - (int)r.g);
+        if (abs((int)r.r - (int)r.b) > dmax) dmax = abs((int)r.r - (int)r.b);
+        if (abs((int)r.g - (int)r.b) > dmax) dmax = abs((int)r.g - (int)r.b);
+        TraceLog(LOG_INFO, "FX v21 grade sat0 red=%d,%d,%d yellow=%d,%d,%d bg=%d,%d,%d",
+                 r.r, r.g, r.b, y.r, y.g, y.b, g.r, g.g, g.b);
+        check("grade_sat0", dmax <= 4 && abs((int)r.r - 76) <= 5 &&
+                                abs((int)y.r - 226) <= 6 && abs((int)g.r - 90) <= 6);
+        UnloadImage(im);
+    } else check("grade_sat0", 0);
+
+    V2dGradeParams gbr = { 0.5f, 1.0f, 1.0f };
+    im = v21_grade_frame(rt, src, dst, &gbr, NULL);
+    if (im.data) {
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        Color r = GetImageColor(im, k_probe_x[P_REDBAR], k_probe_y[P_REDBAR]);
+        check("grade_brightness_half", near_color(c, (Color){ 64, 64, 64, 255 }, 4) &&
+                                           abs((int)r.r - 128) <= 5 && r.g < 5 && r.b < 5);
+        UnloadImage(im);
+    } else check("grade_brightness_half", 0);
+
+    V2dGradeParams gcon = { 1.0f, 1.5f, 1.0f };
+    im = v21_grade_frame(rt, src, dst, &gcon, NULL);
+    if (im.data) {
+        Color g = GetImageColor(im, rx, 300);
+        Color c = GetImageColor(im, k_probe_x[P_CENTER], k_probe_y[P_CENTER]);
+        check("grade_contrast_15", abs((int)g.r - 32) <= 6 && abs((int)g.g - 80) <= 6 &&
+                                       abs((int)g.b - 128) <= 6 && near_color(c, C_GRAY, 5));
+        UnloadImage(im);
+    } else check("grade_contrast_15", 0);
+}
+
 typedef struct FxCase {
     int effect; /* -1 = DrawTexturePro reference for NONE parity */
     float strength;
@@ -170,11 +344,21 @@ int main(void)
     Rectangle src = { 0.0f, 0.0f, (float)rt.texture.width, (float)rt.texture.height };
     Rectangle dst = { 0.0f, 0.0f, (float)FX_W, (float)FX_H };
 
+#if !FX_CHAIN_ONLY
+    RenderTexture2D rt_to = LoadRenderTexture(FX_W, FX_H);
+    check("rt_to_valid", IsRenderTextureValid(rt_to));
+    if (!IsRenderTextureValid(rt_to)) {
+        v2d_request_close();
+        CloseWindow();
+        return 1;
+    }
+#endif
+
     unsigned long long rec_min = ~0ull;
     unsigned long long rec_total = 0;
     int rec_samples = 0;
 
-#if !FX_CHAIN_ONLY
+#if !FX_CHAIN_ONLY && !FX_V21_ONLY
     /* Warm-up frames: compile/load the effect shader and settle the display queue. */
     for (int i = 0; i < 4; i++) {
         BeginDrawing();
@@ -369,8 +553,9 @@ int main(void)
         UnloadImage(shot);
     }
 
-#endif /* !FX_CHAIN_ONLY */
+#endif /* !FX_CHAIN_ONLY && !FX_V21_ONLY */
 
+#if !FX_V21_ONLY
     /* Chained two-pass check: DESATURATE (pass 1) into a second RT, then CRT (pass 2). */
     RenderTexture2D rt2 = LoadRenderTexture(FX_W, FX_H);
     check("rt2_valid", IsRenderTextureValid(rt2));
@@ -410,8 +595,13 @@ int main(void)
         }
         UnloadRenderTexture(rt2);
     }
+#endif /* !FX_V21_ONLY */
 
 #if !FX_CHAIN_ONLY
+    run_v21_checks(rt, rt_to, src, dst);
+#endif
+
+#if !FX_CHAIN_ONLY && !FX_V21_ONLY
     /* Animated CRT pass: moving marker + time-varying roll. */
     for (int i = 0; i < 30 && !WindowShouldClose(); i++) {
         int marker_x = 60 + (i * 29) % 840;
@@ -423,9 +613,9 @@ int main(void)
         EndDrawing();
         if (i == 15) TakeScreenshot("fx_crt_anim.png");
     }
-#endif /* !FX_CHAIN_ONLY */
+#endif /* !FX_CHAIN_ONLY && !FX_V21_ONLY */
 
-#if !FX_CHAIN_ONLY
+#if !FX_CHAIN_ONLY && !FX_V21_ONLY
     check("effects_ran", rec_samples >= 17);
 #endif
     unsigned long long rec_avg = rec_samples ? rec_total / (unsigned long long)rec_samples : 0ull;
@@ -448,6 +638,9 @@ int main(void)
              g_pass, g_fail, st.draws, st.vertices, ts.live, ts.bytes, ms.cdram_used,
              ms.cdram_total, ms.main_used, ms.main_total, v2d_build_id());
 
+#if !FX_CHAIN_ONLY
+    UnloadRenderTexture(rt_to);
+#endif
     UnloadRenderTexture(rt);
     v2d_request_close();
     CloseWindow();

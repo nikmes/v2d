@@ -50,3 +50,13 @@
   release VPKs. Record focused-mode hardware evidence with the focused VPK sha/build id
   and keep the default VPKs green in `check_release.sh`; tag `v2.0.1` after rebuilding.
   `[measured: v2d S22]`
+
+## Release gate additions (S23, v2.1.0 minor)
+
+- v2.1.0 is the first additive minor after the v2.0 freeze: 34 host tests, 571
+  documented public functions, 32 v2d native extensions, raylib ledger unchanged
+  515/630 (115 absent), 47 default VPKs, bench suite 27 route windows, shader table 9
+  blobs / 7 program kinds / 37 fragment programs. New APIs
+  (`v2d_transition_draw`, `v2d_grade_draw`) are additive; no existing layout or
+  signature changes. `check_release.sh` must stay green; tag `v2.1` after rebuild.
+  `[measured: v2d S23]`

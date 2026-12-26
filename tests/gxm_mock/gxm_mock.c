@@ -56,6 +56,10 @@ static struct {
     int u_effect_set;
     float u_tex_size[4];
     int u_tex_size_set;
+    float u_transition[4];
+    int u_transition_set;
+    float u_grade[4];
+    int u_grade_set;
     MockVP vps[8];
     int vp_count;
     int program_count;
@@ -68,6 +72,7 @@ static struct {
     int texture_swizzled;
     int texture_linear;
     int texture_binds;
+    int texture2_binds;
     int texture_validate;
     int tex_min_filter;
     int tex_mag_filter;
@@ -76,8 +81,9 @@ static struct {
     int tex_v_addr;
     int tex_mip_count;
     const SceGxmTexture *last_texture;
+    const SceGxmTexture *last_texture2;
     unsigned last_tex_format;
-    MockFP fps[32];
+    MockFP fps[64];
     int fp_count;
     int rt_creates;
     int rt_destroys;
@@ -205,6 +211,20 @@ int gxm_mock_last_tex_size_uniform(float out[4])
     return 1;
 }
 
+int gxm_mock_last_transition_uniform(float out[4])
+{
+    if (!m.u_transition_set) return 0;
+    memcpy(out, m.u_transition, sizeof(m.u_transition));
+    return 1;
+}
+
+int gxm_mock_last_grade_uniform(float out[4])
+{
+    if (!m.u_grade_set) return 0;
+    memcpy(out, m.u_grade, sizeof(m.u_grade));
+    return 1;
+}
+
 /* ---- parameter lookup by name ---- */
 
 static const SceGxmProgramParameter k_aPosition = { "aPosition", 0, 14, 0 };
@@ -215,7 +235,10 @@ static const SceGxmProgramParameter k_uScreen = { "uScreen", 0, 14, 0 };
 static const SceGxmProgramParameter k_uClearColor = { "uClearColor", 0, 14, 0 };
 static const SceGxmProgramParameter k_uEffect = { "uEffect", 1, 14, 0 };
 static const SceGxmProgramParameter k_uTexSize = { "uTexSize", 2, 14, 0 };
+static const SceGxmProgramParameter k_uTransition = { "uTransition", 3, 14, 0 };
+static const SceGxmProgramParameter k_uGrade = { "uGrade", 4, 14, 0 };
 static const SceGxmProgramParameter k_uTex = { "uTex", 0, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
+static const SceGxmProgramParameter k_uTex2 = { "uTex2", 1, 0, SCE_GXM_PARAMETER_CATEGORY_SAMPLER };
 
 const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgram *program,
                                                               const char *name)
@@ -230,7 +253,10 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
     if (strcmp(name, "uClearColor") == 0) return &k_uClearColor;
     if (strcmp(name, "uEffect") == 0) return &k_uEffect;
     if (strcmp(name, "uTexSize") == 0) return &k_uTexSize;
+    if (strcmp(name, "uTransition") == 0) return &k_uTransition;
+    if (strcmp(name, "uGrade") == 0) return &k_uGrade;
     if (strcmp(name, "uTex") == 0) return &k_uTex;
+    if (strcmp(name, "uTex2") == 0) return &k_uTex2;
     return NULL;
 }
 
@@ -430,14 +456,19 @@ int sceGxmSetFragmentTexture(SceGxmContext *context, unsigned int textureIndex,
                              const SceGxmTexture *texture)
 {
     (void)context;
-    if (textureIndex != 0u) mock_error("SetFragmentTexture non-zero index");
+    if (textureIndex > 1u) mock_error("SetFragmentTexture index %u unsupported", textureIndex);
     if (!texture) {
         mock_error("SetFragmentTexture NULL");
         return -1;
     }
     if (texture->words[0] != 0x54584554u) mock_error("SetFragmentTexture uninitialized texture");
-    m.texture_binds++;
-    m.last_texture = texture;
+    if (textureIndex == 1u) {
+        m.texture2_binds++;
+        m.last_texture2 = texture;
+    } else {
+        m.texture_binds++;
+        m.last_texture = texture;
+    }
     return 0;
 }
 
@@ -603,6 +634,14 @@ int sceGxmSetUniformDataF(void *uniformBuffer, const SceGxmProgramParameter *par
         if (uniformBuffer != m.fbuf) mock_error("uTexSize written to wrong buffer");
         for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_tex_size[i] = sourceData[i];
         m.u_tex_size_set = 1;
+    } else if (parameter->name && strcmp(parameter->name, "uTransition") == 0) {
+        if (uniformBuffer != m.fbuf) mock_error("uTransition written to wrong buffer");
+        for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_transition[i] = sourceData[i];
+        m.u_transition_set = 1;
+    } else if (parameter->name && strcmp(parameter->name, "uGrade") == 0) {
+        if (uniformBuffer != m.fbuf) mock_error("uGrade written to wrong buffer");
+        for (unsigned int i = 0; i < componentCount && i < 4; i++) m.u_grade[i] = sourceData[i];
+        m.u_grade_set = 1;
     } else {
         mock_error("SetUniformDataF unknown uniform");
     }
@@ -764,6 +803,7 @@ int gxm_mock_texture_swizzled_count(void) { return m.texture_swizzled; }
 int gxm_mock_texture_linear_count(void) { return m.texture_linear; }
 unsigned gxm_mock_last_texture_format(void) { return m.last_tex_format; }
 int gxm_mock_texture_bind_calls(void) { return m.texture_binds; }
+int gxm_mock_texture2_bind_calls(void) { return m.texture2_binds; }
 int gxm_mock_texture_validate_calls(void) { return m.texture_validate; }
 int gxm_mock_texture_min_filter(void) { return m.tex_min_filter; }
 int gxm_mock_texture_mag_filter(void) { return m.tex_mag_filter; }
@@ -926,7 +966,7 @@ const void *gxm_mock_current_fp(void) { return m.cur_fp; }
 int gxm_mock_fp_blend(const void *fp, int *colorMask, int *colorFunc, int *alphaFunc,
                       int *colorSrc, int *colorDst, int *alphaSrc, int *alphaDst)
 {
-    for (int i = 0; i < m.fp_count && i < 32; i++) {
+    for (int i = 0; i < m.fp_count && i < 64; i++) {
         if (m.fps[i].handle == fp) {
             if (!m.fps[i].has_blend) return 0;
             if (colorMask) *colorMask = (int)m.fps[i].blend.colorMask;
