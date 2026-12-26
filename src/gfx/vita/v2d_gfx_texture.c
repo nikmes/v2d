@@ -133,6 +133,74 @@ uint32_t v2d__gfx_texture_create(void *data, int width, int height, int mips, in
     return (generation << 16) | (slot + 1u);
 }
 
+uint32_t v2d__gfx_texture_create_cube(void *data, int width, int height, int mips, int format,
+                                      int pool, uint32_t bytes)
+{
+    if (!data || width <= 0 || height <= 0 || width != height || mips <= 0) {
+        v2d__gfx_log("gfx texture: invalid cube create args %dx%d mips=%d", width, height, mips);
+        return 0u;
+    }
+    uint32_t slot = V2D_GFX_TEXTURE_CAPACITY;
+    for (uint32_t i = 0; i < V2D_GFX_TEXTURE_CAPACITY; i++) {
+        if (!s_tex[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == V2D_GFX_TEXTURE_CAPACITY) {
+        v2d__gfx_log("gfx texture: registry full (%u entries)", (unsigned int)V2D_GFX_TEXTURE_CAPACITY);
+        return 0u;
+    }
+    V2dGfxTexture *e = &s_tex[slot];
+    uint32_t generation = e->generation + 1u;
+    if (generation == 0u || generation > 0xFFFFu) generation = 1u;
+    memset(e, 0, sizeof(*e));
+    e->generation = generation;
+
+    SceGxmTextureFormat gxm_format = gxm_format_for(format);
+    int ret = sceGxmTextureInitCube(&e->tex, data, gxm_format, (unsigned int)width,
+                                    (unsigned int)height, (unsigned int)mips);
+    if (ret < 0) {
+        v2d__gfx_log("gfx texture: cube descriptor init (%dx%d mips=%d) failed 0x%08X",
+                     width, height, mips, (unsigned int)ret);
+        memset(e, 0, sizeof(*e));
+        e->generation = generation;
+        return 0u;
+    }
+    sceGxmTextureSetMinFilter(&e->tex, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMagFilter(&e->tex, SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMipFilter(&e->tex, mips > 1 ? SCE_GXM_TEXTURE_MIP_FILTER_ENABLED
+                                                : SCE_GXM_TEXTURE_MIP_FILTER_DISABLED);
+    sceGxmTextureSetUAddrMode(&e->tex, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    sceGxmTextureSetVAddrMode(&e->tex, SCE_GXM_TEXTURE_ADDR_CLAMP);
+    int ve = sceGxmTextureValidate(&e->tex);
+    if (ve < 0) {
+        v2d__gfx_log("gfx texture: cube descriptor validate failed 0x%08X (%dx%d)",
+                     (unsigned int)ve, width, height);
+        memset(e, 0, sizeof(*e));
+        e->generation = generation;
+        return 0u;
+    }
+    e->width = width;
+    e->height = height;
+    e->mips = mips;
+    e->format = format;
+    e->pool = pool;
+    e->swizzled = 1;
+    e->cube = 1;
+    e->bytes = bytes;
+    e->epoch = 1u;
+    e->slot = slot;
+    e->data = data;
+    e->alive = 1;
+    e->used = 1;
+    s_stats.live++;
+    s_stats.bytes += bytes;
+    if (s_stats.bytes > s_stats.peak_bytes) s_stats.peak_bytes = s_stats.bytes;
+    s_stats.created++;
+    return (generation << 16) | (slot + 1u);
+}
+
 uint32_t v2d__gfx_texture_create_external(void *data, int width, int height, int format)
 {
     if (!data || width <= 0 || height <= 0) {
@@ -214,6 +282,12 @@ const V2dGfxTexture *v2d__gfx_texture_lookup(uint32_t handle)
 int v2d__gfx_texture_is_valid(uint32_t handle)
 {
     return find_alive(handle) != NULL;
+}
+
+int v2d__gfx_texture_is_cube(uint32_t handle)
+{
+    V2dGfxTexture *e = find_alive(handle);
+    return e ? e->cube : 0;
 }
 
 int v2d__gfx_texture_set_filter(uint32_t handle, int filter)

@@ -109,3 +109,21 @@
   frame that was drawn with the new state; remember `frame_no` increments after
   `EndDrawing`, so testing `frame_no == N` there captures frame N−1 (previous view).
   `[practice]`
+
+
+## 2D image/font/shapes gaps (S14)
+
+- Keep per-glyph A8 bitmaps so `Font.glyphs[i].image` is GRAY_ALPHA `{255, coverage}` and
+  `ImageTextEx`/`ImageDrawText*` work; `GenImageFontAtlas` returns GRAY_ALPHA with a 3×3 white
+  corner (raylib quirk); `GenImageText` copies raw text bytes (not rendered text). `[measured: v2d S14]`
+- XNA `LoadFontFromImage`: scan cells by key colour; v2d converts to an A8 alpha page (coloured
+  glyph pixels flattened). `ExportFontAsCode` emits uncompressed GRAYSCALE FontAsCode v1.0 code
+  (CompressData absent; not a DrawText round-trip). `[measured: v2d S14]`
+- `GetShapesTexture` default is a 1×1 white RGBA8 texture + rec `{0,0,1,1}`; custom shape
+  textures route shapes via the textured program (MASK if the handle is a font page) with rec
+  mapped over each primitive bbox; default keeps the solid fast path. `[measured: v2d S14]`
+- GXM cubemap (`LoadTextureCubemap`): square POT faces, 2 KiB-aligned face stride for faces
+  ≥16 px (OpenSK reference), swizzled RGBA8 1 mip, `sceGxmTextureInitCube`; cube handles live in
+  the texture pool, cannot be drawn via 2D `DrawTexture*` (needs shaders). `[measured: v2d S14]`
+- Hardware example caveat: avoid probes in the console's top-left FPS plugin overlay
+  `(5..88, 5..24)`. `[measured: fw 3.70]`

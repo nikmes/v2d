@@ -7,6 +7,7 @@ is kept with each component.
 |---|---|---|---|
 | stb_image | `third_party/stb/stb_image.h` | 2.34, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7` | Public domain (Unlicense) or MIT, at your option (text in header) |
 | stb_truetype | `third_party/stb/stb_truetype.h` | 1.28, same stb commit | Public domain (Unlicense) or MIT, at your option (text in header) |
+| stb_rect_pack | `third_party/stb/stb_rect_pack.h` | 1.02, sha256 `cc13ffb3eee8b07b82274a16481007ee1f8c852203a89ab41a3ab8a4a9e32db9` | Public domain (text in header) |
 | DejaVu Sans subset | `third_party/fonts/DejaVuSans-subset.ttf` | DejaVu fonts 2.37, subset by `tools/subset_font.py` | Bitstream Vera licence; DejaVu changes public domain — see `third_party/fonts/LICENSE` |
 | dr_wav | `third_party/dr_wav/dr_wav.h` | 0.14.7, dr_libs commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | Public domain or MIT-0, at your option (text in header) |
 | stb_vorbis | `third_party/stb/stb_vorbis.c` | 1.25, stb commit `21866938dc8288aec83f31bb02e655a0d3847cd7` | Public domain (text in header) |

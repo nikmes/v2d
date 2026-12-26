@@ -35,6 +35,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [vita-benchmark-and-bottleneck-measurement.md](vita-benchmark-and-bottleneck-measurement.md) | Benchmark suite, clock/pacing probe and CPU-vs-fill attribution without a GPU timer |
 | [vita-release-and-skill-promotion.md](vita-release-and-skill-promotion.md) | Release gate, version/tag procedure, soaks and skill install/validation |
 | [vita-audio-stream-tracker-port.md](vita-audio-stream-tracker-port.md) | AudioStream push-ring API, tracker/generator-to-Vita port, native 960×544 re-layout and capture tour (LL-072..LL-074) |
+| [raylib-2d-image-font-gaps.md](raylib-2d-image-font-gaps.md) | Glyph bitmaps/ImageText, font data/atlas/XNA/export, shapes texture, raw/GIF/cubemap images, filters (LL-075..LL-078) |
 
 ## Recipe format
 

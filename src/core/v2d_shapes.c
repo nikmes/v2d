@@ -5,6 +5,72 @@
 #include <math.h>
 #include <stddef.h>
 
+extern Texture2D LoadTextureFromImage(Image image) __attribute__((weak));
+extern int v2d__gfx_texture_is_valid(uint32_t handle) __attribute__((weak));
+extern int v2d__font_is_page_handle(uint32_t handle) __attribute__((weak));
+extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
+
+/* ---- shapes texture state (raylib SetShapesTexture/GetShapesTexture) ---- */
+static Texture2D s_shapes_tex;
+static Rectangle s_shapes_rec = { 0.0f, 0.0f, 1.0f, 1.0f };
+static int s_shapes_custom;
+static int s_shapes_invalid_logged;
+
+static void shapes_default_texture(void)
+{
+    if (s_shapes_tex.id != 0u) return;
+    if (LoadTextureFromImage) {
+        static uint8_t white_px[4] = { 255, 255, 255, 255 };
+        Image im = { white_px, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+        Texture2D t = LoadTextureFromImage(im);
+        if (t.id != 0u) {
+            s_shapes_tex = t;
+            if (s_shapes_tex.width <= 0) s_shapes_tex.width = 1;
+            if (s_shapes_tex.height <= 0) s_shapes_tex.height = 1;
+            return;
+        }
+    }
+    s_shapes_tex.id = 1u;
+    s_shapes_tex.width = 1;
+    s_shapes_tex.height = 1;
+    s_shapes_tex.mipmaps = 1;
+    s_shapes_tex.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+}
+
+Texture2D GetShapesTexture(void)
+{
+    if (!s_shapes_custom) shapes_default_texture();
+    return s_shapes_tex;
+}
+
+Rectangle GetShapesTextureRectangle(void)
+{
+    return s_shapes_rec;
+}
+
+void SetShapesTexture(Texture2D texture, Rectangle source)
+{
+    int valid = texture.id != 0u && source.width > 0.0f && source.height > 0.0f;
+    if (valid && v2d__gfx_texture_is_valid && !v2d__gfx_texture_is_valid(texture.id)) valid = 0;
+    if (!valid) {
+        if (texture.id != 0u && !s_shapes_invalid_logged && TraceLog) {
+            s_shapes_invalid_logged = 1;
+            TraceLog(LOG_WARNING, "SHAPES: SetShapesTexture: invalid texture or rect, using default");
+        }
+        s_shapes_custom = 0;
+        s_shapes_tex.id = 0u;
+        s_shapes_tex.width = 0;
+        s_shapes_tex.height = 0;
+        s_shapes_rec = (Rectangle){ 0.0f, 0.0f, 1.0f, 1.0f };
+        return;
+    }
+    s_shapes_tex = texture;
+    if (s_shapes_tex.width <= 0) s_shapes_tex.width = 1;
+    if (s_shapes_tex.height <= 0) s_shapes_tex.height = 1;
+    s_shapes_rec = source;
+    s_shapes_custom = 1;
+}
+
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
 
 static uint32_t pack_color(Color c)
@@ -14,7 +80,36 @@ static uint32_t pack_color(Color c)
 
 static void ensure_solid(V2dBatch *b)
 {
-    v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__draw_blend());
+    if (s_shapes_custom && s_shapes_tex.id != 0u) {
+        uint8_t prog = (v2d__font_is_page_handle && v2d__font_is_page_handle(s_shapes_tex.id))
+                           ? V2D_PROG_MASK : V2D_PROG_RGBA;
+        v2d_batch_set_state(b, prog, v2d__draw_blend());
+        v2d_batch_set_texture(b, s_shapes_tex.id);
+    } else {
+        v2d_batch_set_state(b, V2D_PROG_SOLID, v2d__draw_blend());
+    }
+}
+
+static void apply_shape_uv(V2dBatchVert *v, int n)
+{
+    if (!s_shapes_custom || n <= 0) return;
+    float minx = v[0].x, maxx = v[0].x, miny = v[0].y, maxy = v[0].y;
+    for (int i = 1; i < n; i++) {
+        if (v[i].x < minx) minx = v[i].x;
+        if (v[i].x > maxx) maxx = v[i].x;
+        if (v[i].y < miny) miny = v[i].y;
+        if (v[i].y > maxy) maxy = v[i].y;
+    }
+    float dw = maxx - minx;
+    float dh = maxy - miny;
+    float tw = (float)(s_shapes_tex.width > 0 ? s_shapes_tex.width : 1);
+    float th = (float)(s_shapes_tex.height > 0 ? s_shapes_tex.height : 1);
+    for (int i = 0; i < n; i++) {
+        float u = dw > 1e-6f ? (v[i].x - minx) / dw : 0.0f;
+        float w = dh > 1e-6f ? (v[i].y - miny) / dh : 0.0f;
+        v[i].u = (s_shapes_rec.x + u * s_shapes_rec.width) / tw;
+        v[i].v = (s_shapes_rec.y + w * s_shapes_rec.height) / th;
+    }
 }
 
 static void emit_tri(V2dBatch *b, float x0, float y0, float x1, float y1, float x2, float y2,
@@ -27,6 +122,7 @@ static void emit_tri(V2dBatch *b, float x0, float y0, float x1, float y1, float 
         { x1, y1, 0.0f, 0.0f, pack_color(c1) },
         { x2, y2, 0.0f, 0.0f, pack_color(c2) },
     };
+    apply_shape_uv(v, 3);
     v2d_batch_add_triangle_verts(b, v);
 }
 
@@ -34,14 +130,28 @@ static void emit_quad4(V2dBatch *b, const V2dBatchVert v[4])
 {
     if (!b) return;
     ensure_solid(b);
-    v2d_batch_add_quad_verts(b, v);
+    V2dBatchVert out[4] = { v[0], v[1], v[2], v[3] };
+    apply_shape_uv(out, 4);
+    v2d_batch_add_quad_verts(b, out);
 }
 
 static void emit_rect(V2dBatch *b, float x, float y, float w, float h, Color color)
 {
     if (!b) return;
     ensure_solid(b);
-    v2d_batch_add_quad(b, x, y, w, h, pack_color(color));
+    if (!s_shapes_custom) {
+        v2d_batch_add_quad(b, x, y, w, h, pack_color(color));
+        return;
+    }
+    uint32_t rgba = pack_color(color);
+    V2dBatchVert v[4] = {
+        { x, y, 0.0f, 0.0f, rgba },
+        { x + w, y, 0.0f, 0.0f, rgba },
+        { x, y + h, 0.0f, 0.0f, rgba },
+        { x + w, y + h, 0.0f, 0.0f, rgba },
+    };
+    apply_shape_uv(v, 4);
+    v2d_batch_add_quad_verts(b, v);
 }
 
 static V2dBatchVert vert_xy_color(float x, float y, Color c)

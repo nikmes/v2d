@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "stb_truetype.h"
+#include "stb_rect_pack.h"
 
 /* Logging goes through the platform TraceLog when it exists (weak on the host). */
 extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
@@ -14,6 +15,9 @@ extern void UnloadFileData(unsigned char *data) __attribute__((weak));
 /* The default font provider is platform-supplied; a host binary that never touches
  * text (sprite-only tests) pulls this object for the page-handle query alone. */
 extern Font GetFontDefault(void) __attribute__((weak));
+extern bool SaveFileText(const char *fileName, const char *text) __attribute__((weak));
+extern const char *GetFileNameWithoutExt(const char *filePath) __attribute__((weak));
+extern char *TextToPascal(const char *text) __attribute__((weak));
 
 static Font font_default_or_empty(void)
 {
@@ -209,6 +213,8 @@ V2dFontData *v2d_font_build(const uint8_t *ttf, int ttf_size, int base_size,
         g->has_bitmap = 1;
         uint8_t *dst = fd->pages[page] + (size_t)g->y * (size_t)page_size + (size_t)g->x;
         stbtt_MakeCodepointBitmap(&info, dst, w, h, page_size, scale, scale, cp);
+        g->bitmap = (uint8_t *)malloc((size_t)w * (size_t)h);
+        if (g->bitmap) memcpy(g->bitmap, dst, (size_t)w * (size_t)h);
         shelf_x += cw;
         if (ch > shelf_h) shelf_h = ch;
     }
@@ -229,6 +235,9 @@ void v2d_font_free(V2dFontData *fd)
 {
     if (!fd) return;
     v2d_font_free_pages(fd);
+    if (fd->glyphs) {
+        for (int i = 0; i < fd->glyph_count; i++) free(fd->glyphs[i].bitmap);
+    }
     free(fd->pages);
     free(fd->page_handles);
     free(fd->glyphs);
@@ -383,6 +392,21 @@ int v2d__font_register(V2dFontData *fd, int is_default, Font *out)
             e->recs[i].width = (float)g->width;
             e->recs[i].height = (float)g->height;
         }
+        if (g->bitmap && g->width > 0 && g->height > 0) {
+            size_t n = (size_t)g->width * (size_t)g->height;
+            uint8_t *ga = (uint8_t *)malloc(n * 2u);
+            if (ga) {
+                for (size_t p = 0; p < n; p++) {
+                    ga[p * 2u] = 255u;
+                    ga[p * 2u + 1u] = g->bitmap[p];
+                }
+                e->glyphs[i].image.data = ga;
+                e->glyphs[i].image.width = g->width;
+                e->glyphs[i].image.height = g->height;
+                e->glyphs[i].image.mipmaps = 1;
+                e->glyphs[i].image.format = PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA;
+            }
+        }
     }
     e->used = 1;
     e->alive = 1;
@@ -423,6 +447,12 @@ int v2d__font_is_page_handle(uint32_t handle)
     return 0;
 }
 
+static void free_entry_glyph_images(GlyphInfo *glyphs, int count)
+{
+    if (!glyphs) return;
+    for (int i = 0; i < count; i++) free(glyphs[i].image.data);
+}
+
 int v2d__font_unload(const Font *font)
 {
     if (!font || font->texture.id == 0u) return -1;
@@ -439,6 +469,7 @@ int v2d__font_unload(const Font *font)
             }
         }
     }
+    free_entry_glyph_images(e->glyphs, fd ? fd->glyph_count : e->pub.glyphCount);
     free(e->recs);
     free(e->glyphs);
     v2d_font_free(fd);
@@ -460,6 +491,7 @@ void v2d__font_shutdown_all(void)
                 }
             }
         }
+        free_entry_glyph_images(e->glyphs, fd ? fd->glyph_count : e->pub.glyphCount);
         free(e->recs);
         free(e->glyphs);
         v2d_font_free(fd);
@@ -529,6 +561,22 @@ Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size,
     font_log(LOG_INFO, "FONT: [%s] loaded successfully (%d pixel size | %d glyphs | %d page(s))",
              tag ? tag : "?", fd->base_size, fd->glyph_count, fd->page_count);
     return out;
+}
+
+int v2d__font_has_tex_ops(void)
+{
+    return s_ops_set;
+}
+
+int v2d__font_upload_default(V2dFontData *fd)
+{
+    if (!s_ops_set) return -1;
+    return v2d_font_upload_pages(fd, &s_ops);
+}
+
+void v2d__font_destroy_default_page(uint32_t handle)
+{
+    if (handle && s_ops_set && s_ops.destroy_page) s_ops.destroy_page(s_ops.ctx, handle);
 }
 
 /* ---- public raylib API ---- */

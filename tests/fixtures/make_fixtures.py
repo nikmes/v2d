@@ -56,6 +56,16 @@ for c in range(4):
     psd += bytes(p[c] for p in OPAQUE)
 (HERE / "opaque4x3.psd").write_bytes(psd)
 
+# Animated GIF: 3 frames, 8x8, distinct background colours + white marker pixels.
+anim_frames = []
+for rgb in ((255, 0, 0), (0, 255, 0), (0, 0, 255)):
+    im = Image.new("RGB", (8, 8), rgb)
+    for p in range(2):
+        im.putpixel((p, p), (255, 255, 255))
+    anim_frames.append(im)
+anim_frames[0].save(HERE / "anim3.gif", save_all=True, append_images=anim_frames[1:],
+                    duration=100, loop=0)
+
 (HERE / "corrupt.png").write_bytes(b"not a png file at all\x00\x01\x02")
 (HERE / "empty.png").write_bytes(b"")
 print("fixtures written to", HERE)

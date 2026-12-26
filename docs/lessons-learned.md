@@ -1364,3 +1364,72 @@ counters during capture runs, and do not treat those underruns as playback defec
 normal 20 s run `under=0`; frame-time log `window 14 fps` after capture. **Action:**
 METracker `METRACKER_CAPTURE_TOUR` build option, recipe
 `vita-audio-stream-tracker-port.md`.
+
+
+### LL-075 — Retain per-glyph bitmap copies so Font.glyphs[i].image works (raylib image text / font data)
+
+v2d's font build rasterized glyphs into A8 atlas pages and freed the CPU pages after upload,
+leaving public `GlyphInfo.image` zeroed (D-032). raylib's `ImageTextEx`/`ImageDrawText*` render
+from `font.glyphs[i].image` (GRAY_ALPHA after `LoadFontEx`: white gray channel + coverage
+alpha), and `LoadFontData` returns GRAYSCALE glyph images. Fix: keep a compact per-glyph
+A8 copy in `V2dFontData` (tens of KiB for the default subset), build the public entry's
+`GlyphInfo.image` as GRAY_ALPHA (2 bytes/pixel `{255, coverage}`) owned by the font and
+freed by `UnloadFont`/shutdown; spaces keep no bitmap (smaller than raylib's zeroed space
+image); `ImageTextEx` renders at `baseSize` using `ImageDrawImagePro` (which multiplies
+GRAY_ALPHA by tint correctly) and scales the resulting picture (`ImageResizeNN` for the
+default font, `ImageResize` otherwise). `LoadFontFromImage` (XNA grid scan by key colour)
+converts the keyed-out picture to an A8 alpha page (white glyphs expected; coloured glyph
+pixels flattened, offsets/advance 0, `baseSize = rec[0].height`). **Evidence:** host
+`test_2d_gaps` (glyph image format/pixels, ImageText/ImageDrawTextPro/XNA font) and
+hardware `v2d_2d_gaps` `image_text`, `image_text_ex`, `image_draw_text`, `font_from_image`
+PASS (PCH-1000 fw 3.70). **Action:** `v2d_font.c/.h`, `v2d_font_image.c`, `v2d_font_ext.c`.
+
+### LL-076 — raylib font-data quirks: GenImageFontAtlas is GRAY_ALPHA + 3×3 white corner; GenImageText is raw bytes
+
+Two raylib 6.5-dev behaviours that are easy to get wrong: `GenImageFontAtlas` converts the
+packed GRAYSCALE mask atlas to `PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA` (white gray + coverage
+alpha) and writes a 3×3 white block in the bottom-right corner (designed to feed
+`SetShapesTexture`); `LoadFontData` defaults to 95 codepoints from 32, keeps only codepoints
+present in the TTF, uses `FONT_BITMAP` threshold 80 and `FONT_SDF` via
+`stbtt_GetCodepointSDF` (padding 4, on-edge 128, pixel-dist-scale 64). `GenImageText` does
+*not* render text — it copies the text bytes into a GRAYSCALE image. v2d adds
+`stb_rect_pack.h` v1.02 for `packMethod 1` (skyline) and matches `packMethod 0` row packing;
+`recs` are caller-freed and `UnloadImage` frees the atlas. `ExportFontAsCode` writes the
+`FontAsCode exporter v1.0` header with the uncompressed GRAYSCALE branch (`CompressData`
+absent in v2d); generated code is a data-exchange artifact, not a v2d DrawText round-trip.
+**Evidence:** host `test_2d_gaps` atlas pixels/recs/3×3 corner/export markers; hardware
+`font_data`, `font_atlas0`, `font_atlas1`, `gen_image_text`, `export_font_code` PASS.
+**Action:** `v2d_font_ext.c`, `v2d_stbrp.c`, `third_party/stb/stb_rect_pack.h`.
+
+### LL-077 — GXM cubemaps: POT square, 2 KiB face alignment; OpenSK-Vita reference
+
+v2d `LoadTextureCubemap` detects raylib layouts (vertical/horizontal line, 3×4 / 4×3 cross,
+2:1 panorama — note raylib 6.5-dev's auto-detect panorama branch is unreachable; v2d checks
+`width == height*2` inside the width>height case), extracts faces +X,-X,+Y,-Y,+Z,-Z and uploads
+with `sceGxmTextureInitCube`. GXM constraints confirmed against OpenSK-Vita's texture loader
+(reference only): faces must be square POT, and for faces ≥16 px each face's data must start at
+a 2 KiB-aligned offset (OpenSK's `cube_faces` repacks faces for this reason — packed faces
+sampled the wrong face); v2d builds each face swizzled RGBA8 (1 mip) and pads the face stride
+to 2048 bytes; `sceGxmTextureValidate` checks the descriptor. Cube handles live in the normal
+texture registry/pool (fence-deferred free); `DrawTexture*` warns and ignores cube handles
+(sampling needs shaders, absent) and `LoadImageFromTexture` rejects them. **Evidence:**
+hardware `texture_cubemap` + `cubemap_unload` PASS (16×16 strip, 12,288 bytes pool, upload +
+unload), host layout/face tests. **Action:** `v2d_cubemap.c`, `v2d_gfx_texture.c`,
+`v2d_vita_texture.c`.
+
+### LL-078 — Image filter/export limits and the console FPS overlay probe region
+
+`ImageKernelConvolution`/`ImageBlurGaussian`/`ImageDither` mirror raylib 6.5-dev semantics
+(square-kernel check and edge repeat; premultiply + 3 box passes with overlapping-window
+behaviour and blurSize clamped to the smaller dimension to avoid raylib's out-of-bounds read;
+Floyd–Steinberg into R5G6B5/R5G5B5A1/R4G4B4A4 with 7/3/5/1-16 distribution). Unsupported dither
+bpp combinations leave the image unchanged (raylib sets format 0 then still writes data — v2d
+does not). `LoadImageRaw` supports the 7 8-bit formats only; `LoadImageAnim*` flattens GIF frames
+via `stbi_load_gif_from_memory` (non-GIF → 1 frame); `ExportImageAsCode`/`ExportWaveAsCode`/
+`ExportFontAsCode` write raylib-style header text via `SaveFileText` (uncompressed branches).
+Hardware verification example note: the test console's user FPS plugin overlay covers
+`(5..88, 5..24)`; pixel probes/readback must avoid that region (LL-053) or the probe reads the
+plugin's glyphs instead of the scene. **Evidence:** host `test_2d_gaps` filter/dither/export
+tests; hardware `image_blur`, `image_kernel`, `image_dither`, `export_image_code`,
+`readback_size`, `probe_shapes_checker`, `probe_bg` PASS after moving probes out of the overlay.
+**Action:** `v2d_image_ext.c`, `examples/raylib_2d_gaps`.

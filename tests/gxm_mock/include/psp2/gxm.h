@@ -280,6 +280,8 @@ int sceGxmTextureInitSwizzled(SceGxmTexture *texture, const void *data, SceGxmTe
                               unsigned int width, unsigned int height, unsigned int mipCount);
 int sceGxmTextureInitLinear(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
                             unsigned int width, unsigned int height, unsigned int mipCount);
+int sceGxmTextureInitCube(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                          unsigned int width, unsigned int height, unsigned int mipCount);
 int sceGxmTextureValidate(const SceGxmTexture *texture);
 int sceGxmTextureSetMinFilter(SceGxmTexture *texture, SceGxmTextureFilter minFilter);
 int sceGxmTextureSetMagFilter(SceGxmTexture *texture, SceGxmTextureFilter magFilter);

@@ -24,7 +24,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S11](sprint-11-performance-release.md) | Performance and release gate | S10 | done |
 | [S12](sprint-12-galaga-port-compat.md) | Galaga port and raylib compatibility closeout | S11 | done |
 | [S13](sprint-13-metracker-port.md) | METracker port, AudioStream API and native 960×544 layout | S12 | done |
-| [S14](sprint-14-2d-surface-gaps.md) | 2D surface gaps: shapes texture, image operations and font data | S13 | planned |
+| [S14](sprint-14-2d-surface-gaps.md) | 2D surface gaps: shapes texture, image operations and font data | S13 | done |
 | [S15](sprint-15-audio-gaps.md) | Audio gaps: wave editing, stream callbacks/processors, sound update | S13 (release after S14) | planned |
 
 ## Sprint template

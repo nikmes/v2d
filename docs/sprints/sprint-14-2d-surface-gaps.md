@@ -1,6 +1,6 @@
 # Sprint 14 — 2D surface gaps: shapes texture, image operations and font data
 
-> Status: planned (2026-12-26) · Depends on: S13 (v1.2.0, ledger D-053) · Deliverable:
+> Status: done (2026-12-26) · Depends on: S13 (v1.2.0, ledger D-053) · Deliverable:
 > the 22 remaining raylib 6.5-dev functions in the 2D drawing/shapes/camera,
 > textures/images/color and text/fonts ledger areas, host tests + hardware evidence,
 > ledger regenerated (422/630 implemented, 208 absent), v1.3.0 release
@@ -221,18 +221,47 @@ shaders).
   update counts 424→? and limits), LL/recipe/skill updates + `install_skill.sh`, green
   `scripts/check_release.sh`, annotated tag `v1.3`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `bab5fcf` (v1.2.0 + 6.5-dev ledger):
+- **Header/protocol:** 22 signatures copied from `third_party/raylib_ref/raylib-6.5-dev.h`;
+  missing types `TextureCubemap`, `CubemapLayout`, `FontType` added; `audit_raylib.py`
+  reports 446 declarations / 422 shared / 208 missing before implementation.
+- **Shapes:** `v2d_shapes.c` funnels primitives through `ensure_solid`/`emit_quad4`/
+  `emit_rect`/`emit_tri`; custom texture path can set `V2D_PROG_RGBA` or `V2D_PROG_MASK`
+  (`v2d__font_is_page_handle`) and UV from the shapes rect; `GetShapesTexture` white
+  1×1 uses weak `LoadTextureFromImage` + stack image so host tests without platform
+  texture links stay green.
+- **Fonts:** `V2dFontData`/`V2dFontEntry` gives per-glyph rasterized pages; retained A8
+  copies + GRAY_ALPHA public images integrate with existing `UnloadFont`/shutdown;
+  `ImageTextEx` uses public font fields (GRAY_ALPHA tint via `ImageDrawImagePro`).
+  `v2d_font_ext.c` needs `stb_rect_pack.h` v1.02 (vendored, public domain) for skyline
+  packing; `v2d_font_image.c` keeps `LoadFontFromImage` out of `v2d_font.c` so sprite-only
+  host tests do not pull image objects.
+- **Images:** `GetPixelDataSize`/`ImageFormat`/`LoadImageColors`/`ImageResize`/
+  `ImageDrawImagePro`/`SaveFileText` exist; `stb_image` 2.34 compiled with GIF enabled
+  exposes `stbi_load_gif_from_memory`; host fixtures can add a deterministic 3-frame GIF.
+- **Cubemap:** GXM `sceGxmTextureInitCube` exists; host mock needed a cubemap stub
+  (`tests/gxm_mock`); face extraction is a pure core helper (`v2d_cubemap.c`) host-tested
+  separately from the Vita-only `LoadTextureCubemap` upload. OpenSK-Vita's
+  `gfx_resource.c` (reference only) confirms cube face 2 KiB alignment and POT
+  requirement.
+- **Hardware loop:** console reachable (PCH-1000 fw 3.70, 192.168.0.109); example shares
+  `VITD00001` data dir convention; probes must avoid the top-left FPS plugin overlay
+  `(5..88,5..24)`.
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S14-T0 | Shapes texture state + custom texture UV rendering (3 functions) | host batch/UV tests green; default white texture solid fast path unchanged; hardware checker probe matches | planned |
-| S14-T1 | Retained CPU glyph bitmaps + `ImageText*`/`ImageDrawText*`/`GenImageText` (6 functions) | ImageText/ImageDrawTextPro golden pixel tests; GenImageText raw copy; unload frees bitmaps; no leaks | planned |
-| S14-T2 | `LoadFontData`/`UnloadFontData`/`GenImageFontAtlas`/`LoadFontFromImage`/`ExportFontAsCode` (5 functions) | TTF glyph/atlas tests both pack methods; XNA font image loads and draws; export header checks; `FontType`/structs compile | planned |
-| S14-T3 | `LoadImageRaw`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadTextureCubemap` (4 functions) | raw formats + bounds tests; 3-frame GIF fixture frames/pixels; cubemap layouts host-tested; device load/unload memory check | planned |
-| S14-T4 | `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `ExportImageAsCode` (4 functions) | algorithm golden tests (blur/kernel/dither 3 formats); image-as-code header/bytes round-trip | planned |
-| S14-T5 | Host tests + docs/ledger: api.md rows/counts, design notes, regenerate ledger | `ctest --preset host` green; `gen_compat_ledger.py --check` green with 422/208, 100% in the three 2D areas | planned |
-| S14-T6 | Hardware verification example on PCH-1000 fw 3.70: all 22 functions, probes/screenshot, cubemap load/unload, exports to ux0:data | log PASS lines + probes/screenshot 960×544; memory returns; no crashes/warnings unexpected | planned |
-| S14-T7 | Release v1.3.0: version bump, release notes, D-054 results, LL/recipe/skill, `check_release.sh`, tag `v1.3` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | planned |
+| S14-T0 | Shapes texture state + custom texture UV rendering (3 functions) | host batch/UV tests green; default white texture solid fast path unchanged; hardware checker probe matches | done — lazy 1×1 white RGBA8 default, `SetShapesTexture` reset on id 0/zero/stale, custom texture routes shapes via RGBA/mask (font page) with rec-mapped bbox UVs; `test_2d_gaps` checks program/texture/UV/curvature; hardware `shapes_default`/`shapes_custom` PASS + checker probes RED(102,102)/GREEN(140,102)/BLUE(102,140) |
+| S14-T1 | Retained CPU glyph bitmaps + `ImageText*`/`ImageDrawText*`/`GenImageText` (6 functions) | ImageText/ImageDrawTextPro golden pixel tests; GenImageText raw copy; unload frees bitmaps; no leaks | done — per-glyph A8 copies retained, public `GlyphInfo.image` GRAY_ALPHA white+coverage owned by font, `ImageText/ImageTextEx/ImageDrawText*` render at baseSize + scale, `GenImageText` raw bytes; host tests + hardware `image_text`, `image_text_ex`, `gen_image_text`, `image_draw_text` PASS |
+| S14-T2 | `LoadFontData`/`UnloadFontData`/`GenImageFontAtlas`/`LoadFontFromImage`/`ExportFontAsCode` (5 functions) | TTF glyph/atlas tests both pack methods; XNA font image loads and draws; export header checks; `FontType`/structs compile | done — `LoadFontData` default/bitmap/SDF, atlas GRAY_ALPHA + 3×3 white corner both pack methods (stb_rect_pack v1.02), XNA `LoadFontFromImage` → A8 page, uncompressed GRAYSCALE FontAsCode export; host tests + hardware `font_data`, `font_atlas0`, `font_atlas1`, `font_from_image`, `export_font_code` PASS |
+| S14-T3 | `LoadImageRaw`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadTextureCubemap` (4 functions) | raw formats + bounds tests; 3-frame GIF fixture frames/pixels; cubemap layouts host-tested; device load/unload memory check | done — 7 8-bit raw formats + bounds, GIF frames via `stbi_load_gif_from_memory`, cubemap layouts + GXM cube (POT square, 1 mip, 2 KiB face stride per OpenSK reference); host tests + hardware `image_raw`, `image_raw_bad`, `image_anim_gif`, `image_anim_mem`, `texture_cubemap` (16×16, 12,288 B), `cubemap_unload` PASS |
+| S14-T4 | `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `ExportImageAsCode` (4 functions) | algorithm golden tests (blur/kernel/dither 3 formats); image-as-code header/bytes round-trip | done — blur/kernel/dither mirror raylib 6.5-dev (blurSize clamped, unsupported dither unchanged), ImageAsCode v1.0 via SaveFileText; host tests + hardware `image_blur`, `image_kernel`, `image_dither`, `export_image_code` PASS |
+| S14-T5 | Host tests + docs/ledger: api.md rows/counts, design notes, regenerate ledger | `ctest --preset host` green; `gen_compat_ledger.py --check` green with 422/208, 100% in the three 2D areas | done — 27/27 host tests (`test_2d_gaps`), API docs 469, ledger 422/630 (208 absent; 2D drawing 89/89, textures 125/125, text/fonts 59/59 = 100%; 4 param-name-only, 0 type mismatch) |
+| S14-T6 | Hardware verification example on PCH-1000 fw 3.70: all 22 functions, probes/screenshot, cubemap load/unload, exports to ux0:data | log PASS lines + probes/screenshot 960×544; memory returns; no crashes/warnings unexpected | done — `examples/raylib_2d_gaps` (VITD00001): 25/25 PASS, checker probes RED/GREEN/BLUE, `readback_size` 960×544, `2d_gaps.png` 960×544, exports raw.bin/image_code.h/font_code.h in `ux0:data/VITD00001/`, cube 12,288 B load/unload, textures live=1 (default white 4 B) after unloads, clean `shutdown: complete` |
+| S14-T7 | Release v1.3.0: version bump, release notes, D-054 results, LL/recipe/skill, `check_release.sh`, tag `v1.3` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | done — v1.3.0, `docs/release-notes-v1.3.md`, D-056 results, LL-075..LL-078, recipe `raylib-2d-image-font-gaps.md`, skill refs updated + installed, `check_release.sh` green, annotated tag `v1.3` |
 
 ## Implementation order
 
@@ -244,14 +273,14 @@ shaders).
 
 ## Exit criteria
 
-- [ ] All 22 functions declared with exact raylib 6.5-dev signatures and implemented;
+- [x] All 22 functions declared with exact raylib 6.5-dev signatures and implemented;
       `FontType`, `TextureCubemap`, `CubemapLayout` types added.
-- [ ] Host tests green (new glyph/atlas/image-text/shapes-texture/raw/GIF/cubemap/filter/
+- [x] Host tests green (new glyph/atlas/image-text/shapes-texture/raw/GIF/cubemap/filter/
       export cases), `scripts/check_release.sh` green, ledger 422/208 and 100% coverage
       in 2D drawing, textures/images/color and text/fonts.
-- [ ] Hardware verification example passes on PCH-1000 fw 3.70 with PASS log, 960×544
+- [x] Hardware verification example passes on PCH-1000 fw 3.70 with PASS log, 960×544
       screenshot/probes, cubemap load/unload and exports under `ux0:data/<TITLE>/`.
-- [ ] v1.3.0 release: release notes, api.md, design D-054, plan/README/index, LL,
+- [x] v1.3.0 release: release notes, api.md, design D-054, plan/README/index, LL,
       recipe, skill updated + installed (diff empty), annotated tag `v1.3`.
 
 ## Lessons and recipes
@@ -270,5 +299,5 @@ shaders).
 - Created from the 6.5-dev ledger (`docs/raylib-compat-ledger.md`) and a survey of
   `v2d_*` and raylib 6.5-dev reference sources; no implementation started.
 - Sprints 14 (this) and 15 (audio gaps) complete the four 2D/audio areas requested;
-  after both the ledger is expected to read 436 implemented / 194 absent (remaining:
+  after both the ledger is expected to read 436 implemented / 194 absent (after S14: 422/208) (remaining:
   3D/shaders/VR 106, PSP platform 9, window/input/desktop 46, core/files/system 33).

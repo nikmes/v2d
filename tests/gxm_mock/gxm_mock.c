@@ -459,6 +459,26 @@ int sceGxmTextureInitLinear(SceGxmTexture *texture, const void *data, SceGxmText
     return 0;
 }
 
+int sceGxmTextureInitCube(SceGxmTexture *texture, const void *data, SceGxmTextureFormat texFormat,
+                          unsigned int width, unsigned int height, unsigned int mipCount)
+{
+    if (!texture || !data || width == 0u || height == 0u || mipCount == 0u || width != height) {
+        mock_error("TextureInitCube invalid argument");
+        return -1;
+    }
+    if (width > 4096u || (width & (width - 1u)) != 0u) {
+        mock_error("TextureInitCube requires POT dimensions");
+        return -1;
+    }
+    texture->words[0] = 0x54584554u;
+    texture->words[1] = ((uint32_t)height << 16) | (width & 0xFFFFu);
+    texture->words[2] = (uint32_t)mipCount;
+    texture->words[3] = (uint32_t)texFormat | 2u;
+    m.texture_swizzled++;
+    m.last_tex_format = (unsigned)texFormat;
+    return 0;
+}
+
 int sceGxmTextureValidate(const SceGxmTexture *texture)
 {
     m.texture_validate++;

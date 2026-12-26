@@ -19,7 +19,10 @@ add_library(v2d STATIC
     core/v2d_texload.c
     core/v2d_pool.c
     core/v2d_stbtt.c
+    core/v2d_stbrp.c
     core/v2d_font.c
+    core/v2d_font_ext.c
+    core/v2d_font_image.c
     core/v2d_text.c
     core/v2d_input.c
     core/v2d_drwav.c
@@ -35,6 +38,8 @@ add_library(v2d STATIC
     core/v2d_text_helpers.c
     core/v2d_image_ops.c
     core/v2d_image_draw.c
+    core/v2d_image_ext.c
+    core/v2d_cubemap.c
     core/v2d_error.c
     core/v2d_atlas.c
 )

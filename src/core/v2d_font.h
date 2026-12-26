@@ -20,6 +20,7 @@ typedef struct V2dGlyph {
     int x;    /* inner glyph rect in the page */
     int y;
     int has_bitmap;
+    uint8_t *bitmap; /* retained A8 coverage copy (glyph width x height) */
 } V2dGlyph;
 
 typedef struct V2dFontData {
@@ -53,6 +54,9 @@ void v2d_font_free_pages(V2dFontData *fd);
 /* Provider + registry */
 void v2d__font_set_ops(const V2dFontTexOps *ops);
 int v2d__font_register(V2dFontData *fd, int is_default, Font *out);
+int v2d__font_has_tex_ops(void);
+int v2d__font_upload_default(V2dFontData *fd);
+void v2d__font_destroy_default_page(uint32_t handle);
 Font v2d__font_load_memory(const char *file_type, const uint8_t *data, int size, int font_size,
                            const int *codepoints, int count, int is_default, const char *tag);
 const V2dFontData *v2d__font_data_for(const Font *font);

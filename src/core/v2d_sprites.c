@@ -11,8 +11,19 @@ static uint32_t sprite_pack_color(Color c)
     return ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) | ((uint32_t)c.b << 8) | (uint32_t)c.a;
 }
 
+extern int v2d__gfx_texture_is_cube(uint32_t handle) __attribute__((weak));
+extern void TraceLog(int logLevel, const char *text, ...) __attribute__((weak));
+
 static int sprite_valid(Texture2D texture)
 {
+    if (v2d__gfx_texture_is_cube && v2d__gfx_texture_is_cube(texture.id)) {
+        static int cube_warned;
+        if (!cube_warned && TraceLog) {
+            cube_warned = 1;
+            TraceLog(LOG_WARNING, "SPRITES: cubemap textures cannot be drawn with DrawTexture*");
+        }
+        return 0;
+    }
     return texture.id != 0u && texture.width > 0 && texture.height > 0;
 }
 

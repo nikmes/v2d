@@ -59,7 +59,17 @@ The first run compiles the fixed shader set and caches GXP files in
   write paths resolve under `ux0:data/<TITLE_ID>/`**.
 - **Text:** only `.ttf`/`.otf` via stb_truetype; A8 glyph atlas pages (1024×1024, up to
   8 pages, packed at load). Missing glyphs render as `'?'`. Glyph queries and
-  `GetGlyphAtlasRec` cover page 0 only; `GlyphInfo.image` is zeroed. String helpers use
+  `GetGlyphAtlasRec` cover page 0 only; `GlyphInfo.image` is populated as GRAY_ALPHA
+  `{255, coverage}` owned by the font (freed by `UnloadFont`) and is used by
+  `ImageTextEx`/`ImageDrawText*`. `LoadFontData`/`UnloadFontData` take TTF bytes and
+  return/consume GRAYSCALE glyph images (`FONT_DEFAULT`/`FONT_BITMAP` threshold 80/
+  `FONT_SDF` image-only, default 95 codepoints from 32); `GenImageFontAtlas` returns a
+  GRAY_ALPHA atlas with a 3×3 white block bottom-right (packMethod 0 row / 1 skyline);
+  `LoadFontFromImage` scans an XNA key-colour grid and converts it to an A8 mask page
+  (coloured glyph pixels flattened, offsets/advance 0, `baseSize = glyph height`);
+  `GenImageText` copies raw text bytes into a GRAYSCALE image (not rendered text);
+  `ExportFontAsCode` writes an uncompressed GRAYSCALE `FontAsCode exporter v1.0` header
+  (data exchange artifact; not a v2d DrawText round-trip). String helpers use
   raylib's static 1024-byte buffers (128 splits for `TextSplit`) and are overwritten on
   the next call; `*Alloc` variants allocate with `MemAlloc` and must be freed with
   `MemFree` (`MemAlloc` zero-initialises). `TextFormat` uses one static buffer.
@@ -72,6 +82,23 @@ The first run compiles the fixed shader set and caches GXP files in
   rejected by `ImageFormat` with a warning. Textures always upload RGBA8 with a generated
   mip chain (`ImageMipmaps`/`GenTextureMipmaps` are no-ops). `LoadRenderTextureEx`
   accepts RGBA8 only (other formats warn and return an empty RT).
+- **Image gaps (S14):** `LoadImageRaw` supports the 7 8-bit uncompressed formats
+  (headerSize offset; unsupported 16/32-bit/compressed rejected with empty image);
+  `LoadImageAnim`/`LoadImageAnimFromMemory` flatten GIF frames as RGBA8 via
+  `stbi_load_gif_from_memory` (non-GIF -> 1 frame); `LoadTextureCubemap` accepts
+  vertical/horizontal lines, 3×4 / 4×3 crosses and 2:1 panorama and uploads a GXM cube
+  texture (square POT face required, 1 mip, face order +X,-X,+Y,-Y,+Z,-Z, 2 KiB face
+  stride for faces >=16 px; cube handles are not drawable via `DrawTexture*` — cubemap
+  sampling needs shaders); `ImageBlurGaussian` (premultiply + 3 box passes, blurSize
+  clamped to the smaller dimension), `ImageKernelConvolution` (square kernel, edge
+  repeat) and `ImageDither` (Floyd–Steinberg into R5G6B5/R5G5B5A1/R4G4B4A4; unsupported
+  bpp combinations leave the image unchanged) follow raylib 6.5-dev; `ExportImageAsCode`
+  writes `ImageAsCode exporter v1.0` text via `SaveFileText`.
+- **Shapes texture:** `GetShapesTexture` defaults to a lazily created 1×1 white RGBA8
+  texture with rec `{0,0,1,1}`; `SetShapesTexture` resets on id 0 / zero rec / stale
+  handle; a custom shape texture routes shapes through the textured program (mask
+  program when the handle is a font page) with the rec mapped across each primitive's
+  bounding box; the default keeps the solid fast path.
 - **PNG export / screenshots:** PNG only (`stb_image_write`). `TakeScreenshot(file)` and
   `v2d_screenshot(file)` read back the front display buffer (blocking: display queue
   finish + VMD sync; call between `EndDrawing` and the next `BeginDrawing`, max 2 frames
@@ -120,25 +147,25 @@ Audit: `python3 tools/audit_raylib.py <path/to/raylib-6.2/src/raylib.h>`.
 Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-dev adds
 11 functions over 6.2 — 9 `PSP_*`, `SetAudioPoolSize`, `SetClipboardImage` — with no
 removals or signature changes) lives in the generated
-[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 400 shared (397 exact signatures,
-3 type-identical with only parameter-name differences), 230 absent, 24 superset helpers,
+[`raylib-compat-ledger.md`](raylib-compat-ledger.md): 422 shared (418 exact signatures,
+4 type-identical with only parameter-name differences), 208 absent, 24 superset helpers,
 23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
-- v2d `include/raylib.h` functions: **424** (400 shared + 24 superset helpers: `Clamp`,
+- v2d `include/raylib.h` functions: **446** (422 shared + 24 superset helpers: `Clamp`,
   `Lerp`, `Vector2*`, `GetTextureWidth/Height`)
-- Deliberately absent: **219** (categorized below)
+- Deliberately absent: **197** (categorized below)
 - Native extensions: see the `v2d.h` table below.
 
 ### Deliberately absent raylib 6.2 functions
 
-**3D / shaders / VR** (101): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadTextureCubemap`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
+**3D / shaders / VR** (100): `BeginShaderMode`, `BeginVrStereoMode`, `CheckCollisionBoxSphere`, `CheckCollisionSpheres`, `DrawBillboard`, `DrawBillboardPro`, `DrawBillboardRec`, `DrawBoundingBox`, `DrawCapsule`, `DrawCapsuleWires`, `DrawCube`, `DrawCubeV`, `DrawCubeWires`, `DrawCubeWiresV`, `DrawCylinder`, `DrawCylinderEx`, `DrawCylinderWires`, `DrawCylinderWiresEx`, `DrawGrid`, `DrawLine3D`, `DrawMesh`, `DrawMeshInstanced`, `DrawModel`, `DrawModelEx`, `DrawModelWires`, `DrawModelWiresEx`, `DrawPlane`, `DrawPoint3D`, `DrawRay`, `DrawSphere`, `DrawSphereEx`, `DrawSphereWires`, `DrawTriangle3D`, `EndShaderMode`, `EndVrStereoMode`, `ExportAutomationEventList`, `ExportMesh`, `ExportMeshAsCode`, `GenMeshCone`, `GenMeshCube`, `GenMeshCubicmap`, `GenMeshCylinder`, `GenMeshHeightmap`, `GenMeshHemiSphere`, `GenMeshKnot`, `GenMeshPlane`, `GenMeshPoly`, `GenMeshSphere`, `GenMeshTangents`, `GenMeshTorus`, `GetMeshBoundingBox`, `GetModelBoundingBox`, `GetRayCollisionBox`, `GetRayCollisionMesh`, `GetRayCollisionQuad`, `GetRayCollisionSphere`, `GetRayCollisionTriangle`, `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetShaderLocation`, `GetShaderLocationAttrib`, `GetWorldToScreen`, `GetWorldToScreenEx`, `IsMaterialValid`, `IsModelAnimationValid`, `IsModelValid`, `IsShaderValid`, `LoadAutomationEventList`, `LoadMaterialDefault`, `LoadMaterials`, `LoadModel`, `LoadModelAnimations`, `LoadModelFromMesh`, `LoadShader`, `LoadShaderFromMemory`, `LoadVrStereoConfig`, `PlayAutomationEvent`, `SetAutomationEventBaseFrame`, `SetAutomationEventList`, `SetMaterialTexture`, `SetModelMeshMaterial`, `SetShaderValue`, `SetShaderValueMatrix`, `SetShaderValueTexture`, `SetShaderValueV`, `StartAutomationEventRecording`, `StopAutomationEventRecording`, `UnloadAutomationEventList`, `UnloadMaterial`, `UnloadMesh`, `UnloadModel`, `UnloadModelAnimations`, `UnloadShader`, `UnloadVrStereoConfig`, `UpdateCamera`, `UpdateCameraPro`, `UpdateMeshBuffer`, `UpdateModelAnimation`, `UpdateModelAnimationEx`, `UploadMesh`
 **Audio streams / wave editing** (13): `AttachAudioMixedProcessor`, `AttachAudioStreamProcessor`, `DetachAudioMixedProcessor`, `DetachAudioStreamProcessor`, `ExportWave`, `ExportWaveAsCode`, `LoadWaveSamples`, `SetAudioStreamCallback`, `UnloadWaveSamples`, `UpdateSound`, `WaveCopy`, `WaveCrop`, `WaveFormat`
 **Desktop/mouse/window-manager APIs** (51): `DisableCursor`, `DisableEventWaiting`, `EnableCursor`, `EnableEventWaiting`, `GetApplicationDirectory`, `GetCharPressed`, `GetClipboardImage`, `GetClipboardText`, `GetGestureDetected`, `GetGestureDragAngle`, `GetGestureDragVector`, `GetGestureHoldDuration`, `GetGesturePinchAngle`, `GetGesturePinchVector`, `GetKeyName`, `GetMouseDelta`, `GetMousePosition`, `GetMouseWheelMove`, `GetMouseWheelMoveV`, `GetMouseX`, `GetMouseY`, `HideCursor`, `IsCursorHidden`, `IsCursorOnScreen`, `IsFileDropped`, `IsGestureDetected`, `IsKeyPressedRepeat`, `IsMouseButtonDown`, `IsMouseButtonPressed`, `IsMouseButtonReleased`, `IsMouseButtonUp`, `LoadDroppedFiles`, `OpenURL`, `SetClipboardText`, `SetGamepadMappings`, `SetGamepadVibration`, `SetGesturesEnabled`, `SetMouseCursor`, `SetMouseOffset`, `SetMousePosition`, `SetMouseScale`, `SetWindowFocused`, `SetWindowMaxSize`, `SetWindowMinSize`, `SetWindowMonitor`, `SetWindowOpacity`, `SetWindowPosition`, `SetWindowSize`, `ShowCursor`, `SwapScreenBuffer`, `UnloadDroppedFiles`
-**Font-data / text-in-image helpers** (17): `FileTextFindIndex`, `FileTextReplace`, `GenImageText`, `GetShapesTexture`, `GetShapesTextureRectangle`, `ImageDrawText`, `ImageDrawTextEx`, `ImageDrawTextPro`, `ImageText`, `ImageTextEx`, `LoadFontData`, `LoadFontFromImage`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `SetShapesTexture`, `UnloadFileText`, `UnloadFontData`
-**Image animations / heavy filters / hashing** (14): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`, `ImageBlurGaussian`, `ImageDither`, `ImageKernelConvolution`, `LoadImageAnim`, `LoadImageAnimFromMemory`, `LoadImageRaw`
-**Other 2D helpers / file-system extras** (23): `BeginMode3D`, `ChangeDirectory`, `CheckCollisionBoxes`, `DrawCircle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `ExportDataAsCode`, `ExportFontAsCode`, `ExportImageAsCode`, `GenImageFontAtlas`, `GetCameraMatrix`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx`, `GetFileModTime`, `GetPrevDirectoryPath`, `GetWorkingDirectory`, `IsFileHidden`, `IsFileNameValid`, `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `SetLoadFileDataCallback`, `SetSaveFileDataCallback`, `UnloadDirectoryFiles`
+**Font-data / text-in-image helpers** (5): `FileTextFindIndex`, `FileTextReplace`, `SetLoadFileTextCallback`, `SetSaveFileTextCallback`, `UnloadFileText`
+**Image animations / heavy filters / hashing** (8): `CompressData`, `ComputeCRC32`, `ComputeMD5`, `ComputeSHA1`, `ComputeSHA256`, `DecodeDataBase64`, `DecompressData`, `EncodeDataBase64`
+**Other 2D helpers / file-system extras** (20): `BeginMode3D`, `ChangeDirectory`, `CheckCollisionBoxes`, `DrawCircle3D`, `DrawTriangleStrip3D`, `EndMode3D`, `ExportDataAsCode`, `GetCameraMatrix`, `GetDirectoryFileCount`, `GetDirectoryFileCountEx`, `GetFileModTime`, `GetPrevDirectoryPath`, `GetWorkingDirectory`, `IsFileHidden`, `IsFileNameValid`, `LoadDirectoryFiles`, `LoadDirectoryFilesEx`, `SetLoadFileDataCallback`, `SetSaveFileDataCallback`, `UnloadDirectoryFiles`
 
 ## Function reference (implemented)
 
@@ -217,10 +244,14 @@ above. Sections follow the header order.
 |---|---|
 | `LoadImage` | `Image LoadImage(const char *fileName);` |
 | `LoadImageFromMemory` | `Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` |
+| `LoadImageRaw` | `Image LoadImageRaw(const char *fileName, int width, int height, int format, int headerSize);` |
+| `LoadImageAnim` | `Image LoadImageAnim(const char *fileName, int *frames);` |
+| `LoadImageAnimFromMemory` | `Image LoadImageAnimFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int *frames);` |
 | `UnloadImage` | `void UnloadImage(Image image);` |
 | `IsImageValid` | `bool IsImageValid(Image image);` |
 | `LoadTexture` | `Texture2D LoadTexture(const char *fileName);` |
 | `LoadTextureFromImage` | `Texture2D LoadTextureFromImage(Image image);` |
+| `LoadTextureCubemap` | `TextureCubemap LoadTextureCubemap(Image image, int layout);` |
 | `UnloadTexture` | `void UnloadTexture(Texture2D texture);` |
 | `IsTextureValid` | `bool IsTextureValid(Texture2D texture);` |
 | `SetTextureFilter` | `void SetTextureFilter(Texture2D texture, int filter);` |
@@ -245,6 +276,11 @@ above. Sections follow the header order.
 | Function | Signature |
 |---|---|
 | `GetFontDefault` | `Font GetFontDefault(void);` |
+| `LoadFontData` | `GlyphInfo * LoadFontData(const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount, int type, int *glyphCount);` |
+| `UnloadFontData` | `void UnloadFontData(GlyphInfo *glyphs, int glyphCount);` |
+| `LoadFontFromImage` | `Font LoadFontFromImage(Image image, Color key, int firstChar);` |
+| `GenImageFontAtlas` | `Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyphCount, int fontSize, int padding, int packMethod);` |
+| `ExportFontAsCode` | `bool ExportFontAsCode(Font font, const char *fileName);` |
 | `LoadFont` | `Font LoadFont(const char *fileName);` |
 | `LoadFontEx` | `Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount);` |
 | `LoadFontFromMemory` | `Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount);` |
@@ -359,6 +395,9 @@ above. Sections follow the header order.
 | `DrawRectangleGradientEx` | `void DrawRectangleGradientEx(Rectangle rec, Color col1, Color col2, Color col3, Color col4);` |
 | `DrawRectangleLines` | `void DrawRectangleLines(int posX, int posY, int width, int height, Color color);` |
 | `DrawRectangleLinesEx` | `void DrawRectangleLinesEx(Rectangle rec, float thick, Color color);` |
+| `GetShapesTexture` | `Texture2D GetShapesTexture(void);` |
+| `GetShapesTextureRectangle` | `Rectangle GetShapesTextureRectangle(void);` |
+| `SetShapesTexture` | `void SetShapesTexture(Texture2D texture, Rectangle source);` |
 | `DrawTriangle` | `void DrawTriangle(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
 | `DrawTriangleGradient` | `void DrawTriangleGradient(Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);` |
 | `DrawTriangleLines` | `void DrawTriangleLines(Vector2 v1, Vector2 v2, Vector2 v3, Color color);` |
@@ -529,6 +568,11 @@ above. Sections follow the header order.
 | `ImageAlphaPremultiply` | `void ImageAlphaPremultiply(Image *image);` |
 | `ImageMipmaps` | `void ImageMipmaps(Image *image);` |
 | `ImageClearBackground` | `void ImageClearBackground(Image *dst, Color color);` |
+| `GenImageText` | `Image GenImageText(int width, int height, const char *text);` |
+| `ImageBlurGaussian` | `void ImageBlurGaussian(Image *image, int blurSize);` |
+| `ImageDither` | `void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp);` |
+| `ImageKernelConvolution` | `void ImageKernelConvolution(Image *image, const float *kernel, int kernelSize);` |
+| `ExportImageAsCode` | `bool ExportImageAsCode(Image image, const char *fileName);` |
 | `LoadImageColors` | `Color * LoadImageColors(Image image);` |
 | `UnloadImageColors` | `void UnloadImageColors(Color *colors);` |
 | `LoadImagePalette` | `Color * LoadImagePalette(Image image, int maxPaletteSize, int *colorCount);` |
@@ -579,6 +623,11 @@ above. Sections follow the header order.
 | `ImageDrawImageRec` | `void ImageDrawImageRec(Image *dst, Image src, Rectangle srcRec, Vector2 position, Color tint);` |
 | `ImageDrawImagePro` | `void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec, Rectangle dstRec, Vector2 origin, float rotation, Color tint);` |
 | `ImageDrawImageEx` | `void ImageDrawImageEx(Image *dst, Image src, Vector2 position, float rotation, float scale, Color tint);` |
+| `ImageDrawText` | `void ImageDrawText(Image *dst, const char *text, int posX, int posY, int fontSize, Color color);` |
+| `ImageDrawTextEx` | `void ImageDrawTextEx(Image *dst, Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);` |
+| `ImageDrawTextPro` | `void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);` |
+| `ImageText` | `Image ImageText(const char *text, int fontSize, Color color);` |
+| `ImageTextEx` | `Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);` |
 ### Render / window extras
 
 | Function | Signature |

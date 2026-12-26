@@ -67,6 +67,9 @@ add_test(NAME test_gxm_mock COMMAND test_gxm_mock)
 v2d_add_test(test_collision test_collision.c)
 v2d_add_test(test_helpers test_helpers.c)
 v2d_add_test(test_image_ops test_image_ops.c)
+v2d_add_test(test_2d_gaps test_2d_gaps.c)
+target_include_directories(test_2d_gaps PRIVATE ${CMAKE_BINARY_DIR}/src/generated)
+target_compile_definitions(test_2d_gaps PRIVATE V2D_FIXTURE_DIR="${V2D_SOURCE_DIR}/tests/fixtures")
 
 v2d_add_test(test_frame_alloc test_frame_alloc.c)
 target_link_options(test_frame_alloc PRIVATE

@@ -113,6 +113,22 @@ typedef struct Texture {
 } Texture;
 
 typedef Texture Texture2D;
+typedef Texture TextureCubemap;
+
+typedef enum {
+    CUBEMAP_LAYOUT_AUTO_DETECT = 0,
+    CUBEMAP_LAYOUT_LINE_VERTICAL,
+    CUBEMAP_LAYOUT_LINE_HORIZONTAL,
+    CUBEMAP_LAYOUT_CROSS_THREE_BY_FOUR,
+    CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE,
+    CUBEMAP_LAYOUT_PANORAMA
+} CubemapLayout;
+
+typedef enum {
+    FONT_DEFAULT = 0,
+    FONT_BITMAP,
+    FONT_SDF
+} FontType;
 
 typedef struct RenderTexture {
     unsigned int id;
@@ -487,11 +503,15 @@ Vector3 ColorToHSV(Color color);
 /* Images and textures */
 Image LoadImage(const char *fileName);
 Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);
+Image LoadImageRaw(const char *fileName, int width, int height, int format, int headerSize);
+Image LoadImageAnim(const char *fileName, int *frames);
+Image LoadImageAnimFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int *frames);
 void UnloadImage(Image image);
 bool IsImageValid(Image image);
 
 Texture2D LoadTexture(const char *fileName);
 Texture2D LoadTextureFromImage(Image image);
+TextureCubemap LoadTextureCubemap(Image image, int layout);
 void UnloadTexture(Texture2D texture);
 bool IsTextureValid(Texture2D texture);
 void SetTextureFilter(Texture2D texture, int filter);
@@ -518,6 +538,11 @@ void EndBlendMode(void);
 Font GetFontDefault(void);
 Font LoadFont(const char *fileName);
 Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount);
+GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount, int type, int *glyphCount);
+void UnloadFontData(GlyphInfo *glyphs, int glyphCount);
+Font LoadFontFromImage(Image image, Color key, int firstChar);
+Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyphCount, int fontSize, int padding, int packMethod);
+bool ExportFontAsCode(Font font, const char *fileName);
 Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int dataSize,
                         int fontSize, const int *codepoints, int codepointCount);
 void UnloadFont(Font font);
@@ -627,6 +652,9 @@ void DrawRectangleGradientH(int posX, int posY, int width, int height, Color lef
 void DrawRectangleGradientEx(Rectangle rec, Color col1, Color col2, Color col3, Color col4);
 void DrawRectangleLines(int posX, int posY, int width, int height, Color color);
 void DrawRectangleLinesEx(Rectangle rec, float thick, Color color);
+Texture2D GetShapesTexture(void);
+Rectangle GetShapesTextureRectangle(void);
+void SetShapesTexture(Texture2D texture, Rectangle source);
 
 void DrawTriangle(Vector2 v1, Vector2 v2, Vector2 v3, Color color);
 void DrawTriangleGradient(Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);
@@ -792,6 +820,11 @@ void ImageAlphaMask(Image *image, Image alphaMask);
 void ImageAlphaPremultiply(Image *image);
 void ImageMipmaps(Image *image);
 void ImageClearBackground(Image *dst, Color color);
+Image GenImageText(int width, int height, const char *text);
+void ImageBlurGaussian(Image *image, int blurSize);
+void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp);
+void ImageKernelConvolution(Image *image, const float *kernel, int kernelSize);
+bool ExportImageAsCode(Image image, const char *fileName);
 Color *LoadImageColors(Image image);
 void UnloadImageColors(Color *colors);
 Color *LoadImagePalette(Image image, int maxPaletteSize, int *colorCount);
@@ -842,6 +875,11 @@ void ImageDrawImage(Image *dst, Image src, int posX, int posY, Color tint);
 void ImageDrawImageRec(Image *dst, Image src, Rectangle srcRec, Vector2 position, Color tint);
 void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec, Rectangle dstRec, Vector2 origin, float rotation, Color tint);
 void ImageDrawImageEx(Image *dst, Image src, Vector2 position, float rotation, float scale, Color tint);
+void ImageDrawText(Image *dst, const char *text, int posX, int posY, int fontSize, Color color);
+void ImageDrawTextEx(Image *dst, Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);
+void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);
+Image ImageText(const char *text, int fontSize, Color color);
+Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);
 
 /* Render / window extras */
 RenderTexture2D LoadRenderTextureEx(int width, int height, int format);

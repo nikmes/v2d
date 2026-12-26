@@ -17,29 +17,29 @@
 | Metric | Count |
 |---|---:|
 | raylib 6.5-dev RLAPI functions | 630 |
-| Declared in v2d `include/raylib.h` | 424 |
-| Implemented with matching signature | 400 |
-| — exact signature including parameter names | 397 |
-| — identical types, parameter names differ | 3 |
+| Declared in v2d `include/raylib.h` | 446 |
+| Implemented with matching signature | 422 |
+| — exact signature including parameter names | 418 |
+| — identical types, parameter names differ | 4 |
 | — type mismatch | 0 |
-| Absent | 230 |
+| Absent | 208 |
 | v2d superset helpers (not in raylib baseline) | 24 |
 | `include/v2d.h` extension functions | 23 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 447 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 469 |
 
-Coverage of all raylib 6.5-dev functions: **400/630 (63.5%)**.
+Coverage of all raylib 6.5-dev functions: **422/630 (67.0%)**.
 
 ## Coverage by category
 
 | Category | Baseline | Implemented | Absent | Coverage |
 |---|---:|---:|---:|---:|
-| 2D drawing / shapes / camera | 89 | 86 | 3 | 96.6% |
+| 2D drawing / shapes / camera | 89 | 89 | 0 | 100.0% |
 | 3D / shaders / VR / automation | 106 | 0 | 106 | 0.0% |
 | Audio | 67 | 53 | 14 | 79.1% |
 | Core / files / system | 72 | 39 | 33 | 54.2% |
 | PSP platform / renderer (6.5-dev) | 9 | 0 | 9 | 0.0% |
-| Text / fonts | 59 | 54 | 5 | 91.5% |
-| Textures / images / color | 125 | 111 | 14 | 88.8% |
+| Text / fonts | 59 | 59 | 0 | 100.0% |
+| Textures / images / color | 125 | 125 | 0 | 100.0% |
 | Window / input / desktop | 103 | 57 | 46 | 55.3% |
 
 ## Baseline delta: raylib 6.2 → 6.5-dev
@@ -53,22 +53,14 @@ Coverage of all raylib 6.5-dev functions: **400/630 (63.5%)**.
 
 ## Types (structs/typedefs)
 
-- Shared 2D types/typedefs with matching names: **27**
-- Baseline types absent in v2d (**29**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `CubemapLayout`, `FilePathList`, `FontType`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
+- Shared 2D types/typedefs with matching names: **29**
+- Baseline types absent in v2d (**27**, mostly 3D/shader/mouse/VR): `AutomationEvent`, `AutomationEventList`, `BoneInfo`, `BoundingBox`, `Camera3D`, `CameraMode`, `CameraProjection`, `FilePathList`, `Gesture`, `Material`, `MaterialMap`, `MaterialMapIndex`, `Mesh`, `Model`, `ModelAnimation`, `ModelSkeleton`, `MouseButton`, `MouseCursor`, `Ray`, `RayCollision`, `Shader`, `ShaderAttributeDataType`, `ShaderLocationIndex`, `ShaderUniformDataType`, `Transform`, `VrDeviceInfo`, `VrStereoConfig`
 
-## Absent functions (230)
+## Absent functions (208)
 
 These are the implementation backlog; each row is one baseline function with its
 exact raylib signature. Moving one to "Implemented" means declaring and implementing
 it with that signature and regenerating this ledger.
-
-### 2D drawing / shapes / camera (3)
-
-| Function | raylib signature |
-|---|---|
-| `GetShapesTexture` | `Texture2D GetShapesTexture(void);` |
-| `GetShapesTextureRectangle` | `Rectangle GetShapesTextureRectangle(void);` |
-| `SetShapesTexture` | `void SetShapesTexture(Texture2D texture, Rectangle rec);` |
 
 ### 3D / shaders / VR / automation (106)
 
@@ -252,35 +244,6 @@ it with that signature and regenerating this ledger.
 | `PSP_SetVsync` | `void PSP_SetVsync(int enable);` |
 | `PSP_SinCos` | `void PSP_SinCos(float angle, float *sinValue, float *cosValue);` |
 
-### Text / fonts (5)
-
-| Function | raylib signature |
-|---|---|
-| `ExportFontAsCode` | `bool ExportFontAsCode(Font font, const char *fileName);` |
-| `GenImageFontAtlas` | `Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyphCount, int fontSize, int padding, int packMethod);` |
-| `LoadFontData` | `GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount, int type, int *glyphCount);` |
-| `LoadFontFromImage` | `Font LoadFontFromImage(Image image, Color key, int firstChar);` |
-| `UnloadFontData` | `void UnloadFontData(GlyphInfo *glyphs, int glyphCount);` |
-
-### Textures / images / color (14)
-
-| Function | raylib signature |
-|---|---|
-| `ExportImageAsCode` | `bool ExportImageAsCode(Image image, const char *fileName);` |
-| `GenImageText` | `Image GenImageText(int width, int height, const char *text);` |
-| `ImageBlurGaussian` | `void ImageBlurGaussian(Image *image, int blurSize);` |
-| `ImageDither` | `void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp);` |
-| `ImageDrawText` | `void ImageDrawText(Image *dst, const char *text, int posX, int posY, int fontSize, Color color);` |
-| `ImageDrawTextEx` | `void ImageDrawTextEx(Image *dst, Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);` |
-| `ImageDrawTextPro` | `void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);` |
-| `ImageKernelConvolution` | `void ImageKernelConvolution(Image *image, const float *kernel, int kernelSize);` |
-| `ImageText` | `Image ImageText(const char *text, int fontSize, Color color);` |
-| `ImageTextEx` | `Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);` |
-| `LoadImageAnim` | `Image LoadImageAnim(const char *fileName, int *frames);` |
-| `LoadImageAnimFromMemory` | `Image LoadImageAnimFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int *frames);` |
-| `LoadImageRaw` | `Image LoadImageRaw(const char *fileName, int width, int height, int format, int headerSize);` |
-| `LoadTextureCubemap` | `TextureCubemap LoadTextureCubemap(Image image, int layout);` |
-
 ### Window / input / desktop (46)
 
 | Function | raylib signature |
@@ -332,7 +295,7 @@ it with that signature and regenerating this ledger.
 | `SetWindowSize` | `void SetWindowSize(int width, int height);` |
 | `ShowCursor` | `void ShowCursor(void);` |
 
-## Implemented functions (400)
+## Implemented functions (422)
 
 | Function | v2d signature | Match |
 |---|---|---|
@@ -442,7 +405,9 @@ it with that signature and regenerating this ledger.
 | `EndMode2D` | `void EndMode2D(void);` | exact |
 | `EndScissorMode` | `void EndScissorMode(void);` | exact |
 | `EndTextureMode` | `void EndTextureMode(void);` | exact |
+| `ExportFontAsCode` | `bool ExportFontAsCode(Font font, const char *fileName);` | exact |
 | `ExportImage` | `bool ExportImage(Image image, const char *fileName);` | exact |
+| `ExportImageAsCode` | `bool ExportImageAsCode(Image image, const char *fileName);` | exact |
 | `ExportImageToMemory` | `unsigned char *ExportImageToMemory(Image image, const char *fileType, int *fileSize);` | exact |
 | `Fade` | `Color Fade(Color color, float alpha);` | exact |
 | `FileCopy` | `int FileCopy(const char *srcPath, const char *dstPath);` | exact |
@@ -453,10 +418,12 @@ it with that signature and regenerating this ledger.
 | `GenImageCellular` | `Image GenImageCellular(int width, int height, int tileSize);` | exact |
 | `GenImageChecked` | `Image GenImageChecked(int width, int height, int checksX, int checksY, Color col1, Color col2);` | exact |
 | `GenImageColor` | `Image GenImageColor(int width, int height, Color color);` | exact |
+| `GenImageFontAtlas` | `Image GenImageFontAtlas(const GlyphInfo *glyphs, Rectangle **glyphRecs, int glyphCount, int fontSize, int padding, int packMethod);` | exact |
 | `GenImageGradientLinear` | `Image GenImageGradientLinear(int width, int height, int direction, Color start, Color end);` | exact |
 | `GenImageGradientRadial` | `Image GenImageGradientRadial(int width, int height, float density, Color inner, Color outer);` | exact |
 | `GenImageGradientSquare` | `Image GenImageGradientSquare(int width, int height, float density, Color inner, Color outer);` | exact |
 | `GenImagePerlinNoise` | `Image GenImagePerlinNoise(int width, int height, int offsetX, int offsetY, float scale);` | exact |
+| `GenImageText` | `Image GenImageText(int width, int height, const char *text);` | exact |
 | `GenImageWhiteNoise` | `Image GenImageWhiteNoise(int width, int height, float factor);` | exact |
 | `GenTextureMipmaps` | `void GenTextureMipmaps(Texture2D *texture);` | exact |
 | `GetCameraMatrix2D` | `Matrix GetCameraMatrix2D(Camera2D camera);` | exact |
@@ -504,6 +471,8 @@ it with that signature and regenerating this ledger.
 | `GetScreenHeight` | `int GetScreenHeight(void);` | exact |
 | `GetScreenToWorld2D` | `Vector2 GetScreenToWorld2D(Vector2 position, Camera2D camera);` | exact |
 | `GetScreenWidth` | `int GetScreenWidth(void);` | exact |
+| `GetShapesTexture` | `Texture2D GetShapesTexture(void);` | exact |
+| `GetShapesTextureRectangle` | `Rectangle GetShapesTextureRectangle(void);` | exact |
 | `GetSplinePointBasis` | `Vector2 GetSplinePointBasis(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4, float t);` | exact |
 | `GetSplinePointBezierCubic` | `Vector2 GetSplinePointBezierCubic(Vector2 p1, Vector2 c2, Vector2 c3, Vector2 p4, float t);` | exact |
 | `GetSplinePointBezierQuadratic` | `Vector2 GetSplinePointBezierQuadratic(Vector2 p1, Vector2 c2, Vector2 p3, float t);` | exact |
@@ -524,6 +493,7 @@ it with that signature and regenerating this ledger.
 | `ImageAlphaCrop` | `void ImageAlphaCrop(Image *image, float threshold);` | exact |
 | `ImageAlphaMask` | `void ImageAlphaMask(Image *image, Image alphaMask);` | exact |
 | `ImageAlphaPremultiply` | `void ImageAlphaPremultiply(Image *image);` | exact |
+| `ImageBlurGaussian` | `void ImageBlurGaussian(Image *image, int blurSize);` | exact |
 | `ImageClearBackground` | `void ImageClearBackground(Image *dst, Color color);` | exact |
 | `ImageColorBrightness` | `void ImageColorBrightness(Image *image, int brightness);` | exact |
 | `ImageColorContrast` | `void ImageColorContrast(Image *image, int contrast);` | exact |
@@ -533,6 +503,7 @@ it with that signature and regenerating this ledger.
 | `ImageColorTint` | `void ImageColorTint(Image *image, Color color);` | exact |
 | `ImageCopy` | `Image ImageCopy(Image image);` | exact |
 | `ImageCrop` | `void ImageCrop(Image *image, Rectangle crop);` | exact |
+| `ImageDither` | `void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp);` | exact |
 | `ImageDrawCircle` | `void ImageDrawCircle(Image *dst, int centerX, int centerY, int radius, Color color);` | exact |
 | `ImageDrawCircleGradient` | `void ImageDrawCircleGradient(Image *dst, Vector2 center, float radius, Color inner, Color outer);` | exact |
 | `ImageDrawCircleLines` | `void ImageDrawCircleLines(Image *dst, int centerX, int centerY, int radius, Color color);` | exact |
@@ -555,6 +526,9 @@ it with that signature and regenerating this ledger.
 | `ImageDrawRectanglePro` | `void ImageDrawRectanglePro(Image *dst, Rectangle rec, Vector2 origin, float rotation, Color color);` | exact |
 | `ImageDrawRectangleRec` | `void ImageDrawRectangleRec(Image *dst, Rectangle rec, Color color);` | exact |
 | `ImageDrawRectangleV` | `void ImageDrawRectangleV(Image *dst, Vector2 position, Vector2 size, Color color);` | exact |
+| `ImageDrawText` | `void ImageDrawText(Image *dst, const char *text, int posX, int posY, int fontSize, Color color);` | exact |
+| `ImageDrawTextEx` | `void ImageDrawTextEx(Image *dst, Font font, const char *text, Vector2 position, float fontSize, float spacing, Color tint);` | exact |
+| `ImageDrawTextPro` | `void ImageDrawTextPro(Image *dst, Font font, const char *text, Vector2 position, Vector2 origin, float rotation, float fontSize, float spacing, Color tint);` | exact |
 | `ImageDrawTriangle` | `void ImageDrawTriangle(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color color);` | exact |
 | `ImageDrawTriangleFan` | `void ImageDrawTriangleFan(Image *dst, const Vector2 *points, int pointCount, Color color);` | exact |
 | `ImageDrawTriangleGradient` | `void ImageDrawTriangleGradient(Image *dst, Vector2 v1, Vector2 v2, Vector2 v3, Color c1, Color c2, Color c3);` | exact |
@@ -565,6 +539,7 @@ it with that signature and regenerating this ledger.
 | `ImageFormat` | `void ImageFormat(Image *image, int newFormat);` | exact |
 | `ImageFromChannel` | `Image ImageFromChannel(Image image, int selectedChannel);` | exact |
 | `ImageFromImage` | `Image ImageFromImage(Image image, Rectangle rec);` | exact |
+| `ImageKernelConvolution` | `void ImageKernelConvolution(Image *image, const float *kernel, int kernelSize);` | exact |
 | `ImageMipmaps` | `void ImageMipmaps(Image *image);` | exact |
 | `ImageResize` | `void ImageResize(Image *image, int newWidth, int newHeight);` | exact |
 | `ImageResizeCanvas` | `void ImageResizeCanvas(Image *image, int newWidth, int newHeight, int offsetX, int offsetY, Color fill);` | exact |
@@ -572,6 +547,8 @@ it with that signature and regenerating this ledger.
 | `ImageRotate` | `void ImageRotate(Image *image, int degrees);` | exact |
 | `ImageRotateCCW` | `void ImageRotateCCW(Image *image);` | exact |
 | `ImageRotateCW` | `void ImageRotateCW(Image *image);` | exact |
+| `ImageText` | `Image ImageText(const char *text, int fontSize, Color color);` | exact |
+| `ImageTextEx` | `Image ImageTextEx(Font font, const char *text, float fontSize, float spacing, Color tint);` | exact |
 | `ImageToPOT` | `void ImageToPOT(Image *image, Color fill);` | exact |
 | `InitAudioDevice` | `void InitAudioDevice(void);` | exact |
 | `InitWindow` | `void InitWindow(int width, int height, const char *title);` | exact |
@@ -614,14 +591,19 @@ it with that signature and regenerating this ledger.
 | `LoadFileData` | `unsigned char *LoadFileData(const char *fileName, int *dataSize);` | exact |
 | `LoadFileText` | `char *LoadFileText(const char *fileName);` | exact |
 | `LoadFont` | `Font LoadFont(const char *fileName);` | exact |
+| `LoadFontData` | `GlyphInfo *LoadFontData(const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount, int type, int *glyphCount);` | exact |
 | `LoadFontEx` | `Font LoadFontEx(const char *fileName, int fontSize, const int *codepoints, int codepointCount);` | exact |
+| `LoadFontFromImage` | `Font LoadFontFromImage(Image image, Color key, int firstChar);` | exact |
 | `LoadFontFromMemory` | `Font LoadFontFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int fontSize, const int *codepoints, int codepointCount);` | exact |
 | `LoadImage` | `Image LoadImage(const char *fileName);` | exact |
+| `LoadImageAnim` | `Image LoadImageAnim(const char *fileName, int *frames);` | exact |
+| `LoadImageAnimFromMemory` | `Image LoadImageAnimFromMemory(const char *fileType, const unsigned char *fileData, int dataSize, int *frames);` | exact |
 | `LoadImageColors` | `Color *LoadImageColors(Image image);` | exact |
 | `LoadImageFromMemory` | `Image LoadImageFromMemory(const char *fileType, const unsigned char *fileData, int dataSize);` | exact |
 | `LoadImageFromScreen` | `Image LoadImageFromScreen(void);` | exact |
 | `LoadImageFromTexture` | `Image LoadImageFromTexture(Texture2D texture);` | exact |
 | `LoadImagePalette` | `Color *LoadImagePalette(Image image, int maxPaletteSize, int *colorCount);` | exact |
+| `LoadImageRaw` | `Image LoadImageRaw(const char *fileName, int width, int height, int format, int headerSize);` | exact |
 | `LoadMusicStream` | `Music LoadMusicStream(const char *fileName);` | exact |
 | `LoadMusicStreamFromMemory` | `Music LoadMusicStreamFromMemory(const char *fileType, const unsigned char *data, int dataSize);` | exact |
 | `LoadRandomSequence` | `int *LoadRandomSequence(unsigned int count, int min, int max);` | exact |
@@ -632,6 +614,7 @@ it with that signature and regenerating this ledger.
 | `LoadSoundFromWave` | `Sound LoadSoundFromWave(Wave wave);` | exact |
 | `LoadTextLines` | `char ** LoadTextLines(const char *text, int *count);` | exact |
 | `LoadTexture` | `Texture2D LoadTexture(const char *fileName);` | exact |
+| `LoadTextureCubemap` | `TextureCubemap LoadTextureCubemap(Image image, int layout);` | exact |
 | `LoadTextureFromImage` | `Texture2D LoadTextureFromImage(Image image);` | exact |
 | `LoadUTF8` | `char *LoadUTF8(const int *codepoints, int length);` | exact |
 | `LoadWave` | `Wave LoadWave(const char *fileName);` | exact |
@@ -671,6 +654,7 @@ it with that signature and regenerating this ledger.
 | `SetMusicVolume` | `void SetMusicVolume(Music music, float volume);` | exact |
 | `SetPixelColor` | `void SetPixelColor(void *dstPtr, Color color, int format);` | exact |
 | `SetRandomSeed` | `void SetRandomSeed(unsigned int seed);` | exact |
+| `SetShapesTexture` | `void SetShapesTexture(Texture2D texture, Rectangle source);` | types equal; baseline params: `void SetShapesTexture(Texture2D texture, Rectangle rec);` |
 | `SetSoundPan` | `void SetSoundPan(Sound sound, float pan);` | exact |
 | `SetSoundPitch` | `void SetSoundPitch(Sound sound, float pitch);` | exact |
 | `SetSoundVolume` | `void SetSoundVolume(Sound sound, float volume);` | exact |
@@ -718,6 +702,7 @@ it with that signature and regenerating this ledger.
 | `UnloadCodepoints` | `void UnloadCodepoints(int *codepoints);` | exact |
 | `UnloadFileData` | `void UnloadFileData(unsigned char *data);` | exact |
 | `UnloadFont` | `void UnloadFont(Font font);` | exact |
+| `UnloadFontData` | `void UnloadFontData(GlyphInfo *glyphs, int glyphCount);` | exact |
 | `UnloadImage` | `void UnloadImage(Image image);` | exact |
 | `UnloadImageColors` | `void UnloadImageColors(Color *colors);` | exact |
 | `UnloadImagePalette` | `void UnloadImagePalette(Color *colors);` | exact |

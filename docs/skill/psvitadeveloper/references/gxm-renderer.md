@@ -45,3 +45,13 @@
   encode PNG with `stb_image_write`. Blocking ≤2 frames; reject calls inside a frame.
   Note: console-side plugin overlays can be written into the display buffer; probe pixels
   away from fixed overlay regions when verifying.
+
+
+## Cubemap textures on GXM (S14)
+
+- `sceGxmTextureInitCube` needs square power-of-two faces; for faces ≥ 16 px each face's data
+  must start on a 2 KiB boundary (OpenSK-Vita repacks faces for this; packed faces sampled the
+  wrong face). v2d builds swizzled RGBA8 face data (1 mip) with 2048-aligned stride and
+  validates the descriptor. `[measured: v2d S14; design reference: OpenSK-Vita]`
+- Register cube textures in the same fence-deferred texture pool/registry; reject them in
+  2D draw/readback paths rather than binding them to 2D samplers. `[practice]`
