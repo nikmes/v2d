@@ -7,8 +7,13 @@ This recipe is the v2d `bench_suite` implementation of the broader
 [profiling and benchmarking methodology](../profiling-and-benchmarking.md), including the
 PS Vita tool/plugin catalog (Vitacompanion, psp2shell, udcd_uvc, ViBeS, Framecounter,
 PSVbench, vitagprof, psp2-tooling, vita-agent-use, Vita3K), measurement grades and
-reporting template. Use the methodology to choose Grade A/B/C/D and record conditions;
-use the steps below for the concrete `BENCH` harness.
+reporting template. Sprint 18 added the implemented workflow: in-library `v2d_prof_*`
+spans + built-in HUD, `scripts/profile_build.sh`, `scripts/bench_run.sh`,
+`tools/bench_report.py`, `scripts/vita_tools_check.sh`, and the new `audio_mix`,
+`input_queries`, `core_load` (`BENCH load`) workloads — see
+[vita-profiling-and-hud-workflow.md](vita-profiling-and-hud-workflow.md). Use the
+methodology to choose Grade A/B/C/D and record conditions; use the steps below for the
+concrete `BENCH` harness.
 
 **Steps**
 
@@ -24,8 +29,13 @@ use the steps below for the concrete `BENCH` harness.
    (stalled around frames 1,000–1,200 on the test unit, LL-055).
 2. **Benchmark app** (`examples/bench_suite`): routes bunnymark (1k/5k/10k/20k rotating,
    plus 5k rotation=0), shapes (900 mixed primitives), text (20 lines), blit (1024×1024
-   texture full-screen opaque + alpha). Warm up 60 frames, measure 300 frames (5 s) per
-   window under `SetTargetFPS(60)`.
+   texture full-screen opaque + alpha), `audio_mix` (4 sounds + callback stream +
+   stream/mixed processors; logs mix/underrun/clipped stats), `input_queries` (1000
+   input/mouse/gesture queries per frame), plus one-shot `core_load` `BENCH load` lines
+   (hashes/DEFLATE/Base64/dir/file/export-code with roundtrip check). Warm up 60 frames,
+   measure 300 frames (5 s) per window under `SetTargetFPS(60)`; a full suite takes
+   ~95-105 s at 333 MHz. Use `scripts/bench_run.sh` (repeats, log polling, metadata) and
+   `tools/bench_report.py` (median/min/max, compare) instead of manual runs.
 3. **Timing per frame:** record `sceKernelGetProcessTimeWide()` before `BeginDrawing`, after
    `BeginDrawing` (`d0`), after the route's draw calls (`d1`, before `EndDrawing`) and after
    `EndDrawing` (`b1`). Report `draw_avg_us = d1-d0` (CPU record time, pacing-independent),
@@ -33,8 +43,11 @@ use the steps below for the concrete `BENCH` harness.
    `v2d_stats`/`v2d_memory_stats` before/after each window and log deltas plus device,
    firmware, clocks, build id in one machine-readable `BENCH ...` line.
 4. **Attribution without a GPU timer:** compare `draw_avg_us` with wall ms/fps and route
-   counters. Blit routes have ~5 µs draw time and hit the 60 fps cap → display/GPU bound;
+   counters. Blit routes have ~8 µs draw time and hit the 60 fps cap → display/GPU bound;
    sprite/shape/text routes with `draw_avg_us` near or above 16.67 ms are CPU record bound.
+   For per-phase timing build the profiling variant (`scripts/profile_build.sh`) and read
+   `PROF` lines / the built-in HUD (`v2d_prof_draw_hud`) in a separate profiling build
+   (never quote profiling-build or HUD timings as Grade A).
    Vary counts (1k→20k) and fill (opaque/alpha) to confirm. Optional `psp2-tooling` GPU
    Razor needs a 3.65 DevKit/retail-cp setup and user-supplied Sony DevKit modules; never
    claim a direct GPU timer from public GXM. On the fw 3.70 unit, use the count/fill

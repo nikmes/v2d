@@ -21,3 +21,12 @@
    no repo-relative links/`..`, frontmatter `name`/`description`), installed by copying to
    `~/.kimi-code/skills/<name>/`, and validated by frontmatter/links check + `diff -r`
    against the repo copy. Skill loading happens at session start; record load confirmation.
+
+## Release gate additions (S18)
+
+- `scripts/check_release.sh` now also runs `python3 tools/bench_report.py --self-test`
+  before the API/ledger/VPK checks; host tests are 30 (new `test_profiling`). Default
+  release builds keep 46 example VPKs; profiling variants (`build/vita-prof`) are not
+  part of the default VPK gate. the API reference documents 568 public functions and the
+  generated ledger reports 29 v2d native extensions (raylib ledger unchanged 515/630,
+  115 absent). `[measured: v2d S18]`

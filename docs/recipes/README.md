@@ -39,6 +39,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [raylib-audio-wave-stream-extras.md](raylib-audio-wave-stream-extras.md) | Wave copy/crop/format/samples/WAV+code export, UpdateSound stop-copy, 8/16/32 stream formats, callbacks and processor chains (LL-079..LL-083) |
 | [raylib-core-file-system-gaps.md](raylib-core-file-system-gaps.md) | Data utilities (hash/DEFLATE/Base64/DataAsCode), virtual cwd, file callbacks, directory scanning, modtime, platform stubs (LL-084..LL-088) |
 | [raylib-window-input-desktop-gaps.md](raylib-window-input-desktop-gaps.md) | Input helpers, virtual mouse/cursor, in-process clipboard, touch gestures and fixed-display window stubs (LL-089..LL-093) |
+| [vita-profiling-and-hud-workflow.md](vita-profiling-and-hud-workflow.md) | In-library profiling spans/HUD, bench runner/report/compare, profiling/gprof builds and tool/HUD detection (S18) |
 
 ## Recipe format
 

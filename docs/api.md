@@ -251,7 +251,7 @@ Forward-looking tracking against **raylib 6.5-dev** (630 RLAPI functions; 6.5-de
 removals or signature changes) lives in the generated
 [`raylib-compat-ledger.md`](raylib-compat-ledger.md): 515 shared (511 exact signatures,
 4 type-identical with only parameter-name differences), 115 absent, 24 superset helpers,
-23 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
+29 `v2d.h` extensions. Regenerate with `python3 tools/gen_compat_ledger.py`;
 `scripts/check_release.sh` fails if it is stale.
 
 - raylib 6.2 public functions: **619**
@@ -893,7 +893,7 @@ above. Sections follow the header order.
 | `TakeScreenshot` | `void TakeScreenshot(const char *fileName);` |
 | `LoadImageFromScreen` | `Image LoadImageFromScreen(void);` |
 )
-## Native extensions (`include/v2d.h`)
+## Native extensions (`include/v2d.h`, 29 functions)
 
 - `const char * v2d_version(void);`
 - `const char * v2d_build_id(void);`
@@ -918,6 +918,15 @@ above. Sections follow the header order.
 - `void v2d_atlas_free(V2dAtlas *atlas);`
 - `const char * v2d_last_error(void);`
 - `void v2d_screenshot(const char *fileName);`
+- `void v2d_prof_begin(int span);`
+- `void v2d_prof_end(int span);`
+- `void v2d_prof_reset(void);`
+- `void v2d_prof_get_stats(V2dProfStats *out);`
+- `void v2d_prof_log(void);`
+- `void v2d_prof_draw_hud(int x, int y);`
+- Types: `V2dProfSpan` (FRAME, RECORD, SUBMIT, WAIT, AUDIO_MIX, AUDIO_DECODE, INPUT),
+  `V2dProfSpanStats` (`samples`, `last_us`, `avg_us`, `min_us`, `max_us`), `V2dProfStats`
+  (`frame`, `enabled`, `span[]`).
 
 ### Extension notes
 
@@ -939,6 +948,23 @@ above. Sections follow the header order.
 - `v2d_last_error()` — last error message (never NULL, empty initially, main-thread).
 - `v2d_screenshot(const char*)` — equivalent to `TakeScreenshot` (relative name under
   `v2d_user_dir()`; blocking readback, call outside a frame).
+- Profiling (S18): build with `-DV2D_PROFILING=ON` (CMake option `V2D_PROFILING`) to
+  compile the internal spans (`V2D_PROF_BEGIN/END` macros call `v2d_prof_begin/end` when
+  the app also sees `V2D_PROFILING=1`; otherwise macros are `((void)0)`). Spans measure
+  `FRAME` (BeginDrawing→EndDrawing), `RECORD` (BeginDrawing return→EndDrawing entry),
+  `SUBMIT` (`v2d__gxm_end`), `WAIT` (`v2d__gxm_begin`), `AUDIO_MIX` (audio render
+  thread), `AUDIO_DECODE` (music decode service) and `INPUT` (`v2d__input_update`) in
+  microseconds with lock-free atomics; `v2d_prof_reset()` clears accumulators and frame
+  count; `v2d_prof_get_stats()` returns samples/avg/min/max/last per span plus
+  `enabled` and frame count (functions are always exported; a build without
+  `V2D_PROFILING` reports `enabled=0` and its internal spans are compiled out).
+  `v2d_prof_log()` writes one `PROF frame=... enabled=... samples=... total_us_avg/max=...
+  record_... submit_... wait_... audio_mix_... audio_decode_... input_... build=...`
+  line; `v2d_prof_draw_hud(x,y)` draws a compact overlay (`FPS`, frame/record/submit/wait
+  avg ms, audio mix avg/max, input avg) using raylib draw calls between BeginDrawing and
+  EndDrawing — a development/profiling aid that adds draw calls, not for timed Grade A
+  windows. `V2D_VITAGPROF=ON` (Vita only) is an optional install-yourself vitagprof
+  `-pg`/non-ASLR build path.
 
 ## Example suite
 

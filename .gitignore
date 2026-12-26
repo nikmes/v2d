@@ -10,3 +10,4 @@ compile_commands.json
 *.psp2*
 *.log
 .DS_Store
+bench-results/

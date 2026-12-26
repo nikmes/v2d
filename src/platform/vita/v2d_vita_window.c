@@ -143,18 +143,28 @@ void SetConfigFlags(unsigned int flags)
 void BeginDrawing(void)
 {
     if (!s_ready) return;
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_FRAME);
     if (v2d__input_frame_begin()) v2d__vita_input_poll();
     v2d__draw_set_blend(V2D_BLEND_ALPHA);
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_WAIT);
     if (v2d__gxm_begin() < 0) {
+        V2D_PROF_END(V2D_PROF_SPAN_WAIT);
+        V2D_PROF_END(V2D_PROF_SPAN_FRAME);
         s_ready = 0;
+        return;
     }
+    V2D_PROF_END(V2D_PROF_SPAN_WAIT);
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_RECORD);
 }
 
 void EndDrawing(void)
 {
     if (!s_ready) return;
 
+    V2D_PROF_END(V2D_PROF_SPAN_RECORD);
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_SUBMIT);
     v2d__gxm_end();
+    V2D_PROF_END(V2D_PROF_SPAN_SUBMIT);
 
     /* Wall frame interval (EndDrawing to EndDrawing), matching raylib: time spent
      * outside BeginDrawing..EndDrawing counts toward GetFrameTime/GetFPS. */
@@ -170,6 +180,7 @@ void EndDrawing(void)
                  dt * 1000.0f, dt > 0.0f ? 1.0f / dt : 0.0f, v2d_fps_get(&s_fps));
     }
     v2d__input_frame_end();
+    V2D_PROF_END(V2D_PROF_SPAN_FRAME);
 }
 
 void ClearBackground(Color color)

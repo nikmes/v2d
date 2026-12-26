@@ -41,3 +41,21 @@
 - Verify exit: log ends with a shutdown-complete line and there is no new `psp2core` dump
   on `ux0:/data/`.
 - A device-side fatal error leaves `psp2core-*.psp2dmp`; check before/after deploys.
+
+## Profiling/benchmark build helpers (S18)
+
+- Use a separate build tree for profiling so release timing builds stay clean:
+  `scripts/profile_build.sh` configures `build/vita-prof` with `-DV2D_PROFILING=ON` and
+  builds only the profiling bench VPKs (`v2d_bench_prof333.vpk`, `v2d_bench_prof.vpk`);
+  Ninja target names are the bench suite example VPK paths like `v2d_bench_prof333.vpk` under the bench suite build directory (pass the full relative target path to `cmake --build --target`).
+- `scripts/bench_run.sh --variant release333|release|prof333|prof --repeats 3` calls
+  `deploy.sh --log-wait 0` and then polls the device log (hash differs from pre-run +
+  `shutdown: complete`) instead of sleeping a fixed long wait; logs + `meta.txt` (VPK
+  sha256) land under `/tmp/v2d-bench/<timestamp>` (or `--out`). Never `destroy`/`reboot`.
+- `tools/bench_report.py` summarizes repeats (median/min/max) and compares baseline vs
+  candidate, validating route/count/rot/frames/clocks/hud/profiling conditions;
+  `--self-test` is part of the release gate. `scripts/vita_tools_check.sh` is a read-only
+  host/console tool and plugin inventory (no tai config edits/downloads/reboots).
+- Template option `-DGAME_PROFILING=ON` forwards `V2D_PROFILING=ON`, shows the built-in
+  HUD toggled by SELECT (`KEY_TAB`) and logs `v2d_prof_log()` at exit.
+  `[measured: v2d S18]`

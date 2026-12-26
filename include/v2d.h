@@ -7,7 +7,7 @@ extern "C" {
 
 #include "raylib.h"
 
-#define V2D_VERSION_STRING "1.6.0"
+#define V2D_VERSION_STRING "1.7.0"
 
 /* Library version string (e.g. "0.1.0"). */
 const char *v2d_version(void);
@@ -172,6 +172,48 @@ void v2d_atlas_free(V2dAtlas *atlas);
 
 const char *v2d_last_error(void);
 void v2d_screenshot(const char *fileName);
+
+/* S18 profiling extensions: opt-in spans compiled in only with V2D_PROFILING=1.
+ * Calls are safe in any build (zeroed stats / enabled=0 when built without spans). */
+typedef enum V2dProfSpan {
+    V2D_PROF_SPAN_FRAME = 0,
+    V2D_PROF_SPAN_RECORD,
+    V2D_PROF_SPAN_SUBMIT,
+    V2D_PROF_SPAN_WAIT,
+    V2D_PROF_SPAN_AUDIO_MIX,
+    V2D_PROF_SPAN_AUDIO_DECODE,
+    V2D_PROF_SPAN_INPUT,
+    V2D_PROF_SPAN_COUNT
+} V2dProfSpan;
+
+typedef struct V2dProfSpanStats {
+    unsigned int samples;
+    unsigned int last_us;
+    unsigned int avg_us;
+    unsigned int min_us;
+    unsigned int max_us;
+} V2dProfSpanStats;
+
+typedef struct V2dProfStats {
+    unsigned int frame;
+    int enabled;
+    V2dProfSpanStats span[V2D_PROF_SPAN_COUNT];
+} V2dProfStats;
+
+void v2d_prof_begin(int span);
+void v2d_prof_end(int span);
+void v2d_prof_reset(void);
+void v2d_prof_get_stats(V2dProfStats *out);
+void v2d_prof_log(void);
+void v2d_prof_draw_hud(int x, int y);
+
+#if defined(V2D_PROFILING) && V2D_PROFILING
+    #define V2D_PROF_BEGIN(span) v2d_prof_begin(span)
+    #define V2D_PROF_END(span) v2d_prof_end(span)
+#else
+    #define V2D_PROF_BEGIN(span) ((void)0)
+    #define V2D_PROF_END(span) ((void)0)
+#endif
 
 #ifdef __cplusplus
 }

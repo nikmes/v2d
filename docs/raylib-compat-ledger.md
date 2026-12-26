@@ -24,8 +24,8 @@
 | — type mismatch | 0 |
 | Absent | 115 |
 | v2d superset helpers (not in raylib baseline) | 24 |
-| `include/v2d.h` extension functions | 23 |
-| Total documented public functions (`raylib.h` + `v2d.h`) | 562 |
+| `include/v2d.h` extension functions | 29 |
+| Total documented public functions (`raylib.h` + `v2d.h`) | 568 |
 
 Coverage of all raylib 6.5-dev functions: **515/630 (81.7%)**.
 
@@ -736,7 +736,7 @@ it with that signature and regenerating this ledger.
 | `Vector2Subtract` | `Vector2 Vector2Subtract(Vector2 v1, Vector2 v2);` |
 | `Vector2SubtractValue` | `Vector2 Vector2SubtractValue(Vector2 v, float sub);` |
 
-## v2d native extensions (23) — not part of raylib
+## v2d native extensions (29) — not part of raylib
 
 | Function | v2d.h signature |
 |---|---|
@@ -754,6 +754,12 @@ it with that signature and regenerating this ledger.
 | `v2d_input` | `const V2dInputState *v2d_input(void);` |
 | `v2d_last_error` | `const char *v2d_last_error(void);` |
 | `v2d_memory_stats` | `void v2d_memory_stats(V2dMemoryStats *out);` |
+| `v2d_prof_begin` | `void v2d_prof_begin(int span);` |
+| `v2d_prof_draw_hud` | `void v2d_prof_draw_hud(int x, int y);` |
+| `v2d_prof_end` | `void v2d_prof_end(int span);` |
+| `v2d_prof_get_stats` | `void v2d_prof_get_stats(V2dProfStats *out);` |
+| `v2d_prof_log` | `void v2d_prof_log(void);` |
+| `v2d_prof_reset` | `void v2d_prof_reset(void);` |
 | `v2d_request_close` | `void v2d_request_close(void);` |
 | `v2d_screenshot` | `void v2d_screenshot(const char *fileName);` |
 | `v2d_set_input_deadzone` | `void v2d_set_input_deadzone(float deadzone);` |

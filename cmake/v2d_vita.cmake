@@ -16,7 +16,11 @@ function(v2d_add_vpk target)
     set(VITA_APP_NAME "${V2D_APP_NAME}" CACHE STRING "App name" FORCE)
     set(VITA_VERSION "${V2D_VERSION}" CACHE STRING "App version" FORCE)
 
-    vita_create_self(${target}.self ${target})
+    set(_v2d_self_opts)
+    if(V2D_VITAGPROF)
+        list(APPEND _v2d_self_opts NOASLR)
+    endif()
+    vita_create_self(${target}.self ${target} ${_v2d_self_opts})
 
     set(_v2d_app_file_args)
     if(V2D_APP_FILES)

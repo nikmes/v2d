@@ -229,6 +229,7 @@ static int scale_touch(int value, int panel, int axis)
 void v2d__input_update(const V2dInputRaw *raw)
 {
     if (!raw) return;
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_INPUT);
     if (!s.frame_open) {
         s.frame_open = 1;
         s.polled = 0;
@@ -366,6 +367,7 @@ void v2d__input_update(const V2dInputRaw *raw)
         s.pub.touch_x[i] = s.touch_x[i];
         s.pub.touch_y[i] = s.touch_y[i];
     }
+    V2D_PROF_END(V2D_PROF_SPAN_INPUT);
 }
 
 /* ---- public raylib 6.2 input API ---- */

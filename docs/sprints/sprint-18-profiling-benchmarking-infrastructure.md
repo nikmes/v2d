@@ -1,6 +1,6 @@
 # Sprint 18 — Profiling and benchmarking infrastructure for raylib builds
 
-> Status: planned (2026-12-26) · Depends on: S17 (v1.6.0) · Deliverable: opt-in in-library
+> Status: done (2026-12-26) · Depends on: S17 (v1.6.0) · Deliverable: opt-in in-library
 > profiling spans + built-in HUD, extended raylib `bench_suite` variants/routes, device
 > runner + report/compare tools, profiler/plugin detection and optional HUD workflows,
 > template integration, hardware baseline, v1.7.0 release
@@ -196,7 +196,7 @@ existing tests pass). Expected host tests 30 (one new test).
     `BENCH load op=<name> bytes=<n> iter=10 avg_us=<u> min_us=<u> max_us=<u>` and checks
     data roundtrip equality (logs `BENCH loadcheck ok=1`).
 - Log wait for a full suite becomes longer (~renderer 8 windows ≈ 54 s + audio/input
-  ≈ 12 s + probes/load ≈ few s); scripts default `--log-wait` updated to 110 s.
+  ≈ 12 s + probes/load ≈ few s); scripts default `--log-wait` updated to 180 s (full suite ~2.5 min at 333 MHz).
 
 ### S18-T2 — Device runner and report/compare tools
 
@@ -307,17 +307,49 @@ existing tests pass). Expected host tests 30 (one new test).
   no-GL, API docs 568, ledger 515/630 unchanged except extension count 29); commit and
   annotated tag `v1.7`.
 
+## Implementation readiness review (2026-12-26)
+
+Checked against tree `8911e93` (v1.6.0 + S18 plan + methodology `36eb6ba`):
+- **API/header:** profiling API adds 6 native extensions to `include/v2d.h` (29 total);
+  `check_api_docs` requires rows/notes in `docs/api.md` (documented public functions
+  568), raylib ledger stays 515/630 and 115 absent. `V2D_PROFILING` CMake option is OFF
+  by default and propagates `-DV2D_PROFILING=1` to consumers; internal macros compile to
+  `((void)0)` when OFF. Host time source `clock_gettime(CLOCK_MONOTONIC)` vs Vita
+  `sceKernelGetProcessTimeWide`; atomics used for cross-thread audio/decode spans.
+- **Host test link isolation:** `v2d_prof_draw_hud` pulls raylib draw/font/format symbols;
+  splitting it into `v2d_profiling_hud.c` keeps `test_profiling` linking only the core
+  profiling/timer objects (no window/font stubs needed).
+- **Instrumentation placement:** `src/platform/vita/v2d_vita_window.c` BeginDrawing/
+  EndDrawing is the only frame-loop owner, so FRAME/RECORD/SUBMIT/WAIT spans live there
+  (`WAIT` = `v2d__gxm_begin`, `SUBMIT` = `v2d__gxm_end`, `RECORD` = between BeginDrawing
+  return and EndDrawing entry). Audio spans wrap `v2d__audio_render` and
+  `v2d__audio_music_service`; input wraps `v2d__input_update` (all S17 key repeat/mouse/
+  gesture work included). Release build without `V2D_PROFILING` keeps no span calls.
+- **Bench suite:** existing target names build both clock variants; profiling targets are
+  added only under `V2D_PROFILING` in a separate `build/vita-prof` tree (default gate
+  VPK count stays 46). Audio route must init/close audio device around the route and log
+  stats before `CloseAudioDevice`; load-time `core_load` runs outside frame windows;
+  HUD drawing is placed outside the `d0..d1` draw span and HUD screenshot only during
+  warm-up (blocking readback would otherwise distort timing). Full suite measured ~95-105 s
+  at 333 MHz, so runner waits are polling-based (no fixed unnecessary 180 s sleep).
+- **Tooling environment:** host has Python3/ffmpeg/VitaSDK/arm-vita-eabi-gprof; `udcd_uvc`
+  installed on console but `/dev/video0` absent (HUD evidence uses in-app warm-up
+  `bench_hud.png`), `vitagprof` not installed (missing-lib path prints setup
+  instructions), psp2-tooling/vita-agent-use are 3.65-only and unavailable on fw 3.70;
+  ViBeS/Framecounter are optional user-managed plugins, so `vita_tools_check.sh` is
+  read-only and built-in HUD is the default.
+
 ## Tasks
 
 | Id | Task | Acceptance | Status |
 |---|---|---|---|
-| S18-T0 | In-library profiling API + spans (`v2d_prof_*`, `V2D_PROF_*` macros, `V2D_PROFILING` CMake option, built-in HUD) | host `test_profiling` + existing tests green (30/30); OFF build zero internal span calls; spans record FRAME/RECORD/SUBMIT/WAIT/AUDIO_MIX/AUDIO_DECODE/INPUT; `PROF` log line; HUD hardware-verified | planned |
-| S18-T1 | `bench_suite` variants/HUD + new routes (`audio_mix`, `input_queries`, `core_load` BENCH load lines) | release variants unchanged (46 VPKs default); profiling build adds HUD variants; all routes log valid BENCH/PROF lines and roundtrip checks | planned |
-| S18-T2 | `scripts/bench_run.sh` device runner + `tools/bench_report.py` summary/compare/self-test + check_release hook | runner saves repeated logs/meta, handles console loop safely; report computes medians/ranges, compares conditions and rejects mismatches; self-test passes | planned |
-| S18-T3 | `scripts/profile_build.sh` (profiling/vitagprof builds), `scripts/vita_tools_check.sh`, template `GAME_PROFILING` + HUD integration, optional ViBeS/Framecounter docs/detection | profiling build in `build/vita-prof`; tools check read-only output lists installed/optional tools; template profiling build compiles and HUD works; no config edits/reboots | planned |
-| S18-T4 | Docs/API/ledger/skill updates (methodology, recipes, api extensions 568, ledger v2d extensions 29, README/index, template README, LL/recipe/skill) | `check_api_docs`/ledger check green; docs consistent; skill installed diff empty | planned |
-| S18-T5 | Hardware validation on PCH-1000 fw 3.70: repeated bench runs + report, profiling/HUD run + screenshot, overhead measurement, tools check, optional gprof check | recorded logs/report/medians, 0 audio errors, clean shutdown, HUD screenshot 960×544, overhead numbers with Grade labels, blockers for unverified optional tools | planned |
-| S18-T6 | Release v1.7.0: version bump, release notes, D-063 results, `check_release.sh`, tag `v1.7` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | planned |
+| S18-T0 | In-library profiling API + spans (`v2d_prof_*`, `V2D_PROF_*` macros, `V2D_PROFILING` CMake option, built-in HUD) | host `test_profiling` + existing tests green (30/30); OFF build zero internal span calls; spans record FRAME/RECORD/SUBMIT/WAIT/AUDIO_MIX/AUDIO_DECODE/INPUT; `PROF` log line; HUD hardware-verified | done — `v2d_profiling.c`/`v2d_profiling_hud.c` + 6 functions/3 types in `v2d.h`; atomic accumulators, no alloc/lock/log in spans; CMake option propagates PUBLIC define; HUD split object for host linking; host 30/30 default and `V2D_PROFILING=ON` 30/30; hardware `PROF enabled=1` lines with all spans, `bench_hud.png` 960×544 verified |
+| S18-T1 | `bench_suite` variants/HUD + new routes (`audio_mix`, `input_queries`, `core_load` BENCH load lines) | release variants unchanged (46 VPKs default); profiling build adds HUD variants; all routes log valid BENCH/PROF lines and roundtrip checks | done — release `v2d_bench`/`v2d_bench333` unchanged (46 default VPKs); profiling build adds `v2d_bench_prof`/`v2d_bench_prof333` (HUD at 96,8) and spans-only bench VPKs; `audio_mix` logs mix 1329/1599 µs with 0 xruns/underruns/clipped; `input_queries` draw 307 µs; 12 `BENCH load` ops + `loadcheck ok=1`; `PROF` per window; HUD screenshot during warm-up |
+| S18-T2 | `scripts/bench_run.sh` device runner + `tools/bench_report.py` summary/compare/self-test + check_release hook | runner saves repeated logs/meta, handles console loop safely; report computes medians/ranges, compares conditions and rejects mismatches; self-test passes | done — runner uses deploy.sh --log-wait 0 + changed-log/shutdown polling, `.deploy.txt`, `run-N.log`+meta, variants/VPK/repeats/out/install; report parses BENCH/PROF, median/min/max table/JSON/CSV, condition-validated compare, ignores empty logs; `--self-test` green in check_release; 3-repeat release333 + prof runs completed |
+| S18-T3 | `scripts/profile_build.sh` (profiling/vitagprof builds), `scripts/vita_tools_check.sh`, template `GAME_PROFILING` + HUD integration, optional ViBeS/Framecounter docs/detection | profiling build in `build/vita-prof`; tools check read-only output lists installed/optional tools; template profiling build compiles and HUD works; no config edits/reboots | done — profile_build builds `build/vita-prof` VPKs (`examples/bench_suite/<name>.vpk` target paths) + optional `--gprof`/`--gprof-report`/`--link-libc-p` (missing vitagprof prints setup instructions; path build-unverified); tool check read-only output recorded (Framecounter listed in tai config, ViBeS absent, vitagprof missing, udcd `/dev/video0` absent, 3.65-only notes); template `-DGAME_PROFILING=ON` VPK valid |
+| S18-T4 | Docs/API/ledger/skill updates (methodology, recipes, api extensions 568, ledger v2d extensions 29, README/index, template README, LL/recipe/skill) | `check_api_docs`/ledger check green; docs consistent; skill installed diff empty | done — methodology S18 section + baseline table, recipe `vita-profiling-and-hud-workflow.md`, benchmark recipe updated, api native extensions 29 / documented 568, ledger extensions 29 (raylib 515/630 unchanged), plan/README/index/sprints README, LL-094..LL-098, skill refs updated+installed (diff empty) |
+| S18-T5 | Hardware validation on PCH-1000 fw 3.70: repeated bench runs + report, profiling/HUD run + screenshot, overhead measurement, tools check, optional gprof check | recorded logs/report/medians, 0 audio errors, clean shutdown, HUD screenshot 960×544, overhead numbers with Grade labels, blockers for unverified optional tools | done — release333 ×3 + spans-only ×3 + spans+HUD ×3 completed with clean shutdown, 0 xruns/underruns/clipped, `loadcheck ok=1`; PROF spans recorded; spans CPU overhead ≤~2.5%, HUD ~0.48-0.55 ms/frame (Grade D, 5k fps 59.7→59.0); `bench_hud.png` 960×544; `vita_tools_check.sh` full output; vitagprof missing (setup hint; gprof path unverified), 3.65 tools unavailable on fw 3.70 |
+| S18-T6 | Release v1.7.0: version bump, release notes, D-063 results, `check_release.sh`, tag `v1.7` | `check_release.sh` green; tag on verified tree; skill diff empty; docs current | done — v1.7.0, `docs/release-notes-v1.7.md`, D-063, LL-094..LL-098, recipe, skill refs installed, `check_release.sh` green (30 tests, bench self-test, 46 default VPKs), annotated tag `v1.7` |
 
 ## Implementation order
 
@@ -329,18 +361,18 @@ existing tests pass). Expected host tests 30 (one new test).
 
 ## Exit criteria
 
-- [ ] `V2D_PROFILING=ON` builds record all seven spans with zero release cost when OFF;
+- [x] `V2D_PROFILING=ON` builds record all seven spans with zero release cost when OFF;
       `v2d_prof_log()` and `v2d_prof_draw_hud()` work in a raylib/v2d build on hardware.
-- [ ] `bench_suite` covers renderer + audio_mix + input_queries + core_load workloads;
+- [x] `bench_suite` covers renderer + audio_mix + input_queries + core_load workloads;
       release build remains default 46 VPKs; profiling build adds HUD variants.
-- [ ] `scripts/bench_run.sh` + `tools/bench_report.py` produce repeatable 3-run
+- [x] `scripts/bench_run.sh` + `tools/bench_report.py` produce repeatable 3-run
       median/range reports and baseline-vs-candidate comparisons with mismatch
       validation; self-test runs in `check_release.sh`.
-- [ ] `scripts/vita_tools_check.sh` reports host/console tools and optional ViBeS/
+- [x] `scripts/vita_tools_check.sh` reports host/console tools and optional ViBeS/
       Framecounter/psp2-tooling/vita-agent-use status read-only; no config edits/reboots.
-- [ ] Hardware validation on PCH-1000 fw 3.70 with recorded logs/HUD screenshot/overhead
+- [x] Hardware validation on PCH-1000 fw 3.70 with recorded logs/HUD screenshot/overhead
       numbers; optional gprof/vitagprof status recorded honestly (verified or blocked).
-- [ ] v1.7.0 release: release notes, api 568 / ledger extensions 29, D-062/D-063,
+- [x] v1.7.0 release: release notes, api 568 / ledger extensions 29, D-062/D-063,
       plan/README/index/template, LL/recipe/skill installed, `check_release.sh` green,
       annotated tag `v1.7`.
 
@@ -370,3 +402,11 @@ existing tests pass). Expected host tests 30 (one new test).
 - Expected docs counts after implementation: host tests 30, documented public functions
   568 (562 + 6 `v2d_prof_*`), v2d extensions ledger 29, raylib ledger unchanged
   (515/630, 115 absent), default VPK 46 (profiling build adds bench HUD variants).
+- Implementation notes/deviation: `WAIT` wraps `v2d__gxm_begin` (~40 µs measured) while
+  display-queue pacing backpressure lands in `SUBMIT` (`v2d__gxm_end`); documented in
+  api/methodology/LL-098 rather than splitting gxm_end. Host `bench_run.sh` deploy logs use
+  `.deploy.txt` and `bench_report.py` ignores BENCH/PROF-free logs (initially `.deploy.log`
+  matched the `run-*.log` glob). Framecounter is actually installed on the test console
+  (`ur0:tai/Framecounter.suprx`), detected read-only by `vita_tools_check.sh`; ViBeS not
+  installed; vitagprof gprof path unverified (not installed); udcd `/dev/video0` absent on
+  workspace so HUD evidence came from in-app warm-up screenshot `bench_hud.png`.

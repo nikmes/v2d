@@ -28,7 +28,7 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S15](sprint-15-audio-gaps.md) | Audio gaps: wave editing, stream callbacks/processors, sound update | S13 (release after S14) | done |
 | [S16](sprint-16-core-file-system.md) | Core/files/system gaps: data utilities, directory APIs, callbacks, virtual cwd, modtime, stubs | S15 | done |
 | [S17](sprint-17-window-input-desktop-gaps.md) | Window/input/desktop gaps: touch gestures, virtual mouse, clipboard, input helpers, paired vibration, window stubs | S16 | done |
-| [S18](sprint-18-profiling-benchmarking-infrastructure.md) | Profiling/benchmarking infrastructure for raylib builds: profiling spans/HUD, bench variants/routes, runner/report tools, tool/plugin detection | S17 | planned |
+| [S18](sprint-18-profiling-benchmarking-infrastructure.md) | Profiling/benchmarking infrastructure for raylib builds: profiling spans/HUD, bench variants/routes, runner/report tools, tool/plugin detection | S17 | done |
 
 ## Sprint template
 

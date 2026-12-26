@@ -10,6 +10,10 @@ set(V2D_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(V2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 set(GAME_TITLE_ID "VDGA00001" CACHE STRING "9-character title ID (4 letters + 5 digits)")
+option(GAME_PROFILING "Enable v2d profiling spans and HUD (rebuilds v2d with V2D_PROFILING=ON)" OFF)
+if(GAME_PROFILING)
+    set(V2D_PROFILING ON CACHE BOOL "Enable built-in v2d profiling spans" FORCE)
+endif()
 
 if(VITA)
     include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
@@ -27,6 +31,9 @@ endif()
 add_subdirectory("${V2D_DIR}" "${CMAKE_BINARY_DIR}/v2d")
 
 add_executable(my_game src/main.c)
+if(GAME_PROFILING)
+    target_compile_definitions(my_game PRIVATE GAME_PROFILING=1)
+endif()
 target_link_libraries(my_game PRIVATE v2d SceDisplay_stub SceGxm_stub SceShaccCg_stub
     SceLibKernel_stub SceSysmem_stub SceIofilemgr_stub ScePower_stub SceAudio_stub SceCtrl_stub SceTouch_stub)
 

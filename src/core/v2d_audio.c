@@ -1,4 +1,5 @@
 #include "v2d_audio.h"
+#include "v2d.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -697,9 +698,11 @@ void v2d__audio_render(int16_t *out, int frames)
         if (out && frames > 0) memset(out, 0, (size_t)frames * 2u * sizeof(int16_t));
         return;
     }
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_AUDIO_MIX);
     stream_fill_callbacks(frames);
     music_sync_epochs();
     v2d__mixer_render(&s.mixer, out, frames);
+    V2D_PROF_END(V2D_PROF_SPAN_AUDIO_MIX);
     __atomic_add_fetch(&s.buffers, 1u, __ATOMIC_RELAXED);
     __atomic_add_fetch(&s.frames, (uint32_t)frames, __ATOMIC_RELAXED);
 }
@@ -1288,6 +1291,7 @@ int v2d__audio_music_busy(void)
 void v2d__audio_music_service(void)
 {
     if (!s.attached) return;
+    V2D_PROF_BEGIN(V2D_PROF_SPAN_AUDIO_DECODE);
 
     V2dMusicCmd c;
     while (mcmd_pop(&c)) {
@@ -1385,6 +1389,7 @@ void v2d__audio_music_service(void)
         __atomic_store_n(&ms->write_pos, w + (uint64_t)filled, __ATOMIC_RELEASE);
         if (eof) __atomic_store_n(&ms->eof, 1, __ATOMIC_RELAXED);
     }
+    V2D_PROF_END(V2D_PROF_SPAN_AUDIO_DECODE);
 }
 
 static V2dMusicSlot *music_from_handle(Music music, int *slot_out, uint16_t *gen_out)

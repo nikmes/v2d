@@ -8,6 +8,9 @@
 #include <string.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
+#if defined(V2D_VITAGPROF) && V2D_VITAGPROF
+#include <vitagprof.h>
+#endif
 
 #ifndef BENCH_SET_CLOCKS
 #define BENCH_SET_CLOCKS 1
@@ -16,6 +19,15 @@
 #define MAX_BUNNIES 20000
 #define WARMUP_FRAMES 60
 #define MEASURE_FRAMES 300
+
+#ifndef BENCH_HUD
+#define BENCH_HUD 0
+#endif
+#if defined(V2D_PROFILING) && V2D_PROFILING
+#define BENCH_PROFILING_FLAG 1
+#else
+#define BENCH_PROFILING_FLAG 0
+#endif
 
 typedef struct Bunny {
     float x, y, vx, vy, rot;
@@ -31,7 +43,93 @@ static int s_bunny_count;
 static int s_bunny_rot = 1;
 static char s_text_lines[20][128];
 
-static int s_route; /* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha */
+static int s_route; /* 0 bunnymark, 1 shapes, 2 text, 3 blit, 4 blit_alpha, 5 audio, 6 input */
+static int s_hud_enabled = BENCH_HUD;
+
+/* ---- audio_mix route state ---- */
+static int s_audio_ready;
+static int s_audio_tick;
+static int s_audio_next_sound;
+static unsigned int s_audio_cb_phase;
+static AudioStream s_audio_stream;
+static Sound s_audio_sounds[4];
+static int16_t s_sound_pcm[12000];
+
+static void bench_audio_cb(void *buffer, unsigned int frames)
+{
+    int16_t *out = (int16_t *)buffer;
+    for (unsigned int i = 0; i < frames; i++) {
+        float v = sinf(6.2831853f * 220.0f * (float)s_audio_cb_phase / 48000.0f) * 0.12f;
+        s_audio_cb_phase++;
+        int16_t smp = (int16_t)(v * 32767.0f);
+        out[i * 2] = smp;
+        out[i * 2 + 1] = smp;
+    }
+}
+
+static void bench_proc_stream(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 0.5f;
+}
+
+static void bench_proc_mixed(void *buffer, unsigned int frames)
+{
+    float *out = (float *)buffer;
+    for (unsigned int i = 0; i < frames * 2u; i++) out[i] *= 0.8f;
+}
+
+static void init_audio_bench(void)
+{
+    s_audio_ready = 0;
+    s_audio_tick = 0;
+    s_audio_next_sound = 0;
+    s_audio_cb_phase = 0;
+    memset(&s_audio_stream, 0, sizeof(s_audio_stream));
+    memset(s_audio_sounds, 0, sizeof(s_audio_sounds));
+    InitAudioDevice();
+    if (!IsAudioDeviceReady()) return;
+    for (int i = 0; i < (int)(sizeof(s_sound_pcm) / sizeof(s_sound_pcm[0])); i++) {
+        float v = sinf(6.2831853f * 330.0f * (float)i / 48000.0f) * 0.10f;
+        s_sound_pcm[i] = (int16_t)(v * 32767.0f);
+    }
+    Wave w;
+    memset(&w, 0, sizeof(w));
+    w.frameCount = (unsigned int)(sizeof(s_sound_pcm) / sizeof(s_sound_pcm[0]));
+    w.sampleRate = 48000;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = s_sound_pcm;
+    int loaded = 0;
+    for (int i = 0; i < 4; i++) {
+        s_audio_sounds[i] = LoadSoundFromWave(w);
+        if (IsSoundValid(s_audio_sounds[i])) loaded++;
+    }
+    s_audio_stream = LoadAudioStream(48000, 16, 2);
+    if (IsAudioStreamValid(s_audio_stream)) {
+        SetAudioStreamCallback(s_audio_stream, bench_audio_cb);
+        AttachAudioStreamProcessor(s_audio_stream, bench_proc_stream);
+        AttachAudioMixedProcessor(bench_proc_mixed);
+        PlayAudioStream(s_audio_stream);
+    }
+    s_audio_ready = (loaded == 4 && IsAudioStreamValid(s_audio_stream)) ? 1 : 0;
+}
+
+static void cleanup_audio_bench(void)
+{
+    for (int i = 0; i < 4; i++) {
+        if (IsSoundValid(s_audio_sounds[i])) UnloadSound(s_audio_sounds[i]);
+    }
+    if (IsAudioStreamValid(s_audio_stream)) {
+        StopAudioStream(s_audio_stream);
+        DetachAudioStreamProcessor(s_audio_stream, bench_proc_stream);
+        DetachAudioMixedProcessor(bench_proc_mixed);
+        SetAudioStreamCallback(s_audio_stream, NULL);
+        UnloadAudioStream(s_audio_stream);
+    }
+    if (IsAudioDeviceReady()) CloseAudioDevice();
+    s_audio_ready = 0;
+}
 
 static uint64_t now_us(void)
 {
@@ -114,6 +212,16 @@ static void bunnymark_spawn(int count)
 
 static void route_update(double dt)
 {
+    if (s_route == 5) {
+        if (s_audio_ready && (s_audio_tick % 8) == 0) {
+            Sound snd = s_audio_sounds[s_audio_next_sound];
+            s_audio_next_sound = (s_audio_next_sound + 1) % 4;
+            if (IsSoundValid(snd)) PlaySound(snd);
+        }
+        s_audio_tick++;
+        return;
+    }
+    if (s_route == 6) return;
     if (s_route == 0) {
         for (int i = 0; i < s_bunny_count; i++) {
             Bunny *b = &s_bunnies[i];
@@ -177,7 +285,22 @@ static void route_draw(double t)
     } else if (s_route == 4) {
         DrawTexturePro(s_blit_alpha_tex, (Rectangle){ 0, 0, 1024, 1024 },
                        (Rectangle){ 0, 0, 960, 544 }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+    } else if (s_route == 5) {
+        DrawRectangle(20, 20, 120, 24, DARKGREEN);
+    } else if (s_route == 6) {
+        static volatile int sink;
+        int acc = 0;
+        for (int i = 0; i < 1000; i++) {
+            Vector2 p = GetMousePosition();
+            acc += (int)p.x + (int)p.y;
+            acc += IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? 1 : 0;
+            acc += GetGestureDetected();
+            acc += IsKeyDown(KEY_SPACE) ? 1 : 0;
+            acc += (int)GetKeyName(KEY_SPACE)[0];
+        }
+        sink = acc;
     }
+    (void)t;
 }
 
 static void log_hist(const char *route, int count, int rot, int frames, int capped,
@@ -190,14 +313,18 @@ static void log_hist(const char *route, int count, int rot, int frames, int capp
     double cpu_avg = (double)cpu_sum / (double)frames;
     double draw_avg = (double)draw_sum / (double)frames;
     double wall_avg = wall_n > 0 ? (double)wall_sum / (double)wall_n : 0.0;
+    V2dAudioStats a;
+    v2d_audio_stats(&a);
     TraceLog(LOG_INFO,
-             "BENCH route=%s count=%d rot=%d capped=%d clocks=%s frames=%d cpu_avg_us=%.0f cpu_min_us=%llu cpu_max_us=%llu draw_avg_us=%.0f wall_avg_ms=%.3f fps=%.1f draws=%u vertices=%u tex_sw=%u prog_sw=%u tex_live=%u tex_bytes=%u pool_cdram=%u/%u pool_main=%u/%u build=%s",
+             "BENCH route=%s count=%d rot=%d capped=%d clocks=%s frames=%d cpu_avg_us=%.0f cpu_min_us=%llu cpu_max_us=%llu draw_avg_us=%.0f wall_avg_ms=%.3f fps=%.1f draws=%u vertices=%u tex_sw=%u prog_sw=%u tex_live=%u tex_bytes=%u pool_cdram=%u/%u pool_main=%u/%u hud=%d profiling=%d mix_avg_us=%u mix_max_us=%u xruns=%u stream_underruns=%u clipped=%u build=%s",
              route, count, rot, capped, clocks, frames, cpu_avg, (unsigned long long)cpu_min,
              (unsigned long long)cpu_max, draw_avg, wall_avg / 1000.0,
              wall_avg > 0.0 ? 1000000.0 / wall_avg : 0.0, s1->draws - s0->draws,
              s1->vertices - s0->vertices, s1->texture_switches - s0->texture_switches,
              s1->program_switches - s0->program_switches, s1->textures_live, s1->texture_bytes,
-             m->cdram_used, m->cdram_total, m->main_used, m->main_total, v2d_build_id());
+             m->cdram_used, m->cdram_total, m->main_used, m->main_total, s_hud_enabled,
+             BENCH_PROFILING_FLAG, a.mix_us_avg, a.mix_us_max, a.xruns, a.stream_underruns,
+             a.clipped, v2d_build_id());
 }
 
 static void run_window(const char *route, int count, int rot, int frames, int capped)
@@ -213,8 +340,17 @@ static void run_window(const char *route, int count, int rot, int frames, int ca
         BeginDrawing();
         ClearBackground((Color){ 18, 20, 30, 255 });
         route_draw(0.0);
+        if (s_hud_enabled) v2d_prof_draw_hud(96, 8);
         EndDrawing();
+#if BENCH_HUD
+        static int s_hud_shot_done;
+        if (!s_hud_shot_done && s_route == 0 && i == 10) {
+            s_hud_shot_done = 1;
+            TakeScreenshot("bench_hud.png");
+        }
+#endif
     }
+    v2d_prof_reset();
     V2dStats s0, s1;
     V2dMemoryStats mem;
     memset(&s0, 0, sizeof(s0));
@@ -232,6 +368,7 @@ static void run_window(const char *route, int count, int rot, int frames, int ca
         ClearBackground((Color){ 18, 20, 30, 255 });
         route_draw((double)i / 60.0);
         uint64_t d1 = now_us();
+        if (s_hud_enabled) v2d_prof_draw_hud(96, 8);
         EndDrawing();
         uint64_t b1 = now_us();
         uint64_t cpu = b1 - b0;
@@ -249,6 +386,7 @@ static void run_window(const char *route, int count, int rot, int frames, int ca
     v2d_memory_stats(&mem);
     log_hist(route, count, rot, frames, capped, cpu_sum, cpu_min, cpu_max, draw_sum, wall_sum,
              wall_n, &s0, &s1, &mem);
+    v2d_prof_log();
 }
 
 static void init_text_lines(void)
@@ -286,6 +424,216 @@ static void init_textures(void)
     UnloadImage(img);
 }
 
+
+static uint64_t load_now_us(void)
+{
+    return (uint64_t)sceKernelGetProcessTimeWide();
+}
+
+static void log_load(const char *op, int bytes, int iter, uint64_t sum, uint64_t mn, uint64_t mx)
+{
+    uint64_t avg = iter > 0 ? sum / (uint64_t)iter : 0;
+    TraceLog(LOG_INFO, "BENCH load op=%s bytes=%d iter=%d avg_us=%llu min_us=%llu max_us=%llu",
+             op, bytes, iter, (unsigned long long)avg, (unsigned long long)mn,
+             (unsigned long long)mx);
+}
+
+static void run_load_bench(void)
+{
+    static unsigned char buf[65536];
+    static char b64[90000];
+    static unsigned char comp_copy[70000];
+    static volatile unsigned int sink;
+    int ok = 1;
+    for (int i = 0; i < (int)sizeof(buf); i++) buf[i] = (unsigned char)((i * 37 + i / 7) & 0xFF);
+    const int iters = 10;
+    uint64_t sum, mn, mx;
+
+    /* Hashes */
+    uint64_t t0 = load_now_us();
+    sink = ComputeCRC32(buf, (int)sizeof(buf));
+    (void)(load_now_us() - t0);
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        sink ^= ComputeCRC32(buf, (int)sizeof(buf));
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+    }
+    log_load("crc32", (int)sizeof(buf), iters, sum, mn, mx);
+    {
+        unsigned int expected = ComputeCRC32((const unsigned char *)"123456789", 9);
+        if (expected != 0xcbf43926u) ok = 0;
+    }
+    t0 = load_now_us(); sink ^= ComputeMD5(buf, (int)sizeof(buf))[0]; (void)t0;
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        sink ^= ComputeMD5(buf, (int)sizeof(buf))[0];
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+    }
+    log_load("md5", (int)sizeof(buf), iters, sum, mn, mx);
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        sink ^= ComputeSHA1(buf, (int)sizeof(buf))[0];
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+    }
+    log_load("sha1", (int)sizeof(buf), iters, sum, mn, mx);
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        sink ^= ComputeSHA256(buf, (int)sizeof(buf))[0];
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+    }
+    log_load("sha256", (int)sizeof(buf), iters, sum, mn, mx);
+
+    /* DEFLATE compress/decompress */
+    int comp_size = 0;
+    unsigned char *comp = CompressData(buf, (int)sizeof(buf), &comp_size);
+    if (!comp || comp_size <= 0 || comp_size > (int)sizeof(comp_copy)) {
+        ok = 0;
+    } else {
+        memcpy(comp_copy, comp, (size_t)comp_size);
+        MemFree(comp);
+    }
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        int csz = 0;
+        t0 = load_now_us();
+        unsigned char *c = CompressData(buf, (int)sizeof(buf), &csz);
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+        if (!c || csz <= 0) ok = 0;
+        if (c) MemFree(c);
+    }
+    log_load("deflate_compress", (int)sizeof(buf), iters, sum, mn, mx);
+    if (comp_size > 0) {
+        int dsz = 0;
+        unsigned char *d = DecompressData(comp_copy, comp_size, &dsz);
+        if (!d || dsz != (int)sizeof(buf) || memcmp(d, buf, sizeof(buf)) != 0) ok = 0;
+        if (d) MemFree(d);
+        sum = 0; mn = ~0ULL; mx = 0;
+        for (int i = 0; i < iters; i++) {
+            int outsz = 0;
+            t0 = load_now_us();
+            unsigned char *u = DecompressData(comp_copy, comp_size, &outsz);
+            uint64_t dt = load_now_us() - t0;
+            sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+            if (!u || outsz != (int)sizeof(buf)) ok = 0;
+            if (u) MemFree(u);
+        }
+        log_load("deflate_decompress", (int)sizeof(buf), iters, sum, mn, mx);
+    }
+
+    /* Base64 encode/decode */
+    int b64_size = 0;
+    {
+        char *e = EncodeDataBase64(buf, (int)sizeof(buf), &b64_size);
+        if (!e || b64_size <= 0 || b64_size > (int)sizeof(b64)) {
+            ok = 0;
+        } else {
+            memcpy(b64, e, (size_t)b64_size);
+            MemFree(e);
+        }
+    }
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        int osz = 0;
+        t0 = load_now_us();
+        char *e = EncodeDataBase64(buf, (int)sizeof(buf), &osz);
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+        if (!e) ok = 0;
+        if (e) MemFree(e);
+    }
+    log_load("base64_encode", (int)sizeof(buf), iters, sum, mn, mx);
+    if (b64_size > 0) {
+        int dsz = 0;
+        unsigned char *d = DecodeDataBase64(b64, &dsz);
+        if (!d || dsz != (int)sizeof(buf) || memcmp(d, buf, sizeof(buf)) != 0) ok = 0;
+        if (d) MemFree(d);
+        sum = 0; mn = ~0ULL; mx = 0;
+        for (int i = 0; i < iters; i++) {
+            int osz = 0;
+            t0 = load_now_us();
+            unsigned char *u = DecodeDataBase64(b64, &osz);
+            uint64_t dt = load_now_us() - t0;
+            sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+            if (!u || osz != (int)sizeof(buf)) ok = 0;
+            if (u) MemFree(u);
+        }
+        log_load("base64_decode", (int)sizeof(buf), iters, sum, mn, mx);
+    }
+
+    /* Directory listing (ux0 user dir) */
+    {
+        FilePathList l = LoadDirectoryFiles(v2d_user_dir());
+        int count = (int)l.count;
+        UnloadDirectoryFiles(l);
+        if (count <= 0) ok = 0;
+        sum = 0; mn = ~0ULL; mx = 0;
+        for (int i = 0; i < iters; i++) {
+            t0 = load_now_us();
+            l = LoadDirectoryFiles(v2d_user_dir());
+            uint64_t dt = load_now_us() - t0;
+            sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+            if (l.count == 0) ok = 0;
+            UnloadDirectoryFiles(l);
+        }
+        log_load("dir_list", count, iters, sum, mn, mx);
+    }
+
+    /* File save/load 64 KiB */
+    char path[256];
+    snprintf(path, sizeof(path), "%s/bench_io.bin", v2d_user_dir());
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        bool saved = SaveFileData(path, buf, (int)sizeof(buf));
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+        if (!saved) ok = 0;
+    }
+    log_load("file_save", (int)sizeof(buf), iters, sum, mn, mx);
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        int sz = 0;
+        t0 = load_now_us();
+        unsigned char *d = LoadFileData(path, &sz);
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+        if (!d || sz != (int)sizeof(buf) || memcmp(d, buf, sizeof(buf)) != 0) ok = 0;
+        if (d) UnloadFileData(d);
+    }
+    log_load("file_load", (int)sizeof(buf), iters, sum, mn, mx);
+    FileRemove(path);
+
+    /* ExportDataAsCode 4 KiB */
+    unsigned char small[4096];
+    for (int i = 0; i < (int)sizeof(small); i++) small[i] = (unsigned char)(i * 13 ^ 0x5A);
+    snprintf(path, sizeof(path), "%s/bench_data.h", v2d_user_dir());
+    sum = 0; mn = ~0ULL; mx = 0;
+    for (int i = 0; i < iters; i++) {
+        t0 = load_now_us();
+        bool ex = ExportDataAsCode(small, (int)sizeof(small), path);
+        uint64_t dt = load_now_us() - t0;
+        sum += dt; if (dt < mn) mn = dt; if (dt > mx) mx = dt;
+        if (!ex) ok = 0;
+    }
+    log_load("export_code", (int)sizeof(small), iters, sum, mn, mx);
+    {
+        char *txt = LoadFileText(path);
+        if (!txt || strstr(txt, "DataAsCode exporter v1.0") == NULL) ok = 0;
+        UnloadFileText(txt);
+    }
+    FileRemove(path);
+    TraceLog(LOG_INFO, "BENCH loadcheck ok=%d", ok);
+}
+
 int main(void)
 {
     InitWindow(960, 544, "v2d bench suite");
@@ -320,6 +668,16 @@ int main(void)
     s_route = 4;
     run_window("blit_alpha", 960 * 544, 0, MEASURE_FRAMES, 1);
 
+    s_route = 5;
+    init_audio_bench();
+    run_window("audio_mix", 4, 0, MEASURE_FRAMES, 1);
+    cleanup_audio_bench();
+
+    s_route = 6;
+    run_window("input_queries", 1000, 0, MEASURE_FRAMES, 1);
+
+    run_load_bench();
+
     V2dStats st;
     V2dMemoryStats mem;
     v2d_stats(&st);
@@ -332,6 +690,9 @@ int main(void)
     UnloadTexture(s_bunny_tex);
     UnloadTexture(s_blit_tex);
     if (s_blit_alpha_tex.id) UnloadTexture(s_blit_alpha_tex);
+#if defined(V2D_VITAGPROF) && V2D_VITAGPROF
+    gprof_stop("ux0:/data/VITD00001/gmon.out", 1);
+#endif
     CloseWindow();
     return 0;
 }

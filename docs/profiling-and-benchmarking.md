@@ -42,8 +42,8 @@ Checked 2026-12-26. Firmware compatibility is the main filter: the test console 
 | **VitaCompanion** | FTP 1337 + command 1338 plugin | Installed on test console (ur0:tai) | Install/launch/quit apps, upload VPK/eboot, fetch logs, crash-dump count | Deploy/evidence loop only; no profiling |
 | **psp2shell** | Shell/file/log plugin | Installed on test console (psp2shell_k/m) | Console shell, file inspection/log access | Debug/ops helper; no timing |
 | **udcd_uvc** (`xerpi/vita-udcd-uvc`) + local `devtools/capture.sh` / `ffmpeg` | USB UVC kernel plugin (no licence declared in repo; check before redistribution) | Installed (`ur0:tai/udcd_uvc.skprx`); USB cable to PC `/dev/video0` | 960×544@30/<60 fps screen stream; `capture.sh` grabs a PNG and reports colour sanity | Visual/frame-pacing verification and screenshots; USB/ffmpeg latency/drops make it **unusable for microsecond timing** |
-| **ViBeS** (`Rinnegatamante/ViBeS`, GPL-3.0) | taiHEN plugin, frametime/FPS charts | Firmware-independent plugin install (needs tai config edit/reboot; not installed here); homebrew needs no extra modules, commercial titles need ioplus/rePatch | Real-time frametime/FPS graph, min/max, modes via START+LEFT, reset via START+RIGHT | Great quick HUD for pacing regressions; overlay adds draw load and blocks pixel probes; no CPU profile or call stacks |
-| **Framecounter** (`Rinnegatamante/Framecounter`) | Simple taiHEN FPS plugin (no licence file declared; verify before redistributing) | Plugin install/reboot; not installed here | Compact FPS counter | Same overlay caveats; no frame-time breakdown |
+| **ViBeS** (`Rinnegatamante/ViBeS`, GPL-3.0) | taiHEN plugin, frametime/FPS charts | Firmware-independent plugin install (needs tai config edit/reboot; not installed on the test console); homebrew needs no extra modules, commercial titles need ioplus/rePatch | Real-time frametime/FPS graph, min/max, modes via START+LEFT, reset via START+RIGHT | Great quick HUD for pacing regressions; overlay adds draw load and blocks pixel probes; no CPU profile or call stacks |
+| **Framecounter** (`Rinnegatamante/Framecounter`) | Simple taiHEN FPS plugin (no licence file declared; verify before redistributing) | Installed on the test console (`ur0:/tai/config.txt` lists `ur0:tai/Framecounter.suprx`); it is the console FPS overlay | Compact FPS counter | Same overlay caveats; no frame-time breakdown; overlay region `(5..88,5..24)` |
 | **PSVbench** (`Electry/PSVbench`) | Benchmark homebrew (no licence declared; verify before redistributing) | Homebrew VPK; not installed here | CPU Dhrystone/Linpack (1T/3T), memory throughput/latency (LPDDR2/PHYCONT/CDRAM), storage 4K/sequential | Characterizes hardware, not your app's frame; useful for validating memory/storage assumptions |
 | **vitagprof** (`Aztorius/vita-gprof`) + `arm-vita-eabi-gprof` | In-app gprof sampling library (license file unspecified — check before redistribution) | Separate `-pg` build; symlink `$VITASDK/arm-vita-eabi/lib/libc_p.a` → `libc.a`; link `libvitagprof`; non-ASLR fself (`vita-make-fself -na`); call `gprof_stop("ux0:/data/gmon.out", 1)` at exit; analyze matching ELF with `arm-vita-eabi-gprof` | Function-level flat profile/call graph from a real console; no kernel plugin required (fw 3.70 homebrew compatible in principle) | Intrusive: must be a **separate profiling build** (never quote timing from `-pg` binaries as release performance); app must exit cleanly and write `gmon.out` |
 | **psp2-tooling** (`Grarak/psp2-tooling`, GPL-3.0) | Host suite from Linux (DevKit/retail-cp) | **Firmware 3.65 only** (tested PCH-2000 3.65 Ensō/taiHEN); requires user-supplied decrypted Sony 3.65 `os0:kd/` modules (never redistribute), USB/HDMI hardware for capture, Target Manager closed, Python/pyusb/libdw | DTrace/psp2prof CPU profiles (all cores, kernel, syscalls), per-process flat profiles + call stacks, Razor GPU live metrics/frame captures (`.sgx`), hardware breakpoints, `pdump` core dumps, PGO | **Unavailable on our PCH-1000 fw 3.70**; highest-value tool if the user has a 3.65 DevKit/retail-cp setup; follow its operating rules (one owner, small register snapshots, exact ELF, power off) |
@@ -226,3 +226,68 @@ bash /home/psvita/vita-work/devtools/capture.sh /tmp/vita-frame.png  # workspace
 Tool/method record: see also `docs/recipes/vita-benchmark-and-bottleneck-measurement.md`
 (v2d bench_suite specifics), `docs/recipes/vitacompanion-deploy-log.md`,
 `docs/hardware.md`, and `docs/lessons-learned.md`.
+
+## 7. Implemented v2d tooling (Sprint 18)
+
+These pieces are in the repository and work on the PCH-1000 fw 3.70 test unit without
+3.65-only tools or taiHEN config edits:
+
+- **In-library profiling API** (`include/v2d.h`): `V2D_PROFILING=ON` (CMake) compiles
+  internal spans `FRAME`, `RECORD`, `SUBMIT`, `WAIT`, `AUDIO_MIX`, `AUDIO_DECODE`,
+  `INPUT`; `v2d_prof_get_stats/reset/log/draw_hud` and `V2D_PROF_BEGIN/END` macros.
+  OFF builds compile the internal spans out (`enabled=0`). `v2d_prof_log()` emits
+  `PROF frame=... enabled=... samples=... *_us_avg/max ... build=...`. `WAIT` is
+  `v2d__gxm_begin` (frame-sync/GPU wait + scene begin, ~40 µs); main-thread pacing
+  backpressure (display-queue enqueue blocking in `v2d__gxm_end`) appears in `SUBMIT`,
+  so fast routes show large submit/total averages with small record times.
+- **Bench suite variants/routes** (`examples/bench_suite`): release `v2d_bench` (444
+  opt-in clocks) and `v2d_bench333` (default); with `V2D_PROFILING=ON` also builds
+  `v2d_bench_prof`/`v2d_bench_prof333` (HUD at `(96,8)`). Routes: existing renderer
+  routes + `audio_mix` (4 sounds + callback stream + stream/mixed processors, logs
+  `mix_avg_us/mix_max_us/xruns/stream_underruns/clipped`), `input_queries` (1000 query
+  loop), and one-shot `BENCH load` lines (`crc32`, `md5`, `sha1`, `sha256`,
+  `deflate_compress/decompress`, `base64_encode/decode`, `dir_list`, `file_save/load`,
+  `export_code`, `BENCH loadcheck ok=1`). Full suite ~95-105 s at 333 MHz.
+- **Profiling build** (`scripts/profile_build.sh`): builds `build/vita-prof` with
+  `V2D_PROFILING=ON` (HUD + spans bench VPKs; also build `v2d_bench333.vpk`/`v2d_bench.vpk`
+  there for spans-without-HUD). Optional `--gprof` / `--gprof-report` wraps
+  vitagprof (`V2D_VITAGPROF=ON`, `-pg`, `NOASLR` SELF, `libc_p.a` symlink only with
+  `--link-libc-p`, `gprof_stop("ux0:/data/<TITLE>/gmon.out",1)` in bench main) when the
+  user installs Aztorius/vita-gprof into VitaSDK.
+- **Device runner** (`scripts/bench_run.sh`): `--variant release|release333|prof|prof333`
+  or `--vpk`, `--repeats N`, `--log-wait` (default 180 s), `--out`, `--install`,
+  `--no-build`; uses `deploy.sh --log-wait 0` then polls the device log until a new log
+  contains `shutdown: complete` (hash compare against the pre-run log), saves
+  `run-N.log` + `meta.txt`; never sends `destroy`/`reboot`.
+- **Report/compare** (`tools/bench_report.py`): parses `BENCH route/load/probe/pacing/
+  final`, `BENCH loadcheck`, `PROF`; median/min/max per route/load op; table/json/csv;
+  `--baseline/--candidate` validates matching route/count/rot/frames/capped/clocks/hud/
+  profiling (build ids may differ intentionally) and fails on mismatch unless
+  `--allow-condition-differences`; `--self-test` also runs in `check_release.sh`.
+- **Tool/plugin check** (`scripts/vita_tools_check.sh`): read-only host/console inventory
+  (VITASDK, python3/bench_report self-test, arm-vita-eabi-gprof, vitagprof, ffmpeg/
+  `/dev/video0`, psp2-tooling/vita-agent-use presence/3.65 note; console ports and tai
+  config entries for vitacompanion, psp2shell, udcd_uvc, net_logging_mgr and optional
+  ViBeS/Framecounter/FPS HUD) with setup hints; no config edits/downloads/reboots.
+- **Template**: `-DGAME_PROFILING=ON` forwards `V2D_PROFILING=ON`, draws
+  `v2d_prof_draw_hud(96,8)` toggled by SELECT (`KEY_TAB`), and logs `v2d_prof_log()` at
+  exit.
+- **External HUD plugins**: built-in HUD is the default supported path. ViBeS (GPL-3.0)
+  and Framecounter are optional user-managed taiHEN plugins (manual install, config edit
+  and reboot; never bundled/auto-installed); `vita_tools_check.sh` only detects them and
+  reminds that, as a Grade D overlay, they add draw cost and occupy `(5..88,5..24)` in
+  pixel probes. See recipe `docs/recipes/vita-profiling-and-hud-workflow.md`.
+
+### Measured S18 baseline (PCH-1000 fw 3.70, default clocks 333/222/111/111)
+
+Measured 2026-12-26 on PCH-1000 fw 3.70, default clocks 333/222/111/111, 3 repeats
+each (`scripts/bench_run.sh`, logs under `/tmp/v2d-bench/`; binaries built from tree
+`8911e93`):
+
+| Item | Result |
+|---|---|
+| Release `v2d_bench333` | bunnymark 1k/5k/10k/20k/5k-rot0 draw medians 2970/14540/29469/58928/11152 µs; shapes 38403 µs (25.7 fps); text 5088 µs; blits 8 µs (59.9 fps); audio_mix draw 7 µs, mix avg/max 1329/1599 µs, xruns=underruns=clipped=0; input_queries draw 307 µs; `BENCH loadcheck ok=1`; clean shutdown |
+| Spans ON (no HUD) vs release | CPU avg ≤~2.5% higher on CPU-bound routes (5k +0.6%, 10k +2.4%, 20k +2.5%, shapes +0.2%, text/audio/input 0); draw-span deltas +0.1-4.8% include layout/run variation; Grade C/build-difference only |
+| Profiling + HUD vs spans-only | HUD adds ~0.48-0.55 ms RECORD CPU per frame; 5k bunnymark capped fps 59.7→59.0, shapes 25.7→25.3; Grade D only; `bench_hud.png` 960×544 with 340×78 box at `(96,8)` (26,520 non-bg pixels), clear of overlay `(5..88,5..24)` |
+| PROF spans | e.g. bunnymark 5k total 15846 / record 15194 / submit 387 / wait 41 / input 28 µs; text total 16682 / record 12 / submit 16376 (display-queue pacing backpressure); audio_mix `audio_mix_us_avg=1342` max 1568 µs, decode ~1 µs |
+| Optional tools | `vita_tools_check.sh` read-only: ports OK; Vitacompanion, psp2shell, udcd_uvc, net_logging_mgr and Framecounter listed in `ur0:/tai/config.txt`; ViBeS not listed; vitagprof not installed (setup hint printed); udcd `/dev/video0` absent; psp2-tooling/vita-agent-use unavailable on fw 3.70 |

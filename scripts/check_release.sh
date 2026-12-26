@@ -16,6 +16,9 @@ bash scripts/check_no_gl.sh
 echo "== API docs completeness =="
 python3 tools/check_api_docs.py
 
+echo "== bench report self-test =="
+python3 tools/bench_report.py --self-test
+
 echo "== compatibility ledger =="
 python3 tools/gen_compat_ledger.py --check
 

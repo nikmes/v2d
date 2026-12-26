@@ -41,6 +41,8 @@ add_library(v2d STATIC
     core/v2d_file_utils.c
     core/v2d_gestures.c
     core/v2d_clipboard.c
+    core/v2d_profiling.c
+    core/v2d_profiling_hud.c
     core/v2d_image_ops.c
     core/v2d_image_draw.c
     core/v2d_image_ext.c
@@ -78,6 +80,9 @@ target_include_directories(v2d PUBLIC
     ${V2D_SOURCE_DIR}/third_party/sdefl
     ${V2D_GEN_DIR}
 )
+if(V2D_PROFILING)
+    target_compile_definitions(v2d PUBLIC V2D_PROFILING=1)
+endif()
 target_link_libraries(v2d PUBLIC m)
 
 if(VITA)

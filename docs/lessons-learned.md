@@ -1699,3 +1699,121 @@ PCH-1000; the internal pad cannot vibrate. **Evidence:** host `test_input_extras
 hook capture/clamp/expiry; hardware `vibration_callable`, `window_fixed_screen` PASS and
 single `WINDOW: SetWindowSize is a no-op on the fixed 960x544 PS Vita screen` log.
 **Action:** `v2d_input.c`, `v2d_vita_input.c`, `v2d_vita_window.c`.
+
+### LL-094 — Compile-out profiling spans: atomic accumulators, split HUD, span semantics
+
+`v2d_profiling.c` keeps one accumulator per span (`samples`, 64-bit `sum_us`, `min/max`,
+`last_us`) updated with relaxed atomics; no allocation, locks or logging in
+`v2d_prof_begin/end`, so the audio/decode threads can record `AUDIO_MIX`/`AUDIO_DECODE`
+while main reads `v2d_prof_get_stats`/`log`/`draw_hud`. Start times are per-span (one
+active interval per span; spans do not nest with themselves). Internal call sites use
+`V2D_PROF_BEGIN/END` macros compiled to `((void)0)` unless the library is built with
+`-DV2D_PROFILING=ON` (CMake `V2D_PROFILING` propagates `V2D_PROFILING=1` PUBLIC so app
+macros activate too); the API functions themselves are always exported and a release
+build reports `enabled=0`. Frame spans in the Vita window layer: `FRAME` = BeginDrawing →
+EndDrawing return, `WAIT` = `v2d__gxm_begin` (GPU/frame-sync wait + begin scene),
+`RECORD` = BeginDrawing return → EndDrawing entry, `SUBMIT` = `v2d__gxm_end` (flush,
+scene end, display-queue enqueue). **Host-test link pitfall:** `v2d_prof_draw_hud` pulls
+raylib draw/text/font symbols; putting it in the same object as the core API made
+`test_profiling` require window/font stubs. Split HUD into `v2d_profiling_hud.c`; the host
+test now links only the core profiler/version objects. **Evidence:** host `test_profiling`
++ 30/30 default and `build/host-prof` (`V2D_PROFILING=ON`) builds; hardware profiling
+build emits `PROF ... enabled=1` lines with non-zero spans and `bench_hud.png`. **Action:**
+`v2d_profiling.c`, `v2d_profiling_hud.c`, `v2d_vita_window.c`, `v2d_audio.c`,
+`v2d_input.c`.
+
+### LL-095 — Bench suite feature routes: isolate audio lifecycle and load-time work
+
+The S18 bench suite adds three workloads without perturbing the renderer routes:
+`audio_mix` initializes the audio device around the window, loads four 0.25 s sounds plus
+a 16-bit stereo callback stream with one stream processor and one mixed processor, plays
+sounds every 8 frames and logs audio stats (mix avg/max, xruns, stream underruns, clipped)
+before stopping/unloading/closing the device; `input_queries` runs 1000 iterations of
+`GetMousePosition`/`IsMouseButtonDown`/`GetGestureDetected`/`IsKeyDown`/`GetKeyName`
+inside the `d0..d1` draw span; `core_load` runs outside any frame window and logs
+`BENCH load op=... bytes=... iter=10 avg/min/max_us` for hashes, raw DEFLATE, Base64,
+directory listing, file save/load and `ExportDataAsCode`, with `BENCH loadcheck ok=1`
+only after roundtrip verification. HUD drawing happens after the `d1` timestamp so
+`draw_avg_us` excludes it while `cpu_avg`/wall include it; the HUD screenshot is taken
+only during route-0 warm-up (a blocking readback inside measured frames would stall ~1.6 s
+and starve audio). Release build without `V2D_PROFILING` keeps the default 46 VPKs; HUD
+variants exist only in the profiling build. **Evidence:** hardware release333 x3: all 10
+routes + 12 load ops parsed, `audio_mix` mix_avg 1329 µs / max 1599 µs,
+xruns=0/underruns=0/clipped=0, `BENCH loadcheck ok=1`, clean shutdown; full suite ~95-100 s
+at 333 MHz. **Action:** `examples/bench_suite/src/main.c`, `examples/bench_suite/CMakeLists.txt`.
+
+### LL-096 — Device bench runner polling and condition-checked reports
+
+`scripts/bench_run.sh` calls `deploy.sh --log-wait 0` (quit/upload/launch only), then
+polls `ux0:/data/<TITLE>/log.txt` every 5 s until its hash differs from the pre-run log and
+it contains `shutdown: complete` (or `--log-wait` safety limit, default 180 s). This avoids
+both stale logs and fixed sleeps longer than the run (measured ~95 s release / ~100 s
+profiling at 333 MHz); logs and `meta.txt` (variant, VPK sha256, title ID, date) are saved
+per repeat and the script never sends VitaCompanion `destroy`/`reboot`.
+`tools/bench_report.py` parses `BENCH route/load/probe/pacing/final/loadcheck` and `PROF`
+lines, computes median/min/max per route/load op, renders table/json/csv and compares
+baseline/candidate. Comparison validates route set, count, rot, frames, capped, clocks, hud
+and profiling (build ids intentionally excluded because source changes alter them) and
+exits non-zero on mismatch unless `--allow-condition-differences` is given (used only when
+the differing condition is what is being measured, e.g. HUD/span overhead); replay parser
+regressions are caught by `--self-test` wired into `scripts/check_release.sh`.
+**Evidence:** 3-repeat release333 logs parsed with median/range; self-test green; parser
+ignores logs without PROF (release `enabled=0` still logged per window). **Action:**
+`scripts/bench_run.sh`, `tools/bench_report.py`, `scripts/check_release.sh`.
+
+### LL-097 — Profiling/gprof builds and read-only optional tool/HUD boundaries
+
+`scripts/profile_build.sh` configures a separate `build/vita-prof` with
+`-DV2D_PROFILING=ON` and builds only `examples/bench_suite/v2d_bench_prof333.vpk` and
+`v2d_bench_prof.vpk` (Ninja target paths are `examples/bench_suite/<name>.vpk`, not bare
+names); the release `build/vita` tree is untouched. Optional `--gprof` requires the user's
+`vitagprof.h`/`libvitagprof.a` in `$VITASDK` (build Aztorius/vita-gprof first), creates
+`libc_p.a -> libc.a` only with explicit `--link-libc-p`, enables CMake `V2D_VITAGPROF=ON`
+(`-pg`, links `vitagprof`, NOASLR SELF via `vita_create_self(... NOASLR)`) and calls
+`gprof_stop("ux0:/data/<TITLE>/gmon.out", 1)` in bench main before `CloseWindow`, then
+`--gprof-report` fetches `gmon.out` and runs `arm-vita-eabi-gprof` against the matching
+ELF. On the test workstation vitagprof is not installed, so the missing-library path prints
+setup instructions and returns 1 (gprof path unverified). `scripts/vita_tools_check.sh` is
+strictly read-only: it checks host tools and reads the console tai config over FTP to list
+Vitacompanion/psp2shell/udcd_uvc/net_logging_mgr and optional ViBeS/Framecounter/FPS
+entries, notes 3.65-only psp2-tooling/vita-agent-use, and prints manual installation steps.
+Scripts never edit tai config, download plugin binaries or reboot the console; external
+HUD plugins (ViBeS GPL-3.0, Framecounter no licence file) stay user-managed while the
+built-in HUD is the fw 3.70 default. **Evidence:** `profile_build.sh` builds two valid
+profiling VPKs; `vita_tools_check.sh --host-only` and full console run recorded; `--gprof`
+missing-library message verified. **Action:** `scripts/profile_build.sh`,
+`scripts/vita_tools_check.sh`, `CMakeLists.txt`, `cmake/v2d_vita.cmake`,
+`templates/v2d_game/`.
+
+### LL-098 — Measured profiling/HUD overhead and span semantics on hardware
+
+Three-repeat comparisons on PCH-1000 fw 3.70 (default 333/222/111/111 clocks; release
+`v2d_bench333` vs profiling build `v2d_bench333` spans-only vs `v2d_bench_prof333`
+spans+HUD; logs under `/tmp/v2d-bench/`):
+- **Spans ON, HUD off**: CPU average overhead is ≤~2.5% on CPU-bound routes (bunnymark 5k
+  +0.6%, 10k +2.4%, 20k +2.5%, shapes +0.2%, text/audio/input ~0%). Draw-span deltas
+  (+0.1-4.8%) include build layout/run variation because span calls sit outside the
+  `d0..d1` draw span; report the measured deltas rather than claiming zero cost.
+- **HUD on**: drawing `v2d_prof_draw_hud` adds ~0.48-0.55 ms RECORD CPU per frame
+  (RECORD span avg: audio_mix 12→550 µs, input_queries 309→842 µs, bunnymark 1000
+  3015→3497 µs, shapes 38395→38930 µs). At 5k bunnymark this drops capped fps 59.7→59.0
+  and shapes 25.7→25.3; HUD is Grade D/dev only and must stay out of Grade A windows.
+  HUD drawn after `d1` is excluded from `draw_avg_us` but included in `cpu_avg`/RECORD.
+- **Span meaning:** `WAIT` (wrapped around `v2d__gxm_begin`) measures ~40 µs; the main
+  thread's display-queue pacing backpressure happens inside `v2d__gxm_end` and therefore
+  shows in `SUBMIT` (e.g. bunnymark 1k record 3015 µs / submit 13147 µs; text record 12 µs
+  / submit 16376 µs; heavy routes record~=total, submit ~250 µs). Read record/submit/wait
+  together, not as disjoint CPU phases; `PROF` has one line per bench window with 300
+  samples and `enabled=1`.
+- **HUD screenshot:** captured during route-0 warm-up (`bench_hud.png` 960×544); HUD box
+  `(96,8)-(436,86)` had 26,520 non-background pixels and stays clear of the console
+  Framecounter overlay `(5..88,5..24)`. `scripts/vita_tools_check.sh` detected
+  Framecounter listed in `ur0:/tai/config.txt` (it is the console FPS overlay); ViBeS not
+  listed, vitagprof not installed, udcd `/dev/video0` absent, psp2-tooling/vita-agent-use
+  fw 3.65-only.
+- **Report hygiene:** `bench_run.sh` deploy logs are `.deploy.txt` (not `.log`); the
+  report parser now ignores logs with no BENCH/PROF records; compare mode rejects
+  route/clock/hud/profiling condition mismatches unless `--allow-condition-differences`.
+  **Evidence:** `/tmp/v2d-bench/{release333,prof_noHUD333,prof_HUD333}/run-*.log` medians
+  from `tools/bench_report.py`; `/tmp/bench_hud.png`; release notes v1.7.0.
+  **Action:** `examples/bench_suite`, `v2d_profiling.c`, `bench_run.sh`, `bench_report.py`.
