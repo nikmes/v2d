@@ -258,3 +258,22 @@
   composite back at (0,0,480,272) logical. One RT switch per frame (display 8 scenes, max
   7 switches; RT scenesPerFrame 2); never nest. Probe: lamp pool lum 237 vs dark 19,
   title torch glow 97 vs dark 25. `[measured: fw 3.70, LL-132]`
+
+## Post-pass scene RT + lightmap RT on v2d (jungle cave polish)
+
+- v2d rejects nested `BeginTextureMode` ("RT: nested BeginTextureMode ignored"): a post
+  pass that composites a lightmap mid-scene must call `EndTextureMode()` before binding the
+  light RT and resume the scene RT after `EndTextureMode`; the RT's single shared color
+  buffer (`scenesPerFrame=2` = GXM scene ring) keeps its contents. `[measured: fw 3.70,
+  LL-134]`
+- Budget: scene RT begun twice per frame (RT limit 2), light RT once, 3 `rt_switches`
+  (limit 7), 4 display scenes (limit 8). While post is active, draw with logical cameras
+  (screen zoom 1, world `offset=(VW*S/2,VH*S/2)`, `zoom=ZOOM`); blit 480x272 -> 960x544 at
+  2x with `v2d_grade_draw`/`v2d_effect_draw` after `EndTextureMode` (identity camera,
+  top-down source rect, no V flip). `STATS avg_ms=16.667 fps=60.00`, `render targets:
+  live=0`. `[measured: fw 3.70, LL-134]`
+- Additive glow rings at 2x physical resolution are main fill-rate consumers on SGX543:
+  the desktop 1.15r third ring + 128x128 texture cost ~6.5 ms and dropped a 60 fps game to
+  53 fps; two rings (0.40r, 0.90r@0.28) with the 128 texture fit at 14.34 ms uncapped. A
+  vsync-locked `STATS` hides this — build `CAVE_VSYNC=0` + profiling spans. `[measured:
+  fw 3.70, LL-135]`

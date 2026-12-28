@@ -2623,3 +2623,88 @@ saves via FTP, and hold synthetic presses long enough to be sampled. **Evidence:
 `interactive_a.log`, `interactive_b.log`, `quit_run.log`, `save_roundtrip.log`,
 `screenshots/cave_highscore_115_saved.png`, `cave_title_005_saved.png`. **Action:**
 `vita/vita_compat.c`, `main.c` guards, recipe, skill.
+
+### LL-134 — Reusing PlayOS visual polish for PS Vita: guard widening and v2d post-pass RT sequencing
+
+The PlayOS sprint's polish blocks (512x272 backdrop with design-space `bgDx/bgDy`, 128 falloff,
+128 glow, vignette, dust motes, 256x96 fog, `cave_playos_post_*`) were reused on Vita without a
+second implementation: every `#if defined(CAVE_PLAYOS)` guard was widened to
+`#if defined(CAVE_PLAYOS) || defined(CAVE_VITA)` (backdrop definition + log, `GLOW_TEX_N`,
+`FOG_W/H`, vignette/dust block, init/unload/call sites) and the existing `CAVE_HD_BACKDROP` /
+`CAVE_LIGHT_DOWNSCALE` / `CAVE_POST` switches were kept (Vita CMake defaults HD ON, downscale 1
+validated 1..3, post OFF). `drawPlayosVignette` needed a `CAVE_VITA` branch because
+`cave_playos_screen_bounds()` is PlayOS-only (Vita bounds are exactly logical 0,0,480,272). PSP
+preprocess of `main.c` contains 0 `CAVE_VITA`/`vita_`/`v2d_`/`cave_playos_` tokens and PlayOS's
+default expansion is unchanged (all 39 `CAVE_VITA` mentions sit in `|| defined(CAVE_VITA)`,
+`#if/#elif defined(CAVE_VITA)` or `!defined(CAVE_VITA)` positions). **v2d post-pass sequencing:**
+unlike PlayOS raylib (where `BeginTextureMode` switches targets), v2d rejects a nested
+`BeginTextureMode` ("RT: nested BeginTextureMode ignored"). The Vita post pass therefore renders
+into a 480x272 scene RT, and `rlpspBeginLight2D` calls `EndTextureMode()` before binding the
+lightmap RT while `rlpspEndLight2D` resumes the scene RT via `vita_post_resume_scene()`; this is
+legal because a v2d RT has one shared color buffer (`scenesPerFrame=2` is only the GXM scene
+ring), so contents persist across the switch. Frame budget: scene RT begun twice (RT limit 2),
+light RT once, 3 `rt_switches` (max 7), 4 display scenes (max 8). Cameras must be post-aware:
+while `vita_post_active()`, `vita_screen_camera()` returns zoom 1 and `makeCaveCam()` uses the
+PSP branch (`offset=(240,136)`, `zoom=2.25`); the final `EndTextureMode` + `v2d_grade_draw`
+blits 480x272 -> 960x544 at 2x with identity camera (source rect `{0,0,480,272}`, no PlayOS V
+flip because v2d RTs are top-down). Logs: `POST scene 480x272 ready=1`, `RT: created 480x272
+... color 522240 + depth 552960`, `RT: unloaded ...`, `render targets: live=0`,
+`STATS frames=600 avg_ms=16.667 fps=60.00`, `COUNT cdram=8201996`. `CAVE_POST=OFF` (the
+default) is the unchanged direct 2x path. **Lesson:** widening existing platform guards is
+cheaper and safer than a second polish implementation, but v2d's single-level RT rule means a
+resume-scene post pass must end the current RT before the light pass. **Evidence:**
+`/home/psvita/vita-work/cave-vita-evidence/polish/post/`, `polish/perf/post_on_vsync_profile.log`,
+`polish/final/psp_preprocess_tokens.txt`, `polish/final/playos_guard_diff.txt`. **Action:**
+`main.c` (widened guards, post-aware cameras), `vita/vita_post.c/.h`, `vita/vita_compat.c`,
+`vita/rlpsp_light2d_vita.c`, recipe, skill.
+
+### LL-135 — SGX543 fill-rate: the PlayOS glow ring does not fit on Vita; measure uncapped
+
+A vsync-locked `STATS avg_ms=16.65` hides the real GPU load. Building with `CAVE_VSYNC=0` and
+`CAVE_PROFILE=ON` (v2d spans `PROF frame_ms/wait_ms/record_ms/submit_ms`) exposed it: pre-polish
+`main.c` took 11.335 ms uncapped (88 fps), nolights with HD backdrop 6.330 ms (158 fps) — i.e.
+the old lit path already spent ~5 ms on lightmap + 2-ring 64x64 glow with only ~5 ms headroom,
+and the PlayOS 3-ring 128x128 glow (third ring 1.15r, alpha 0.16) + downscale-1 lightmap pushed
+the frame to 18.764 ms (53 fps): +6.5 ms was the glow alone (ds2 vs ds1 lightmap difference
+only 0.94 ms). On Vita, keeping `GLOW_TEX_N 128` but two rings (0.40r and a slightly wider
+`GLOW_OUTER_R 0.90f` at `GLOW_OUTER_A 0.28f`; PlayOS keeps its 1.15r third ring) brought the
+default to 14.337 ms uncapped (69.8 fps) and 16.663 ms vsynced (60.01 fps); title screen 12.478
+ms uncapped (80 fps). The larger additive quads at 2x physical resolution cost roughly 1-2 ms
+per full-screen pass on SGX543. **Lesson:** never infer headroom from a vsync-locked average;
+run `CAVE_VSYNC=0` + `CAVE_PROFILE=ON` and treat the PROF submit span as GPU work, then adapt
+decorative fill per platform. **Evidence:** `polish/perf/old_baseline_uncapped.log`,
+`nolights_hd_uncapped.log`, `lit_playos_glow_ds1_uncapped.log`, `lit_playos_glow_ds2_uncapped.log`,
+`lit_vita2ring_ds1_uncapped.log`, `lit_vita2ring_ds1_vsync_profile.log`, `title_uncapped.log`.
+**Action:** `main.c` `GLOW_OUTER_R/A`, `vita/psp_counters_vita.c` `PROF` line, recipe, skill.
+
+### LL-136 — Boot cost of 512x272 NPOT backdrop textures on Vita (linear upload + CPU mips)
+
+`STAT - STATS` times `frames` gives boot-to-first-frame (frame 0's `GetFrameTime` includes the
+post-`InitWindow` init): baseline 466 ms, polished default 1112 ms (+646 ms). Instrumented
+`BOOT` lines showed: backdrop bake 355 ms (layer 0 paints two design layers: 234.5 ms; layers
+1/2: 80.2/40.7 ms at 333 MHz), backdrop upload 337 ms (three `512x272` images are NPOT, so v2d
+uploads them as **linear** textures padded to 512x512 with a 9-level CPU mip chain,
+1,398,208 B and ~112 ms each, vs 174,760 B / ~39 ms for swizzled 256x128), lights RT/glow/
+falloff 75 ms, rest (atlas/title/fog/vignette/hud/audio) ~360 ms, level gen 11 ms. `-DCAVE_HD_
+BACKDROP=0` boots in 627 ms; the 1.15 MB extra RT/falloff in the light path is minor. Accepted
+for the Vita default because the visual gain is the sprint's goal and boot-to-title stays ~1.1 s
+before frame 0; `CAVE_HD_BACKDROP=0` remains the fast-boot rollback. **Lesson:** NPOT textures
+cost ~2.5x the CPU mip work and ~8x the memory of a POT swizzled upload in v2d; time boot
+phases with a `GetTime()` log and record `STAT − STATS` as the boot metric. **Evidence:**
+`polish/perf/boot_hd_on_60f.log`, `boot_hd_off_60f.log`, `polish/final/capture_clean_run.log`.
+**Action:** `main.c` `BOOT` timings, `vita/CMakeLists.txt` options, recipe, skill.
+
+### LL-137 — Deterministic screenshot probes and fallback parity checks
+
+`const float t = (float)frame/60.0f` in the main loop plus `CAVE_FIXED_SEED` makes gameplay AND
+title screenshots deterministic at a fixed frame, so baseline and polished captures can be
+compared pixel-for-pixel without animation noise (an earlier title campfire probe looked dimmer
+only because of a different flicker phase before the frame-indexed `t` was used). Probes that
+worked at 960x544: backdrop texel grid (edge-step counts in a dark wall region: baseline/hdoff
+mostly 4-px steps with 5 two-px steps; HD 87 two-px steps, plus zoomed crops), vignette corner
+mean luminance (title corners 60.4/30.9/33.9 -> 56.1/22.7/25.6), glow halo radial profile (lamp
+at r=80 physical: 57.0 -> 64.1 lum), HUD glyph luminance ratio 0.988 (unchanged). **Lesson:** a
+frame-indexed animation clock turns screenshot probes into hard numbers; always capture the
+fallback arm (`-DCAVE_HD_BACKDROP=0`) at the same frame and compare its edge-step distribution
+to the baseline. **Evidence:** `polish/probes/probes.txt`, `polish/probes/backdrop_*_zoom.png`,
+`polish/hd/hdoff/cave_gp_000.png`. **Action:** `polish/probes/probe.py`, recipe, skill.

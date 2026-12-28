@@ -730,3 +730,35 @@ placement if threads were touched; measured numbers with device/firmware/clocks/
   (a 0.12 s press/release pair was missed once; a 0.6 s hold fired two shots and broke
   two pots). Circle on the title screen as a guarded quit path produced `close
   requested` -> `DONE` -> `shutdown: complete`. `[measured: fw 3.70]`
+
+## Porting another platform's visual polish to the v2d Vita build (jungle cave sprint-004)
+
+- Reuse the authored polish blocks behind widened guards (`#if defined(CAVE_PLAYOS) ||
+  defined(CAVE_VITA)`) and keep the existing switches (`CAVE_HD_BACKDROP`,
+  `CAVE_LIGHT_DOWNSCALE`, `CAVE_POST`); add own-platform branches only where a helper is
+  other-platform-only. PSP preprocessed source had 0 `CAVE_VITA`/`vita_`/`v2d_` tokens.
+  `[measured: PCH-1000 fw 3.70, LL-134]`
+- **Post pass on v2d:** `BeginTextureMode` cannot nest — end the current RT before the
+  lightmap RT and resume the scene RT after `EndTextureMode` (`vita_post_resume_scene()`);
+  a v2d RT has one shared color buffer (`scenesPerFrame=2` is the GXM scene ring), so
+  contents persist; 2 begins/frame of the scene RT, 3 `rt_switches`, 4 display scenes.
+  While post is active the screen camera is 1:1 and the world camera is PSP-style
+  (`offset=(240,136)`, `zoom=2.25`); final `v2d_grade_draw` blits 480x272 -> 960x544 at
+  2x (source `{0,0,480,272}`, RTs are top-down). Measured 60.00 fps, RT/textures
+  `live=0`, cdram 8.2 MB. `[measured: fw 3.70, LL-134]`
+- **Fill-rate:** a vsync-locked `STATS avg_ms=16.65` hides real GPU load. Build
+  `CAVE_VSYNC=0` + `CAVE_PROFILE=ON` and read the `PROF` spans (`submit_ms` = GPU work,
+  `record_ms` = CPU); the old lit path was 11.34 ms uncapped (not "near 16"), nolights
+  6.33 ms, and the desktop 3-ring 128x128 glow (1.15r third ring) pushed it to 18.76 ms
+  (53 fps). Two rings (0.40r, 0.90r@0.28) with the 128 texture + same lightmap = 14.34 ms
+  uncapped (69.8 fps), 16.66 ms vsynced. `[measured: fw 3.70, LL-135]`
+- **Boot cost:** `boot_ms = (STAT_avg - STATS_avg) × frames`; instrument init phases with
+  `GetTime()`. Three 512x272 NPOT backdrop textures cost 355 ms CPU bake + 337 ms upload
+  (linear, padded 512x512, CPU mips: 1.4 MB / ~112 ms each vs 175 KB / ~39 ms for swizzled
+  256x128); default boot 466 -> 1112 ms, HD-off 627 ms, lights init 75 ms. Keep the HD-off
+  switch as fast-boot rollback. `[measured: fw 3.70, LL-136]`
+- **Probes:** with a frame-indexed clock (`t = frame/60.0f`) and fixed seed, screenshots
+  at the same frame are comparable across builds: backdrop edge-step grid (4-px vs 2-px
+  texels), vignette corner means (title 60.4/30.9/33.9 -> 56.1/22.7/25.6), lamp halo at
+  r=80 physical (57.0 -> 64.1 lum), HUD glyph luminance ratio 0.988. `[measured: fw 3.70,
+  LL-137]`

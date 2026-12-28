@@ -115,3 +115,11 @@ the Sprint 11 notes in the contributing repository.
 - Host tests for the portable file core can supply weak `v2d_user_dir()` and local
   stdio-backed `FileExists`/`DirectoryExists`/`LoadFileText`/`SaveFileText` symbols while
   using absolute `/tmp/...` paths (which pass path resolution verbatim). `[measured: v2d S16]`
+
+## Additive overlay fill budget (jungle cave sprint-004)
+
+- Large additive `DrawTexturePro` glow quads drawn at 2x physical scale cost roughly 1-2 ms
+  per full-screen pass on SGX543 (PCH-1000 fw 3.70, default clocks). Desktop-class 3-ring
+  glow (1.15r outer) added ~6.5 ms and missed 60 fps (18.8 ms uncapped); two rings with a
+  modest outer ring held 14.3 ms uncapped / 60 fps. Budget additive glow overlays at
+  2x resolution explicitly and verify uncapped. `[measured: fw 3.70, LL-135]`

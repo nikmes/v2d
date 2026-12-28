@@ -46,6 +46,7 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 | [gxm-2d-transition-and-grade.md](gxm-2d-transition-and-grade.md) | Two-texture transitions (FADE/DISSOLVE/WIPE), colour grading, GXM texture unit 1/state/mock, low-res CRT bench and focused hardware runs (S23) |
 | [gxm-2d-transitions-in-ports.md](gxm-2d-transitions-in-ports.md) | Wiring S23 transitions/grading into ports: change-only snapshot RT, composite before CRT/upscale, pause/hit grade, screenshot probes and A/B toggles (S24) |
 | [gxm-custom-2d-shaders.md](gxm-custom-2d-shaders.md) | User 2D Cg shaders: raylib shader API subset, SceShaccCg compile/GXP cache, uniform packing/ring, samplers, probes and pitfalls (S25) |
+| [playos-polish-to-v2d-vita.md](playos-polish-to-v2d-vita.md) | Port desktop/PlayOS visual polish (HD backdrop, lightmap, glow, fog/vignette/dust, post RT pass) to a v2d Vita build via widened guards, fill-rate tuning and boot/probe measurement (LL-134..LL-137) |
 
 ## Recipe format
 
@@ -56,3 +57,4 @@ gotcha (pair it with a `LL-NNN` entry in [lessons-learned.md](../lessons-learned
 - **Pitfalls** — what failed and why (link the lesson).
 - [raylib-compat-port-gaps-and-playos-shim.md](raylib-compat-port-gaps-and-playos-shim.md) — closing raylib 2D gaps found by a real port (font-page `DrawTexturePro`, shared-PCM sound aliases, music stream cap), PlayOS-style Vita shim + exit-key trap, RT ordering/frame-cap/native 2x output, verification checklist (LL-060..LL-065).
 - [psp-sample-to-v2d-port.md](psp-sample-to-v2d-port.md) — port a raylib-psp 2D game to v2d from one shared source tree (CAVE_VITA guards, compat shims, 2x Camera2D scaling, lightmap RT, XM→OGG, input/save; LL-130..LL-133).
+- [playos-polish-to-v2d-vita.md](playos-polish-to-v2d-vita.md) — reuse another platform's visual polish on the v2d Vita build: widened guards, v2d post-pass RT sequencing (no nested BeginTextureMode), SGX543 fill-rate tuning with uncapped PROF spans, NPOT boot cost, deterministic probes (LL-134..LL-137).

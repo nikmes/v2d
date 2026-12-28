@@ -174,3 +174,17 @@
   `TakeScreenshot` each read back the display; ~18 blocking reads can hit the console
   LL-055 stall after ~16 s. Batch probes into a few frames and use `ExportImage` on an
   already captured image. `[measured: S25, LL-129]`
+
+## Uncapped GPU attribution and boot timing (jungle cave sprint-004)
+
+- A vsync-locked `STATS avg_ms≈16.65` only proves the frame fits; build with vblank
+  disabled (`CAVE_VSYNC=0` -> `v2d_set_vblank_interval(0)`) and `CAVE_PROFILE=ON` to read
+  v2d prof spans: `PROF frame_ms=18.476 wait_ms=0.038 record_ms=2.102 submit_ms=16.076`
+  (`submit` ≈ GPU work, `record` = CPU batching). Pre-polish 11.335 ms vs polished
+  14.337 ms uncapped; the 3-ring desktop glow arm measured 18.764 ms (53 fps). `[measured:
+  fw 3.70, LL-135]`
+- Boot-to-first-frame metric: `(STAT_avg - STATS_avg) * frames` (frame 0's `GetFrameTime`
+  includes post-`InitWindow` init). Instrument phases with `GetTime()`: HD backdrop bake
+  355 ms, NPOT linear upload 337 ms, lights RT/glow/falloff 75 ms; total 466 -> 1112 ms,
+  HD-off 627 ms. NPOT textures (512x272) upload linear padded to 512x512 with CPU mips
+  (1.4 MB / ~112 ms) vs 175 KB / ~39 ms swizzled 256x128. `[measured: fw 3.70, LL-136]`
