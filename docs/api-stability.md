@@ -3,6 +3,8 @@
 Status: **v2.0.0 API freeze** (2026-12-26, Sprint 21, design D-066/D-069); v2.0.1 and
 v2.1.1 are patches with no API changes; v2.1.0 added transition/grade extensions;
 v2.2.0 is an additive minor adding the raylib-compatible 2D Cg shader subset/types.
+**Planned (2026-12-28):** S26–S29 (v2.3–v2.6) add the raylib 6.5-dev 3D, automation,
+VR and `PSP_*` surfaces as additive minors; see `plan.md` and `sprints/`.
 
 This document defines what "public API" means for v2d, how it is versioned, and what
 is intentionally outside the compatibility promise. The goal is that a game or library
@@ -97,16 +99,20 @@ version `01.00`, `sce_sys` assets) is app-owned and unchanged by library updates
 - Compile-out profiling macros (`V2D_PROF_BEGIN/END`) remain safe to call in builds with
   or without `V2D_PROFILING`.
 
-## Out of scope (not promised, not planned through v2.x)
+## Out of scope (current v2.2.0; planned in S26–S29 for v2.3–v2.6)
 
 - **94 raylib 3D/VR/automation functions** and the **9 `PSP_*` platform functions**
-  from raylib 6.5-dev remain deliberately absent (ledger: 527/630 implemented, 103
-  absent; 19 baseline types absent). 3D meshes/models, cameras 3D, VR stereo,
-  automation events and 3D shader/material APIs are not emulated.
+  from raylib 6.5-dev are currently absent in v2.2.0 (ledger: 527/630 implemented,
+  103 absent; 19 baseline types absent). They are planned as an additive four-sprint
+  track: S26 3D pipeline/camera/primitives (v2.3), S27 meshes/materials/3D collision
+  (v2.4), S28 models/loaders/skeletal animation (v2.5), S29 automation/VR/`PSP_*`
+  parity (v2.6). Each sprint updates this document when its surface ships.
 - GLSL/OpenGL shader source compatibility, GLSL reflection, compute/geometry/
-  tessellation shaders, custom vertex stream layouts, and 3D materials. The S25 shader
-  API is a 2D Cg subset on SceGxm; `v2d_effect_draw` remains a fixed set of native
-  effects.
+  tessellation shaders, custom vertex stream layouts, and custom user 3D shader
+  source. S25's shader API is a 2D Cg subset on SceGxm; 3D material shaders are
+  built-in Cg programs, and `v2d_effect_draw` remains a fixed set of native effects.
+  The 9 `PSP_*` functions get documented Vita mappings/compatibility stubs (PSP-only
+  hardware formats such as PSPTCK1 are not native Vita formats).
 - OpenGL/GLES/EGL/vitaGL/SDL graphics backends and dynamic resolution/window resizing
   (the screen is fixed at 960×544; window-state calls are tracked no-ops).
 - Binary ABI compatibility across different compilers/SDKs (see ABI note).

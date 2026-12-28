@@ -2,7 +2,8 @@
 
 > Status: v2.2.0 released — S00–S25 done (tags `v1.0`, `v1.1`, `v1.1.1`, `v1.2`,
 > `v1.3`, `v1.4`, `v1.5`, `v1.6`, `v1.7`, `v1.8`, `v1.9`, `v2.0`, `v2.0.1`, `v2.1`,
-> `v2.1.1`, `v2.2`); v2.x API frozen
+> `v2.1.1`, `v2.2`); S26–S29 planned (raylib 6.5-dev full surface: 3D pipeline,
+> meshes/materials, models/animation, automation/VR/PSP; target v2.6.0); v2.x API frozen
 > Target: v1.0 — native SceGxm 2D library (shapes, sprites, text, audio, input); v1.1
 > adds the compat gaps found by the Galaga port; v1.2 adds AudioStream and the
 > METracker port; v1.8 targets measured 2D renderer CPU performance; v1.9 validates a
@@ -10,7 +11,10 @@
 > v2.0.1 wires the effects into the Galaga port, measures effect fill cost and verifies chained passes;
 > v2.1 adds additive transition/colour-grade APIs and a benchmarked low-res CRT path;
 > v2.1.1 wires them into the real ports with hardware verification.
-> v2.2 adds native custom 2D shaders (raylib-compatible Cg subset, runtime compile/cache).
+> v2.2 adds native custom 2D shaders (raylib-compatible Cg subset, runtime compile/cache);
+> v2.3–v2.6 (S26–S29, planned) close the remaining 103 raylib 6.5-dev functions and 19
+> types: GXM 3D pipeline/camera/primitives, meshes/materials/3D collision, models and
+> skeletal animation, then automation/VR/PSP compatibility for 630/630 parity.
 
 ## 1. Goal and success criteria
 
@@ -59,6 +63,10 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | M16 Effects 2.1: transitions, grading, low-res path | S23 | Additive transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
 | M17 Transitions/grading in real ports | S24 | Galaga + Space Invaders scene transitions and grade, hardware validation, v2.1.1 |
 | M18 Native custom 2D shaders | S25 | raylib shader API subset, SceShaccCg compile/cache, GXM custom programs, example/bench, Space Invaders integration, v2.2.0 |
+| M19 3D foundation | S26 | Depth-tested GXM 3D pipeline, Camera3D/raymath, primitives/billboards, world/screen/ray, example + bench route 24, v2.3.0 |
+| M20 Meshes, materials and 3D collisions | S27 | Mesh/Material types, 12 GenMesh*, upload/update/export/draw/instancing, default lit shader, 3D collision/raycasts, v2.4.0 |
+| M21 Models, loaders and skeletal animation | S28 | Model/ModelAnimation types, OBJ/MTL + glTF/GLB + IQM + VOX + M3D loaders, CPU skinning/blending, example + bench route 26, v2.5.0 |
+| M22 Automation, VR and raylib parity | S29 | Automation events, VR stereo config/mode, 9 PSP_* Vita mappings, full 630/630 functions + 56/56 types, v2.6.0 |
 
 ## 3. Sprint map
 
@@ -90,6 +98,10 @@ Acceptance measurements (on hardware, recorded in the sprint notes):
 | [S23](sprints/sprint-23-effects-2-transitions-and-grading.md) | Effects 2.1: transitions, colour grading and low-res effect path | S22 | Transition/grade APIs, low-res CRT benchmark, hardware verification, v2.1.0 |
 | [S24](sprints/sprint-24-transitions-and-grading-in-ports.md) | Transitions and colour grading in the real ports | S23 | Galaga/Space Invaders scene transitions + grade, hardware validation, v2.1.1 |
 | [S25](sprints/sprint-25-custom-2d-shaders.md) | Native custom 2D shaders (raylib-compatible subset) | S24 | raylib shader API subset, Cg compile/cache, GXM custom programs, example/bench, Space Invaders integration, v2.2.0 |
+| [S26](sprints/sprint-26-3d-foundation-camera-primitives.md) | 3D foundation: GXM 3D pipeline, camera, primitives and billboards | S25 | Depth-tested 3D pipeline, 6 types + 34 functions, raymath 3D, `raylib_shapes_3d`, bench route 24, v2.3.0 |
+| [S27](sprints/sprint-27-meshes-materials-collision.md) | Meshes, procedural geometry, materials and 3D collisions | S26 | `Mesh`/`Material` + 4 types, 32 functions (GenMesh*, upload/export/draw/instancing, collision/raycast), `raylib_meshes`, bench route 25, v2.4.0 |
+| [S28](sprints/sprint-28-models-loaders-animation.md) | Models, model loaders and skeletal animation | S27 | `Model`/`ModelAnimation` + 5 types, 16 functions, OBJ/MTL + glTF/GLB + IQM + VOX + M3D loaders, CPU skinning, `raylib_models_loading`, bench route 26, v2.5.0 |
+| [S29](sprints/sprint-29-automation-vr-psp-parity.md) | Automation, VR stereo, `PSP_*` and raylib 6.5-dev parity | S28 | 4 types + 21 functions, automation record/replay, VR split stereo, 9 `PSP_*` Vita mappings, 630/630 ledger, `raylib_automation`, v2.6.0 |
 
 Sprint cadence: one sprint per coherent deliverable (typically 3–6 working days for one
 developer). Sprints marked parallel may be reordered; S02 precedes S03/S04, S07/S08
@@ -125,7 +137,13 @@ open and the reason is written down.
 | Fill-rate cost of alpha blending | large sprites slow | premultiplied alpha, avoid full-screen blends, measure; document guidance |
 | Text atlas quality/size | blurry or memory-heavy text | rasterize once per font at load size, 1 MiB A8 pages from the CDRAM pool, cap 8 pages, 60 s soak checks stable counters |
 | Audio underruns on slower card/IO | dropouts in music | ring sizing, decode thread, soak test; reopen port on error |
-| Scope creep (3D, shaders, effects) | v1 slips | non-goals in design; extensions only after S11 |
+| Scope creep (3D, shaders, effects) | v1 slips | non-goals in design; extensions only after S11; 3D is a planned four-sprint track (S26–S29) with explicit scope guards |
+| GXM depth/3D pipeline or 3D vertex formats behave unexpectedly | 3D surface blocked or slow | S26-T0 go/no-go spike first; separate 3D program/ring path; measure depth/fill before changing public headers |
+| 3D fill-rate/depth and mesh streaming cost on SGX543 | 60 fps targets missed | T0/T27 spikes measure ring vs cached buffers; bench routes 24–26; report measured numbers and document guidance |
+| Model loader formats/dependencies and licence compatibility | incomplete format parity or licence issue | S28-T0 audit; permissive MIT/zlib/public-domain libs only with NOTICE updates, own parsers where needed; tiny original fixtures |
+| Model/skeleton memory on 256 MiB MAIN | OOM or slow load | caps/validation, load-time allocations only, measure fixture memory; reject oversized models with a warning |
+| `PSP_*` functions are PSP-only by design | callers expect PSP hardware behaviour | S29-T0 Vita mapping table; implement meaningful equivalents where possible and document safe stubs with one warning |
+| 103-function 3D expansion vs v2.x API freeze policy | API-stability drift | additive minor releases v2.3–v2.6 with ledger/doc gates; update `docs/api-stability.md` per sprint; GLSL/compute/geometry stay out of scope |
 | No hardware on the build machine | unverified claims | keep hardware items open; only host/mock-verified claims in docs |
 
 ## 6. Decisions still open (resolved in the named sprint)
@@ -165,3 +183,7 @@ open and the reason is written down.
 | S23 | Done |
 | S24 | Done |
 | S25 | Done |
+| S26 | Planned |
+| S27 | Planned |
+| S28 | Planned |
+| S29 | Planned |

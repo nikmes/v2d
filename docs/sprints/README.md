@@ -36,6 +36,10 @@ be updated (or explicitly state "no new lessons or recipes").
 | [S23](sprint-23-effects-2-transitions-and-grading.md) | Effects 2.1: transitions, colour grading and low-res effect path | S22 | done |
 | [S24](sprint-24-transitions-and-grading-in-ports.md) | Transitions and colour grading in the real ports | S23 | done |
 | [S25](sprint-25-custom-2d-shaders.md) | Native custom 2D shaders (raylib-compatible subset) | S24 | done |
+| [S26](sprint-26-3d-foundation-camera-primitives.md) | 3D foundation: GXM 3D pipeline, camera, primitives and billboards | S25 | planned |
+| [S27](sprint-27-meshes-materials-collision.md) | Meshes, procedural geometry, materials and 3D collisions | S26 | planned |
+| [S28](sprint-28-models-loaders-animation.md) | Models, model loaders and skeletal animation | S27 | planned |
+| [S29](sprint-29-automation-vr-psp-parity.md) | Automation, VR stereo, `PSP_*` and raylib 6.5-dev parity | S28 | planned |
 
 ## Sprint template
 

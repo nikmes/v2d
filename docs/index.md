@@ -29,6 +29,9 @@ fixed 2D rendering pipeline, TrueType text, software-mixed audio and console inp
 - [lessons-learned.md](lessons-learned.md) — durable findings (`LL-NNN`) with evidence
 - [recipes/README.md](recipes/README.md) — step-by-step techniques and how to verify them
 - [skill/README.md](skill/README.md) — draft of the reusable `psvitadeveloper` skill
-- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S25)
+- [sprints/README.md](sprints/README.md) — sprint cadence and index (S00–S25 done; S26–S29 planned for raylib 6.5-dev 3D/parity)
 
-Status: v2.2.0 released (Sprints 00–25 done, hardware-verified).
+Status: v2.2.0 released (Sprints 00–25 done, hardware-verified). S26–S29 are
+planned (2026-12-28): GXM 3D pipeline/camera/primitives → meshes/materials/3D
+collision → models/model loaders/skeletal animation → automation/VR/`PSP_*` full
+raylib 6.5-dev parity (630/630 functions, 56/56 types), targeting v2.6.0.

@@ -19,6 +19,12 @@ v2d is a native 2D game library for PS Vita homebrew that is:
 Non-goals for v1.0: 3D models, shaders/GLSL, post-processing frameworks, networking,
 video playback, PSP compatibility, Vita3K-only features, GL compatibility layers.
 
+Planned roadmap (2026-12-28): S26–S29 (v2.3–v2.6) add the raylib 6.5-dev 3D surface
+on native SceGxm — 3D pipeline/camera/primitives, meshes/materials/3D collision,
+models/loaders/skeletal animation, automation/VR and `PSP_*` compatibility — targeting
+630/630 functions and 56/56 types. See [plan.md](plan.md) and
+[sprints/README.md](sprints/README.md).
+
 ## 2. Target and constraints
 
 Facts and measured costs are in [hardware.md](hardware.md). The design choices that
@@ -105,8 +111,10 @@ shaders stay absent (see `docs/sprints/sprint-10-extensions-examples-docs.md`).
 - `LoadShader`/`SetShaderValue` are not part of the 2D subset; shaders cannot be compiled
   from GLSL on GXM. Shader-like effects are library features selected by name in `v2d.h`
   (e.g. additive blend is `BeginBlendMode(BLEND_ADDITIVE)`).
-- 3D, models, lighting and GL-specific calls are absent from `raylib.h`; a program that
-  uses them fails to compile rather than linking an emulation.
+- 3D, models, lighting and GL-specific calls are absent from `raylib.h` in v2.2.0; a
+  program that uses them fails to compile rather than linking an emulation. The 3D
+  surface is planned for S26–S29 (v2.3–v2.6, see [plan.md](plan.md)); GL-specific
+  shader source compatibility stays out of scope.
 
 ### 4.3 Native extensions (`v2d.h`)
 
